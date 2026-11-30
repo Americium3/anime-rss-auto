@@ -3732,6 +3732,26 @@ def mirror_unlink(save_path: str, names: set[str]) -> int:
             print(f"# mirror: 删除失败 {link}：{ex}")
             continue
         _mirror_drop_nfo(link)
+    if dropped:
+        # Subtitles the mirror made itself (the AI translations) are not in the
+        # source, so they are not in `names` either. Left behind, they keep the
+        # show folder alive and Jellyfin shows an empty series. A subtitle goes
+        # once no video in its folder owns its name, as in mirror_prune_orphan_files.
+        for sub in show_dir.rglob("*"):
+            if not sub.is_file() or sub.suffix.lower() not in MIRROR_SUB_EXT:
+                continue
+            if any(v.is_file() and v.suffix.lower() in MIRROR_VIDEO_EXT
+                   and sub.name.startswith(v.stem + ".")
+                   for v in sub.parent.iterdir()):
+                continue
+            if not str(sub).lower().startswith(dst_prefix):   # 双重断言：只删镜像内
+                continue
+            try:
+                sub.unlink()
+                dropped += 1
+                print(f"# mirror: 连带删孤儿字幕 {sub}")
+            except OSError as ex:
+                print(f"# mirror: 删除失败 {sub}：{ex}")
     return dropped
 
 
