@@ -739,23 +739,218 @@ def mikan_post(path: str, payload: dict, cookie: str) -> dict:
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
-def mikan_subscribe(cookie: str, bangumi_id: int, subgroup: int) -> dict:
+# mikan answers {"success": true} to Subscribe/UnsubscribeBangumi whatever the
+# cookie holds, a dead one or plain garbage, so the reply proves nothing. The
+# cookie in config went stale after 2026-07 and every subscribe and unsubscribe
+# since then logged "True" and did nothing. Sign-in is checked on its own, and
+# a change that cannot be made yet waits in mikan_queue.json until it can.
+MIKAN_QUEUE_PATH = Path(__file__).with_name("mikan_queue.json")
+MIKAN_SESSION_TTL = 600
+_mikan_session: dict = {"cookie": None, "ok": None, "at": 0.0}
+
+
+class MikanSignedOut(RuntimeError):
+    pass
+
+
+def mikan_session_ok(cookie: str | None):
+    """True signed in, False signed out, _NO_ANSWER when mikan is unreachable.
+
+    /Account/Manage needs a session: without one mikan redirects to
+    /Account/Login. Cached per cookie for MIKAN_SESSION_TTL seconds.
+    """
+    if not cookie:
+        return False
+    now = time.time()
+    if (_mikan_session["cookie"] == cookie and _mikan_session["ok"] is not None
+            and now - _mikan_session["at"] < MIKAN_SESSION_TTL):
+        return _mikan_session["ok"]
+    req = urllib.request.Request(
+        f"{MIKAN}/Account/Manage",
+        headers={"User-Agent": UA, "Cookie": f".AspNetCore.Identity.Application={cookie}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            final = r.geturl()
+    except Exception:  # noqa: BLE001
+        return _NO_ANSWER
+    ok = "/account/login" not in final.lower()
+    _mikan_session.update(cookie=cookie, ok=ok, at=now)
+    return ok
+
+
+def load_mikan_queue() -> dict:
+    try:
+        q = json.loads(MIKAN_QUEUE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        q = {}
+    q.setdefault("pending", {})
+    q.setdefault("dropped_done", [])
+    return q
+
+
+def save_mikan_queue(q: dict) -> None:
+    tmp = MIKAN_QUEUE_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, MIKAN_QUEUE_PATH)
+
+
+def mikan_enqueue(q: dict, op: str, bangumi_id: int, subgroup: int | None, why: str = "") -> None:
+    """Queue one change. A whole-entry change replaces everything queued for that
+    entry; a per-group change replaces its own group and a whole-entry change of
+    the other kind."""
+    mid = int(bangumi_id)
+    pend = q["pending"]
+    for k in [k for k in pend if pend[k]["mikan_id"] == mid]:
+        it = pend[k]
+        if (subgroup is None or it["subgroup"] == subgroup
+                or (it["subgroup"] is None and it["op"] != op)):
+            del pend[k]
+    pend[f"{mid}:{subgroup or '*'}"] = {
+        "op": op, "mikan_id": mid, "subgroup": int(subgroup) if subgroup else None,
+        "why": why, "queued_at": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
+
+
+def _mikan_op(cookie: str, op: str, bangumi_id: int, subgroup: int | None) -> dict:
+    path = "/Home/SubscribeBangumi" if op == "subscribe" else "/Home/UnsubscribeBangumi"
     return mikan_post(
-        "/Home/SubscribeBangumi",
-        {"BangumiID": int(bangumi_id), "SubtitleGroupID": int(subgroup)},
+        path,
+        {"BangumiID": int(bangumi_id), "SubtitleGroupID": int(subgroup) if subgroup else None},
         cookie,
     )
 
 
-def mikan_unsubscribe(cookie: str, bangumi_id: int, subgroup: int | None = None) -> dict:
-    return mikan_post(
-        "/Home/UnsubscribeBangumi",
-        {
-            "BangumiID": int(bangumi_id),
-            "SubtitleGroupID": int(subgroup) if subgroup else None,
-        },
-        cookie,
-    )
+def _mikan_change(cookie: str, op: str, bangumi_id: int, subgroup: int | None, why: str) -> dict:
+    ok = mikan_session_ok(cookie)
+    try:
+        if ok is _NO_ANSWER:
+            raise RuntimeError("mikan unreachable")
+        if not ok:
+            raise MikanSignedOut("mikan sign-in expired")
+        return _mikan_op(cookie, op, bangumi_id, subgroup)
+    except Exception:
+        q = load_mikan_queue()
+        mikan_enqueue(q, op, bangumi_id, subgroup, why)
+        save_mikan_queue(q)
+        raise
+
+
+def mikan_subscribe(cookie: str, bangumi_id: int, subgroup: int, why: str = "") -> dict:
+    """Subscribe, or queue the change and raise when it cannot be made now."""
+    return _mikan_change(cookie, "subscribe", bangumi_id, subgroup, why)
+
+
+def mikan_unsubscribe(cookie: str, bangumi_id: int, subgroup: int | None = None,
+                      why: str = "") -> dict:
+    """Unsubscribe (subgroup None = the whole entry), or queue it and raise."""
+    return _mikan_change(cookie, "unsubscribe", bangumi_id, subgroup, why)
+
+
+MIKAN_LOGIN_KIND = "mikan_login"
+
+
+def _mikan_login_notice(signed_in: bool, pending: int) -> None:
+    """Keep one dashboard banner up while the mikan cookie is dead.
+
+    Raised once per outage (a dismissed banner is not raised again), its count
+    kept current, and removed when sign-in works again.
+    """
+    items = load_notifications()
+    mine = [it for it in items if it.get("kind") == MIKAN_LOGIN_KIND]
+    if signed_in:
+        if mine:
+            save_notifications([it for it in items if it.get("kind") != MIKAN_LOGIN_KIND])
+            print("# mikan: 登录已恢复，横幅撤下")
+        return
+    if mine:
+        if mine[-1].get("pending") != pending:
+            mine[-1]["pending"] = pending
+            save_notifications(items)
+        return
+    items.append({
+        "kind": MIKAN_LOGIN_KIND, "bgm_id": 0, "pending": pending,
+        "detected_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "read": False,
+    })
+    save_notifications(items)
+    print(f"# mikan: 登录失效，已在面板挂横幅（{pending} 个订阅变更待办）")
+
+
+def mikan_queue_pass(cookie: str | None) -> None:
+    """Check the mikan sign-in, keep the banner honest, drain queued changes."""
+    if not cookie:
+        return
+    ok = mikan_session_ok(cookie)
+    if ok is _NO_ANSWER:
+        print("# mikan: 未响应，登录状态和待办订阅变更下轮再看")
+        return
+    q = load_mikan_queue()
+    pend = q["pending"]
+    if not ok:
+        print(f"# mikan: 登录失效，{len(pend)} 个订阅变更待办")
+        _mikan_login_notice(False, len(pend))
+        return
+    for key, it in list(pend.items()):
+        label = f"{it['op']} {it['mikan_id']}/{it['subgroup'] or '*'}"
+        try:
+            _mikan_op(cookie, it["op"], it["mikan_id"], it["subgroup"])
+        except Exception as ex:  # noqa: BLE001
+            print(f"   [mikan] ! {label}: {ex}")
+            continue
+        del pend[key]
+        print(f"   [mikan] ✓ {label} ({it.get('why') or 'queued'})")
+    save_mikan_queue(q)
+    _mikan_login_notice(True, len(pend))
+
+
+def mikan_drop_sweep_pass(ctx: "SyncContext", cookie: str | None) -> None:
+    """Queue a whole-entry unsubscribe for every 抛弃 show, once per show.
+
+    reconcile_removed only sees shows that still have a qB rule. This catches
+    the rest: old-cour shows, and drops torn down while mikan sign-in was dead.
+    An entry a live rule still reads (a split cour still 在看) is left alone
+    and looked at again next pass; a mapping bgm has not confirmed is never
+    acted on.
+    """
+    if not cookie:
+        return
+    try:
+        dropped = ctx.collection(5)
+    except Exception as ex:  # noqa: BLE001
+        print(f"# mikan-drop: bgm 抛弃列表取不到，下轮再扫（{ex}）")
+        return
+    q = load_mikan_queue()
+    done = set(q["dropped_done"])
+    todo = [s for s in dropped if int(s["bgm_id"]) not in done]
+    if not todo:
+        return
+    live = set()
+    for r in ctx.rules().values():
+        for f in r.get("affectedFeeds", []):
+            m = re.search(r"bangumiId=(\d+)", f)
+            if m:
+                live.add(int(m.group(1)))
+    for s in todo:
+        bid = int(s["bgm_id"])
+        title = s.get("name_cn") or s.get("name") or str(bid)
+        try:
+            r = ctx.resolve(s)
+        except Exception as ex:  # noqa: BLE001
+            print(f"   [mikan-drop] ? {title}: mikan 查不到条目，下轮再试（{ex}）")
+            continue
+        mid = r.get("mikan_id")
+        if mid and int(mid) in live:
+            print(f"   [mikan-drop] {title}: mikan {mid} 仍被在用规则读取 -> 暂不退订")
+            continue
+        if mid and not _is_guess(r.get("confidence")):
+            mikan_enqueue(q, "unsubscribe", int(mid), None, f"抛弃 bgm {bid}")
+            print(f"   [mikan-drop] {title}: 排队退订 mikan {mid}")
+        else:
+            print(f"   [mikan-drop] {title}: 没有 bgm 确认过的 mikan 条目 -> 不动")
+        done.add(bid)
+    q["dropped_done"] = sorted(done)
+    save_mikan_queue(q)
 
 
 # --------------------------------------------------------------------------- #
@@ -2193,11 +2388,10 @@ def apply_entries(to_add: list[dict], cookie: str | None, dry_run: bool,
             print(f"  ! setRule {name}: {ex}")
         if cookie:
             try:
-                r = mikan_subscribe(cookie, e["mikan_id"], e["subgroup"])
-                ok = r.get("success") if isinstance(r, dict) else r
-                print(f"     mikan subscribe {e['mikan_id']}/{e['subgroup']}: {ok}")
+                mikan_subscribe(cookie, e["mikan_id"], e["subgroup"], why=name)
+                print(f"     mikan subscribe {e['mikan_id']}/{e['subgroup']}: ok")
             except Exception as ex:  # noqa: BLE001
-                print(f"     ! mikan subscribe failed (cookie expired?): {ex}")
+                print(f"     ! mikan subscribe {e['mikan_id']}/{e['subgroup']} 排队待办: {ex}")
 
 
 # --------------------------------------------------------------------------- #
@@ -2597,9 +2791,9 @@ def remove_subscription(
             mm = re.search(r"bangumiId=(\d+)&subgroupid=(\d+)", f)
             if mm:
                 try:
-                    mikan_unsubscribe(cookie, int(mm.group(1)), int(mm.group(2)))
+                    mikan_unsubscribe(cookie, int(mm.group(1)), int(mm.group(2)), why=rname)
                 except Exception as ex:  # noqa: BLE001
-                    print(f"     ! mikan unsubscribe failed: {ex}")
+                    print(f"     ! mikan unsubscribe 排队待办: {ex}")
     print(f"  ok removed {rname}")
 
 
@@ -6014,6 +6208,12 @@ def run_sync_once(user, cookie, season, purge, token=None):
             print("!!! autocomplete 出错（不影响本轮 sync）：")
             traceback.print_exc()
     reconcile_removed(user, cookie, dry_run=False, purge_dropped=purge, ctx=ctx)
+    try:
+        mikan_drop_sweep_pass(ctx, cookie)
+        mikan_queue_pass(cookie)
+    except Exception:  # noqa: BLE001
+        print("!!! mikan 订阅待办出错（不影响本轮 sync）：")
+        traceback.print_exc()
     if CONFIG.get("prefer_variant_enabled", True):
         # 同组同集多版本取舍：补规则黑名单（永不 ABEMA）+ 同集只留最优版本
         # （源 Baha＞CR、语言 简＞繁）。

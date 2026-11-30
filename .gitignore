@@ -26,3 +26,5 @@ scripts/shots/
 __pycache__/
 group_names_cache.json
 custom_keywords.json
+mikan_queue.json
+mikan_queue.tmp
