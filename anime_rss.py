@@ -2951,6 +2951,10 @@ def rule_owner(sp: str, rdef: dict | None, page_id: int | None,
             sea = bgm_subject_season(sid, season_cache)
             if isinstance(sea, str) and folder < sea:
                 continue
+            try:
+                record_rule_owner(sp, sid)     # settle it once; no lookup next time
+            except Exception:  # noqa: BLE001
+                pass
             return sid
     return None
 
@@ -3328,8 +3332,12 @@ def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
         return None
     # 经 resolve_torrent_target 收口：它内置「无规则 / 无 bgm id / 旧番 < cutoff /
     # 集数解析失败」全部判为非 ok。只有 ok 时我们才动手，足够保守。
+    # Seasons never change and finished shows' spans are kept forever, so the
+    # disk caches let the red line be judged while bgm is down: without them a
+    # bgm outage reads as "cannot tell", and a played episode keeps seeding.
     bgm_id, eid, reason = resolve_torrent_target(
-        t, rules_by_savepath(existing_rules()), {}, {}, {}
+        t, rules_by_savepath(existing_rules()), {}, load_season_cache(), {},
+        load_span_cache(),
     )
     if reason != "ok":
         # "No such episode" is only ever said about a subject that already passed
