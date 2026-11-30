@@ -2610,9 +2610,10 @@ def reconcile_removed(
     """Tear down rules whose show left 在看.
 
     - 看过 (type 2): remove qB rule+feed only. KEEP mikan sub + local files.
-    - 抛弃 (type 5): remove qB rule+feed + DELETE torrents, files and mirror links;
-      KEEP the mikan sub (2026-10-11: a dropped show is not to be kept on disk;
-      config drop_deletes_files=false restores the old keep-everything behaviour).
+    - 抛弃 (type 5): remove qB rule+feed, unsubscribe mikan, DELETE torrents, files
+      and mirror links (2026-10-11: a dropped show is not to be kept on disk;
+      2026-11-30: nor kept on mikan. config drop_deletes_files=false keeps the
+      files, the mikan sub goes either way).
     - 未收藏 / 取消收藏 (type none): unsubscribe mikan + DELETE files (if purge_dropped).
     - 想看 / 搁置 (type 1 / 4): conservatively KEEP everything (might resume).
     """
@@ -2667,13 +2668,13 @@ def reconcile_removed(
             sib = ctx.watching_sibling_of(rdef, bgm_id)
             if sib is not None:
                 print(f"     {rname}: 分割季同源条目 bgm={sib} 在看 -> keep")
-            elif ctype == 5 and DROP_DELETES_FILES:
+            elif ctype == 5:
                 dropped.append((rname, rdef))
-                print(f"  X  {rname}: 抛弃 -> 删 qB 规则 + 种子 + 本地文件 + 镜像，保留 mikan 订阅")
-            elif ctype in (2, 5):
-                label = "看过" if ctype == 2 else "抛弃"
+                files = "种子 + 本地文件 + 镜像" if DROP_DELETES_FILES else "保留本地文件"
+                print(f"  X  {rname}: 抛弃 -> 删 qB 规则 + 退订 mikan，{files}")
+            elif ctype == 2:
                 rule_only.append((rname, rdef))
-                print(f"  -  {rname}: {label} -> 删 qB 规则，保留 mikan 订阅 + 本地文件")
+                print(f"  -  {rname}: 看过 -> 删 qB 规则，保留 mikan 订阅 + 本地文件")
             else:
                 purge.append((rname, rdef))
                 act = "unsubscribe mikan + DELETE files" if purge_dropped else "unsubscribe mikan (files kept)"
@@ -2688,7 +2689,7 @@ def reconcile_removed(
     if dry_run:
         print(
             f"\n# [dry-run] rule_only(keep mikan+files)={len(rule_only)} "
-            f"dropped(抛弃, delete files)={len(dropped)} "
+            f"dropped(抛弃, unsubscribe + delete files={DROP_DELETES_FILES})={len(dropped)} "
             f"purge(未收藏)={len(purge)} (delete files={purge_dropped})"
         )
         return
@@ -2698,7 +2699,8 @@ def reconcile_removed(
         )
     for rname, rdef in dropped:
         remove_subscription(
-            rname, rdef, feed_paths, cookie, delete_files=True, unsubscribe_mikan=False
+            rname, rdef, feed_paths, cookie, delete_files=DROP_DELETES_FILES,
+            unsubscribe_mikan=True,
         )
     for rname, rdef in purge:
         remove_subscription(rname, rdef, feed_paths, cookie, delete_files=purge_dropped)
