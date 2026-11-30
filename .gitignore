@@ -10,6 +10,7 @@ events.json
 mikan_overrides.json
 unresolved.json
 manual_imports.json
+rule_owners.json
 airing_cache.json
 episode_span_cache.json
 mikan_resolve_cache.json

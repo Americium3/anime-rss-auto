@@ -175,6 +175,15 @@ class HandlerRoutingCase(unittest.TestCase):
             self.run_event(WATCHED)
         self.assertEqual(self.calls, [])
 
+    def test_an_unmapped_episode_still_stops_seeding(self):
+        """bgm down (or a numbering not yet read) must not keep a played episode
+        seeding; the mark is left for jf-played and the undo path stays strict."""
+        miss = (None, None, "集数 11 在 subject 639938 找不到对应集(ep/sort 都无)")
+        with mock.patch.object(core, "resolve_torrent_target", lambda *a, **k: miss):
+            self.run_event(WATCHED)
+            self.run_event(UNWATCHED)
+        self.assertEqual(self.calls, [("qb_stop", "H")])
+
     def test_a_missing_torrent_does_nothing(self):
         with mock.patch.object(core, "_jf_find_torrent", lambda p, t: None):
             self.run_event(UNWATCHED)
