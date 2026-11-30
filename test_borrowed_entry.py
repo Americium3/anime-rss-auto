@@ -42,9 +42,11 @@ class Base(unittest.TestCase):
     resolved = (PREQUEL, SEQUEL)
 
     def setUp(self):
+        self.recorded = []
         eps = {PREQUEL: PREQUEL_EPS, SEQUEL: SEQUEL_EPS}
         patches = [
             mock.patch.object(core, "load_rule_owners", side_effect=lambda: dict(self.owners)),
+            mock.patch.object(core, "record_rule_owner", side_effect=lambda sp, b: self.recorded.append((sp, b))),
             mock.patch.object(core, "_subjects_resolved_onto", side_effect=lambda _m: list(self.resolved)),
             mock.patch.object(core, "bgm_subject_episodes", side_effect=lambda s, _c: eps.get(s, {})),
             mock.patch.object(core, "bgm_episode_span", side_effect=lambda s, _c: SPANS.get(s, {})),
@@ -67,6 +69,7 @@ class SequelOnPrequelEntry(Base):
         self.assertEqual(self.resolve(2), (SEQUEL, SEQUEL_EPS[1], "ok"))
         self.assertEqual(self.resolve(7), (SEQUEL, 8006, "ok"))
         self.assertEqual(self.resolve(11), (SEQUEL, 8010, "ok"))
+        self.assertIn((SP, SEQUEL), self.recorded)
 
     def test_the_prequel_red_line_still_holds_for_its_own_rule(self):
         """A hand-made rule for the old show sits in an old cour folder and is

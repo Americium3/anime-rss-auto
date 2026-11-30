@@ -36,6 +36,9 @@ class EventLogCase(unittest.TestCase):
         self.events_path = self.root / "events.json"
         self._patch = mock.patch.object(core, "EVENTS_PATH", self.events_path)
         self._patch.start()
+        self._owners = mock.patch.object(core, "RULE_OWNERS_PATH", self.root / "rule_owners.json")
+        self._owners.start()
+        self.addCleanup(self._owners.stop)
 
     def tearDown(self) -> None:
         self._patch.stop()
