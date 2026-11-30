@@ -448,6 +448,20 @@ class MirrorRaceCase(unittest.TestCase):
         core.mirror_unlink(str(self.src), {self.RAW_FILE})
         self.assertTrue((self.dst / "keep.mkv").exists())
 
+    def test_a_mirror_made_subtitle_goes_with_its_video(self):
+        """AI subtitles exist only in the mirror, so the source names never list
+        them; left behind they kept Overgeared's folder alive after its drop."""
+        stem = self.RAW_FILE.rsplit(".", 1)[0]
+        ai = self.dst / f"{stem}.简体中文(AI).chi.ass"
+        ai.write_bytes(b"x")
+        (self.dst / self.RAW_FILE).write_bytes(b"x")
+        (self.dst / "keep.mkv").write_bytes(b"x")
+        kept = self.dst / "keep.简体中文(AI).chi.ass"
+        kept.write_bytes(b"x")
+        core.mirror_unlink(str(self.src), {self.RAW_FILE})
+        self.assertFalse(ai.exists())
+        self.assertTrue(kept.exists())
+
     def test_the_source_is_never_touched(self):
         (self.src / self.RAW_FILE).write_bytes(b"x")
         core.mirror_unlink(str(self.src), {self.RAW_FILE})
