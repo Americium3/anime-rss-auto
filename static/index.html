@@ -4551,6 +4551,10 @@ const I18N = {
     premiered: "PREMIERED",
     completed: "SEASON DONE",
     completedSub: n => `All ${n} episodes watched · auto-marked Completed`,
+    mikanLogin: "MIKAN SIGN-IN EXPIRED",
+    mikanLoginTitle: "Subscription changes are on hold. Downloads are not affected.",
+    mikanLoginSub: n => `${n} change${n === 1 ? "" : "s"} waiting · sign in at mikanani.me, then put its .AspNetCore.Identity.Application cookie in mikan_cookie in config.local.json`,
+    mikanOpen: "Open mikan",
     rateOnBgm: "★ Rate & review on bgm",
     nowWatching: "Marked as watching",
     gotIt: "Got it",
@@ -4763,6 +4767,10 @@ const I18N = {
     premiered: "已开播",
     completed: "本季看完",
     completedSub: n => `${n} 集全部看完 · 已自动标看过`,
+    mikanLogin: "mikan 登录失效",
+    mikanLoginTitle: "订阅变更暂停中，下载不受影响",
+    mikanLoginSub: n => `${n} 个变更待办 · 去 mikanani.me 登录，把它的 .AspNetCore.Identity.Application cookie 填进 config.local.json 的 mikan_cookie`,
+    mikanOpen: "打开 mikan",
     rateOnBgm: "★ 去 bgm 评分·写评语",
     nowWatching: "已自动标为在看",
     gotIt: "知道了",
@@ -8260,6 +8268,9 @@ async function refreshPremieres() {
     const WEEK_MS = 7 * 86400 * 1000;
     const unread = d.notifications.filter(n => {
       if (n.read) return false;
+      // The sign-in banner lasts as long as the problem does: the pipeline
+      // removes it once mikan accepts the cookie again.
+      if (n.kind === "mikan_login") return true;
       const ts = Date.parse(n.detected_at || "");
       return Number.isNaN(ts) || Date.now() - ts < WEEK_MS;
     });
@@ -8270,6 +8281,17 @@ async function refreshPremieres() {
       const src = (collections && FILTER_ORDER.flatMap(k => collections.groups[k] || [])
         .find(x => x.bgm_id === n.bgm_id)) || n;
       const title = displayTitle(src);
+      if (n.kind === "mikan_login") {
+        const sub = [t("mikanLoginSub", n.pending || 0), esc(when)].filter(Boolean).join(" · ");
+        return `<div class="premiere unresolved" data-bgm="0">
+          <div class="pbody">
+            <div class="ptitle"><span class="bemo">🔑</span> <span class="ptag">${t("mikanLogin")}</span>${esc(t("mikanLoginTitle"))}</div>
+            <div class="psub" title="${sub}">${sub}</div>
+          </div>
+          <a class="btn small" href="https://mikanani.me/Account/Login" target="_blank" rel="noopener">${t("mikanOpen")}</a>
+          <button class="btn ghost small" onclick="dismissPremiere(0)">${t("gotIt")}</button>
+        </div>`;
+      }
       // 本篇全看完 -> 自动看过：success-skinned banner, distinct from premiere.
       if (n.kind === "completed") {
         const sub = [t("completedSub", n.eps_total), esc(when)].filter(Boolean).join(" · ");
