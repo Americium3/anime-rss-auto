@@ -71,6 +71,11 @@ UNRESOLVED_PATH = Path(__file__).with_name("unresolved.json")
 # 面板手动解析的一次性导入台账：infohash -> {bgm_id, name, season, …}。这类种子没有
 # qB 规则可反查，mark-watched/jfhook 靠这本台账把种子认领回 bgm subject。
 MANUAL_IMPORTS_PATH = Path(__file__).with_name("manual_imports.json")
+# Which bgm subject each auto-created rule was made for: savePath(lower, "/") ->
+# bgm_id. The mikan page of a borrowed entry names a different subject (the
+# prequel whose entry a sequel is riding on), so the page alone cannot say whose
+# torrents these are. See rule_owner().
+RULE_OWNERS_PATH = Path(__file__).with_name("rule_owners.json")
 # 性能缓存（都可安全删除，下轮自动重建）：
 #   * episode_span_cache.json —— 与 webui.py 共用同一份逐集放送日程缓存（同目录同格式）。
 #   * mikan_resolve_cache.json —— bgm_id -> mikan 解析结果，避免每轮重搜（见 SyncContext）。
@@ -1340,6 +1345,28 @@ def _is_guess(confidence: str | None) -> bool:
     return str(confidence or "").startswith("low")
 
 
+def borrowed_from(resolved: dict, cache: dict[int, int | None]):
+    """The other subject whose mikan entry a name-match guess landed on, or None.
+
+    _NO_ANSWER when mikan could not be asked, so a caller can wait instead of
+    guessing twice. Only guesses can borrow: every other confidence tier means
+    the page itself named this subject.
+    """
+    mid = resolved.get("mikan_id")
+    if not mid or not _is_guess(resolved.get("confidence")):
+        return None
+    mid = int(mid)
+    if mid not in cache:
+        try:
+            cache[mid] = mikan_bangumi_info(mid)["bgm_id"]
+        except Exception:  # noqa: BLE001
+            return _NO_ANSWER
+    page = cache[mid]
+    if page and int(page) != int(resolved.get("bgm_id") or 0):
+        return int(page)
+    return None
+
+
 def resolve_show(show: dict) -> dict:
     """Map a bgm show -> mikan bangumiId + subgroupid. Adds resolution keys.
 
@@ -1705,6 +1732,50 @@ def mark_present_articles_read(rdef: dict) -> int:
     return n
 
 
+def mark_backlog_read(feed: str, before: str) -> bool:
+    """Mark every article mikan posted before `before` as read in qB.
+
+    qB runs a new rule over every unread article in its feeds. On a borrowed
+    entry those are the earlier subject's whole run, so without this a sequel's
+    rule downloads the prequel again from episode 1 (不才恶女 第2部分 pulled
+    season one's eleven ANi episodes the moment its rule appeared). qB's own
+    article date is when it fetched the feed, so the cut uses the pubDate mikan
+    puts on each torrent.
+
+    True only when the cut was made; False when qB has not loaded the feed yet
+    or mikan did not answer, and the rule must wait for the next pass.
+    """
+    path = rss_feed_paths().get(feed)
+    if not path:
+        return False
+    arts = _rss_articles_by_feed().get(feed) or []
+    if not arts:
+        try:
+            qb_post("/api/v2/rss/refreshItem", {"itemPath": path})
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+    try:
+        x = http_get(feed).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return False
+    old: set[str] = set()
+    for m in re.finditer(r"<item>(.*?)</item>", x, re.S):
+        item = m.group(1)
+        hm = _EPISODE_HASH_RE.search(item)
+        dm = re.search(r"<pubDate>(\d{4}-\d{2}-\d{2})", item)
+        if hm and (not dm or dm.group(1) < before):
+            old.add(hm.group(1).lower())       # undated counts as old: never guess forward
+    n = 0
+    for a in arts:
+        if a.get("isRead") or not a.get("id") or _article_hash(a) not in old:
+            continue
+        qb_post("/api/v2/rss/markAsRead", {"itemPath": path, "articleId": a["id"]})
+        n += 1
+    print(f"     backlog: {n} article(s) posted before {before} marked read")
+    return True
+
+
 def keyword_backfill(rdef: dict, keyword: str, *, dry_run: bool = False) -> list[str]:
     """刚设关键词时补抓：qB 只重扫未读条目，而下过又被去重删掉的条目是已读的，
     关键词再指向它也不会重下（如 Baha＞CR 删掉的 CR 版，主人现在点名要 CR）。
@@ -1929,6 +2000,21 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
             flag = "skip (rule exists for this mikan feed)"
         if resolved["confidence"] == "UNRESOLVED":
             flag = "UNRESOLVED (no mikan match)"
+        # A guess that landed on another subject's entry: everything already in
+        # that feed belongs to the other subject. Wait for this one to air, and
+        # have apply skip what was posted before it did.
+        backlog_before = None
+        if not flag:
+            lender = borrowed_from(resolved, ctx.rule_bgmid)
+            if lender is _NO_ANSWER:
+                flag = "wait (mikan page unreachable, cannot tell whose entry this is)"
+            elif lender:
+                pdate = show_premiere_date(s["bgm_id"], s["date"], span_cache)
+                if not pdate or datetime.date.today().isoformat() < pdate:
+                    flag = (f"wait (feed belongs to bgm {lender}; "
+                            f"this subject has not premiered: {pdate or 'no date'})")
+                else:
+                    backlog_before = pdate
 
         # ANi 保险丝：解析成功但首选组缺席 -> 进入/继续宽限期，先不锁定。
         gkey = str(s["bgm_id"])
@@ -1986,6 +2072,8 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
             if resolved.get("mikan_title")
             else None,
         }
+        if backlog_before:
+            entry["backlog_before"] = backlog_before
         plan.append(entry)
         if verbose:
             tag = "+" if entry["include"] else "-"
@@ -2063,12 +2151,26 @@ def apply_entries(to_add: list[dict], cookie: str | None, dry_run: bool,
                 continue
         rule_def = make_rule_def(name, season, feed, e.get("mustContain", ""),
                                 keyword=e.get("keyword", ""))
+        if e.get("backlog_before"):
+            try:
+                ready = mark_backlog_read(feed, e["backlog_before"])
+            except Exception as ex:  # noqa: BLE001
+                print(f"     ! backlog cut failed: {ex}")
+                ready = False
+            if not ready:
+                print(f"  ~ {name}: borrowed feed not ready, rule waits for the next pass")
+                continue
         try:
             qb_post(
                 "/api/v2/rss/setRule",
                 {"ruleName": name, "ruleDef": json.dumps(rule_def)},
             )
             print(f"  ok  {name} -> {rule_def['savePath']}")
+            if e.get("bgm_id"):
+                try:
+                    record_rule_owner(rule_def["savePath"], int(e["bgm_id"]))
+                except Exception:  # noqa: BLE001
+                    pass
             if ctx:
                 ctx.created_this_run.add(name)
             # 规则真正落到 qB 才算订阅成功。此外两道闸：premiere 本轮促升的番，
@@ -2770,6 +2872,118 @@ def split_cour_continuation(rdef: dict | None, head_id: int, ep: int,
     return head_id, head_eps[shifted]
 
 
+def _norm_save_path(p: str | None) -> str:
+    return (p or "").replace("\\", "/").rstrip("/").lower()
+
+
+def load_rule_owners() -> dict[str, int]:
+    try:
+        d = json.loads(RULE_OWNERS_PATH.read_text(encoding="utf-8"))
+        return {str(k): int(v) for k, v in d.items()} if isinstance(d, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def record_rule_owner(save_path: str, bgm_id: int) -> None:
+    owners = load_rule_owners()
+    key = _norm_save_path(save_path)
+    if owners.get(key) == int(bgm_id):
+        return
+    owners[key] = int(bgm_id)
+    tmp = RULE_OWNERS_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(owners, ensure_ascii=False, indent=0), encoding="utf-8")
+    os.replace(tmp, RULE_OWNERS_PATH)
+
+
+def _old_cour_reason(bgm_id: int, season_cache: dict, spans: dict) -> str | None:
+    """Why this subject is off-limits (old cour, or bgm not answering), or None."""
+    sea = bgm_subject_season(bgm_id, season_cache)
+    if sea is _NO_ANSWER:
+        return "bgm 未响应，季度无法判定（本轮跳过，下轮重试）"
+    if (sea is not None and sea < SKIP_BEFORE_SEASON
+            and bgm_id not in PIN_CURRENT_BGM_IDS
+            and not cour_still_airing(bgm_id, sea, spans)):
+        # A blank span reads as "finished"; when bgm simply didn't answer, the show
+        # may still be airing, so this is not yet an old-cour verdict.
+        if (spans.get(bgm_id) or {}).get(_SPAN_NO_ANSWER):
+            return "bgm 未响应，放送表无法判定（本轮跳过，下轮重试）"
+        return f"旧番 {sea} < {SKIP_BEFORE_SEASON}（手动管理）"
+    return None
+
+
+def rule_owner(sp: str, rdef: dict | None, page_id: int | None,
+               season_cache: dict, spans: dict) -> int | None:
+    """The subject a rule downloads for, when that is not the one its feed names.
+
+    A sequel that mikan files under its prequel's entry (JoJo SBR 2nd & 3rd
+    STAGE on 3887, whose page says 第一赛段 551918) gets a rule of its own, in its
+    own cour folder, on the prequel's feed. Asking the page who the torrents
+    belong to then answers with the prequel, an old cour, and every episode the
+    sequel ever downloads is skipped: never stopped after Jellyfin plays it,
+    never marked on bgm.
+
+    Rules made from now on are recorded when they are created. For rules that
+    predate the ledger the evidence is the resolve cache: when the subject the
+    page names is one the red line forbids, and another subject the pipeline
+    itself resolved onto the same entry is not, the rule is that one's. An
+    ordinary split cour where both halves are current never reaches the
+    fallback and keeps going through split_cour_continuation as before.
+    """
+    owner = load_rule_owners().get(sp)
+    if owner:
+        return owner
+    if rdef is None or not page_id:
+        return None
+    # A hand-made rule for the old show itself lives in an old cour folder; only a
+    # rule filed under a current cour can be the sequel's.
+    m = re.search(r"/(\d{4}\.\d{2})/", sp + "/")
+    if not m or m.group(1) < SKIP_BEFORE_SEASON:
+        return None
+    if not _old_cour_reason(page_id, season_cache, spans):
+        return None
+    folder = m.group(1)
+    for mid in _feed_mikan_ids(rdef):
+        for sid in _subjects_resolved_onto(mid):
+            if sid == page_id or _old_cour_reason(sid, season_cache, spans):
+                continue
+            # A rule is filed under the cour it was made in, never before the
+            # subject it serves began.
+            sea = bgm_subject_season(sid, season_cache)
+            if isinstance(sea, str) and folder < sea:
+                continue
+            return sid
+    return None
+
+
+def borrowed_entry_episode(owner: int, page_id: int | None, ep: int | None,
+                           ep_cache: dict, spans: dict) -> int | None:
+    """bgm episode id of a torrent on a borrowed entry, read as the owner's episode.
+
+    A fansub posting a sequel under the prequel's entry usually keeps that
+    entry's count going: Sakurato's SBR 2nd stage starts at [02] because the
+    first stage was one long episode, ANi's second cour of a show starts at
+    "- 12". Read as the owner's own number that is off by the prequel's length
+    and, because the two ranges overlap, it still lands on a real (wrong)
+    episode. So the continued count is tried first, provided the prequel had
+    finished before the owner began; a group that restarts at 1 falls through
+    to the owner's own numbering, and so does a whole-series `sort` number.
+    """
+    owner_eps = bgm_subject_episodes(owner, ep_cache)
+    if ep is None:
+        uniq = set(owner_eps.values())
+        return uniq.pop() if len(uniq) == 1 else None
+    if page_id:
+        page_eps = bgm_subject_episodes(page_id, ep_cache)
+        offset = len(set(page_eps.values()))
+        page_last = bgm_episode_span(page_id, spans).get("last")
+        owner_first = bgm_episode_span(owner, spans).get("first")
+        shifted = ep - offset
+        if (offset > 0 and shifted >= 1 and shifted in owner_eps
+                and page_last and owner_first and page_last < owner_first):
+            return owner_eps[shifted]
+    return owner_eps.get(ep)
+
+
 def resolve_torrent_target(
     t: dict,
     rule_by_path: dict[str, dict],
@@ -2803,18 +3017,25 @@ def resolve_torrent_target(
                 for m in re.findall(r"bangumiId=(\d+)", f)):
             return None, None, "mikan 未响应，bgm id 无法解析（本轮跳过，下轮重试）"
         return None, None, "无法解析 bgm id"
-    sea = bgm_subject_season(bgm_id, season_cache)
-    if sea is _NO_ANSWER:
-        return None, None, "bgm 未响应，季度无法判定（本轮跳过，下轮重试）"
     spans = span_cache if span_cache is not None else {}
-    if (sea is not None and sea < SKIP_BEFORE_SEASON
-            and bgm_id not in PIN_CURRENT_BGM_IDS
-            and not cour_still_airing(bgm_id, sea, spans)):
-        # A blank span reads as "finished"; when bgm simply didn't answer, the show
-        # may still be airing, so this is not yet an old-cour verdict.
-        if (spans.get(bgm_id) or {}).get(_SPAN_NO_ANSWER):
-            return None, None, "bgm 未响应，放送表无法判定（本轮跳过，下轮重试）"
-        return None, None, f"旧番 {sea} < {SKIP_BEFORE_SEASON}（手动管理）"
+    owner = rule_owner(sp, rdef, bgm_id, season_cache, spans)
+    if owner and owner != bgm_id:
+        # The rule rides on another subject's mikan entry, so the page answered
+        # with that subject. The torrents are the owner's, and the red line is
+        # the owner's to cross or not.
+        why = _old_cour_reason(owner, season_cache, spans)
+        if why:
+            return None, None, why
+        ep = parse_episode(t.get("name", ""))
+        eid = borrowed_entry_episode(owner, bgm_id, ep, ep_cache, spans)
+        if eid:
+            return owner, eid, "ok"
+        if ep is None:
+            return None, None, "集数解析失败"
+        return None, None, f"集数 {ep} 在 subject {owner} 找不到对应集(ep/sort 都无)"
+    why = _old_cour_reason(bgm_id, season_cache, spans)
+    if why:
+        return None, None, why
     ep = parse_episode(t.get("name", ""))
     eps = bgm_subject_episodes(bgm_id, ep_cache)
     if ep is None:
@@ -3077,7 +3298,8 @@ def _jf_item_path(item_id: str) -> str:
     return ""
 
 
-def _jf_resolve_event(payload: dict) -> tuple[dict, int, int] | None:
+def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
+                      ) -> tuple[dict, int | None, int | None] | None:
     """Map a webhook event to the (torrent, bgm subject, bgm episode) it means.
 
     Both directions funnel through here, so the Ancient hard gate and the
@@ -3110,6 +3332,13 @@ def _jf_resolve_event(payload: dict) -> tuple[dict, int, int] | None:
         t, rules_by_savepath(existing_rules()), {}, {}, {}
     )
     if reason != "ok":
+        # "No such episode" is only ever said about a subject that already passed
+        # the rule and old-cour checks, so the torrent is ours to stop; it is the
+        # bgm side that cannot be pinned yet (bgm down, a numbering this code does
+        # not read). Stopping must not wait on bgm: jf-played marks it later.
+        if allow_unmapped and _UNMAPPED_EPISODE in reason:
+            print(f"   [jfhook] bgm 这集暂时对不上（{reason}），先停做种，标记交给 jf-played")
+            return t, None, None
         print(f"   [jfhook] 跳过（{reason}）: {t.get('name', '')[:55]}")
         return None
     return t, bgm_id, eid
@@ -3163,7 +3392,7 @@ def handle_jellyfin_event(payload: dict, token_provider, *, dry_run: bool = Fals
         print(f"   [jfhook] 取消看过速率闸触发（>{JFHOOK_REVERSE_RATE_LIMIT}/分钟），"
               f"只记日志: {payload.get('SeriesName') or payload.get('ItemId')}")
         return
-    resolved = _jf_resolve_event(payload)
+    resolved = _jf_resolve_event(payload, allow_unmapped=not undo)
     if resolved is None:
         return
     t, bgm_id, eid = resolved
@@ -3182,6 +3411,8 @@ def handle_jellyfin_event(payload: dict, token_provider, *, dry_run: bool = Fals
             print(f"   [jfhook] ✓ 已停做种 ep{ep}: {nm}")
     except Exception as ex:  # noqa: BLE001
         print(f"   [jfhook] ! {'恢复' if undo else '停'}做种失败 ep{ep}: {ex}")
+    if eid is None:
+        return                                 # stopped; the bgm mark waits for jf-played
     token = token_provider() if callable(token_provider) else token_provider
     if not token:
         print("   [jfhook] 未配置 bgm token，跳过标记")
@@ -3208,6 +3439,9 @@ JF_PLAYED_LEDGER_KEEP = 5000
 # Verdicts that could change once something is fixed, and so are never written to
 # the ledger — the sweep must be able to come back for them.
 _JF_PLAYED_RETRY_REASONS = ("bgm 未响应", "mikan 未响应", "集数")
+# The one skip resolve_torrent_target reports after the torrent has already been
+# matched to a current-cour rule: only the bgm episode is missing.
+_UNMAPPED_EPISODE = "找不到对应集"
 
 
 def load_jf_played_seen() -> dict[str, str]:
@@ -3310,6 +3544,15 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
         if reason != "ok":
             if not any(r in reason for r in _JF_PLAYED_RETRY_REASONS):
                 seen[iid] = ""                 # settled: no rule, or an old cour
+            elif (_UNMAPPED_EPISODE in reason and not dry_run
+                  and t.get("state") in _SEEDING_STATES):
+                # Ours, played, and still seeding: stop now, mark once bgm can say
+                # which episode it is. Not ledgered, so the mark is retried.
+                try:
+                    qb_stop(t["hash"])
+                    print(f"   [jf-played] ✓ 已停做种（bgm 标记待下轮）: {(t.get('name') or '')[:55]}")
+                except Exception as ex:  # noqa: BLE001
+                    print(f"   [jf-played] ! 停做种失败: {ex}")
             continue
         ep = parse_episode(t.get("name", ""))
         if dry_run:
@@ -4692,6 +4935,13 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
         mid, gid = r["mikan_id"], r["subgroup"]
         if not mid or not gid or r["confidence"] == "UNRESOLVED":
             continue  # mikan 还没条目
+        # 防线C：名字猜中的条目若属于别的 subject（多半是前作：不才恶女第2部分
+        # 猜到了第一季的 4012），那个 feed 里现有的片全是前作的。没有开播日期就
+        # 分不出哪些是这一季的，宁可等 bgm 填上日期或 mikan 开新条目。
+        if _is_guess(r["confidence"]):
+            owner_of_feed = borrowed_from(r, ctx.rule_bgmid)
+            if owner_of_feed is _NO_ANSWER or (owner_of_feed and not pdate):
+                continue
         # 防线B：所选组 feed 里必须有≥1条"真正片"（非先行/予告名、≤2GB、开播后发布）
         if not mikan_feed_real_episodes(mid, gid, pdate):
             continue
