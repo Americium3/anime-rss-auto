@@ -1511,6 +1511,18 @@ if (new URLSearchParams(location.search).has("probe")) {
     --edge: var(--warn);
   }
   .premiere.unresolved .ptag { color: var(--warn); }
+  /* Sign-in banner: the fix written out under the title. Buttons stay at the
+     top of the row beside the title they answer, not centred on the steps. */
+  .premiere.mikan-login { align-items: flex-start; }
+  .mfix { margin-top: 10px; padding-top: 9px; border-top: 1px dashed color-mix(in srgb, var(--warn) 35%, transparent);
+    font-size: calc(.88rem * var(--ui)); color: var(--text-dim); max-width: 72em; }
+  .mfix-head { font-weight: 700; letter-spacing: .04em; color: var(--warn); margin-bottom: 4px; }
+  .mfix-steps { margin: 0 0 8px; padding-left: 1.6em; display: grid; gap: 3px; line-height: 1.5; }
+  .mfix-steps li::marker { color: var(--warn); font-weight: 700; }
+  .mfix code { font-family: var(--mono); font-size: .92em; color: var(--text); overflow-wrap: anywhere;
+    padding: 0 4px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+  .mfix .lpaste { max-width: 46em; }
+  .mfix-hand { margin-top: 6px; font-size: calc(.82rem * var(--ui)); color: var(--text-faint); }
   /* Completed (本篇全看完 -> auto 看过) — same banner component, success skin. */
   .premiere.completed {
     background:
@@ -4553,8 +4565,25 @@ const I18N = {
     completedSub: n => `All ${n} episodes watched · auto-marked Completed`,
     mikanLogin: "MIKAN SIGN-IN EXPIRED",
     mikanLoginTitle: "Subscription changes are on hold. Downloads are not affected.",
-    mikanLoginSub: n => `${n} change${n === 1 ? "" : "s"} waiting · sign in at mikanani.me and copy its login cookie into mikan_cookie in config.local.json`,
+    mikanLoginSub: n => `${n} change${n === 1 ? "" : "s"} waiting · replace the login cookie with the steps below`,
     mikanOpen: "Open mikan",
+    mikanFixHead: "To fix",
+    mikanSteps: [
+      "Click Open mikan on the right and check that your user name shows in the top-right corner of the page. Sign in first if it does not.",
+      "On the mikan page press F12 to open developer tools, then pick the Application tab at the top. When the tabs do not fit, it is under ».",
+      "In the left column, under Storage, expand Cookies and click `https://mikanani.me`.",
+      "In the list on the right, find the row whose Name is `.AspNetCore.Identity.Application`. Double-click its Value, press Ctrl+A, then Ctrl+C.",
+      "Paste it into the box below and press Save. A working cookie goes into the config and this banner comes down. A dead one is refused and the config stays as it was.",
+    ],
+    mikanByHand: p => "By hand instead: open `" + p + "` and replace the value inside the quotes after `\"mikan_cookie\"`.",
+    mikanPastePh: "Paste the .AspNetCore.Identity.Application value",
+    mikanSave: "Save",
+    mikanSaving: "Checking…",
+    mikanSaved: n => n ? `mikan sign-in restored. Catching up on ${n} subscription change${n === 1 ? "" : "s"}.` : "mikan sign-in restored.",
+    cookie_short: "That is not a mikan login cookie. Check that the whole value was copied.",
+    cookie_rejected: "mikan rejected this cookie, so the config is unchanged. Check that it came from the .AspNetCore.Identity.Application row.",
+    mikan_unreachable: "mikan did not answer, so the config is unchanged. Try again in a minute.",
+    config_write_failed: "Could not write config.local.json.",
     rateOnBgm: "★ Rate & review on bgm",
     nowWatching: "Marked as watching",
     gotIt: "Got it",
@@ -4769,8 +4798,25 @@ const I18N = {
     completedSub: n => `${n} 集全部看完 · 已自动标看过`,
     mikanLogin: "mikan 登录失效",
     mikanLoginTitle: "订阅变更暂停中，下载不受影响",
-    mikanLoginSub: n => `${n} 个变更待办 · 登录 mikanani.me，把登录 cookie 填进 config.local.json 的 mikan_cookie`,
+    mikanLoginSub: n => `${n} 个变更待办 · 照下面的步骤换一个新的登录 cookie`,
     mikanOpen: "打开 mikan",
+    mikanFixHead: "修复步骤",
+    mikanSteps: [
+      "点右边的「打开 mikan」，看页面右上角有没有你的用户名。没有就先登录。",
+      "在 mikan 页面按 F12 打开开发者工具，点顶部的 Application 标签（中文界面叫「应用」）。标签放不下时藏在 » 里。",
+      "左栏 Storage（存储）下展开 Cookies，点 `https://mikanani.me`。",
+      "在右边列表里找 Name 为 `.AspNetCore.Identity.Application` 的那一行，双击它的 Value，按 Ctrl+A 全选，再按 Ctrl+C 复制。",
+      "粘贴进下面的框，点「保存」。cookie 有效就写进配置，横幅自己消失。无效会提示，配置不动。",
+    ],
+    mikanByHand: p => "也可以手动改：打开 `" + p + "`，把 `\"mikan_cookie\"` 后面引号里的值换掉。",
+    mikanPastePh: "粘贴 .AspNetCore.Identity.Application 的值",
+    mikanSave: "保存",
+    mikanSaving: "检查中…",
+    mikanSaved: n => n ? `mikan 登录已恢复，正在补做 ${n} 个订阅变更` : "mikan 登录已恢复",
+    cookie_short: "这不像 mikan 的登录 cookie，看看是不是没复制全",
+    cookie_rejected: "mikan 不认这个 cookie，配置没改。确认复制的是 .AspNetCore.Identity.Application 那一行",
+    mikan_unreachable: "mikan 没有响应，配置没改。过一分钟再试",
+    config_write_failed: "写入 config.local.json 失败",
     rateOnBgm: "★ 去 bgm 评分·写评语",
     nowWatching: "已自动标为在看",
     gotIt: "知道了",
@@ -8283,10 +8329,26 @@ async function refreshPremieres() {
       const title = displayTitle(src);
       if (n.kind === "mikan_login") {
         const sub = [t("mikanLoginSub", n.pending || 0), esc(when)].filter(Boolean).join(" · ");
-        return `<div class="premiere unresolved" data-bgm="0">
+        // The banner carries the whole fix: the steps to the cookie in
+        // DevTools, a box to paste it into, and the file for doing it by hand.
+        // "Put the cookie in the config" alone gave the reader nothing to act on.
+        const code = x => esc(x).replace(/`([^`]+)`/g, "<code>$1</code>");
+        const steps = t("mikanSteps").map(x => `<li>${code(x)}</li>`).join("");
+        return `<div class="premiere unresolved mikan-login" data-bgm="0">
           <div class="pbody">
             <div class="ptitle"><span class="bemo">🔑</span> <span class="ptag">${t("mikanLogin")}</span>${esc(t("mikanLoginTitle"))}</div>
             <div class="psub" title="${sub}">${sub}</div>
+            <div class="mfix">
+              <div class="mfix-head">${esc(t("mikanFixHead"))}</div>
+              <ol class="mfix-steps">${steps}</ol>
+              <span class="lpaste murl">
+                <input id="mikan-cookie" type="text" autocomplete="off" spellcheck="false"
+                       placeholder="${esc(t("mikanPastePh"))}" aria-label="${esc(t("mikanPastePh"))}"
+                       onkeydown="if(event.key==='Enter')saveMikanCookie()">
+                <button class="btn small unfiled-go" id="mikan-cookie-go" onclick="saveMikanCookie()">${esc(t("mikanSave"))}</button>
+              </span>
+              <div class="mfix-hand">${code(t("mikanByHand", d.config_path || "config.local.json"))}</div>
+            </div>
           </div>
           <a class="btn small" href="https://mikanani.me/Account/Login" target="_blank" rel="noopener">${t("mikanOpen")}</a>
           <button class="btn ghost small" onclick="dismissPremiere(0)">${t("gotIt")}</button>
@@ -8333,12 +8395,19 @@ async function refreshPremieres() {
     const host = $("premieres");
     const html = banners.join("");
     const swapped = host._last !== html;
+    // A poll must not eat a half-pasted cookie (same as the resolve boxes).
+    const ck = $("mikan-cookie");
+    const ckKeep = ck && ck.value ? [ck.value, document.activeElement === ck] : null;
     const key = el => `${el.dataset.bgm}:${el.classList.contains("completed") ? "c" : "p"}`;
     const seen = new Set([...host.querySelectorAll(".premiere")].map(key));
     // Only a banner the reader could actually have seen is settled. Under the
     // curtain nothing has been seen yet, and this pass runs twice there.
     const settle = document.body.classList.contains("booted");
     setHTML(host, html);
+    if (ckKeep && $("mikan-cookie") && !$("mikan-cookie").value) {
+      $("mikan-cookie").value = ckKeep[0];
+      if (ckKeep[1]) $("mikan-cookie").focus();
+    }
     if (swapped) {
       let k = 0;
       for (const el of host.querySelectorAll(".premiere")) {
@@ -8347,6 +8416,32 @@ async function refreshPremieres() {
       }
     }
   } catch (e) { /* transient */ }
+}
+
+async function saveMikanCookie() {
+  const inp = $("mikan-cookie"), btn = $("mikan-cookie-go");
+  const cookie = inp ? inp.value.trim() : "";
+  if (!cookie) { toast(t("mikanPastePh")); return; }
+  if (btn.disabled) return;   // Enter + click
+  btn.disabled = true; btn.textContent = t("mikanSaving");
+  try {
+    const r = await fetch("/api/mikan-cookie", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cookie }),
+    });
+    const d = await r.json();
+    if (r.ok && d.ok) {
+      inp.value = "";
+      toast(t("mikanSaved", d.pending || 0));
+      refreshPremieres();
+      return;
+    }
+    const c = d && d.detail && d.detail.code;
+    toast(c && I18N.en[c] ? t(c) : errText(d, r));
+  } catch (e) {
+    toast(e.message);
+  }
+  btn.disabled = false; btn.textContent = t("mikanSave");
 }
 
 async function markPremieresRead(bgmId) {

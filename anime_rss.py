@@ -652,8 +652,34 @@ def qb_ensure_rss_capacity() -> None:
           " (a feed past the limit drops its newest episodes)")
 
 
+_config_mtime = CONFIG_PATH.stat().st_mtime if CONFIG_PATH.exists() else 0.0
+
+
+def config_mikan_cookie() -> str | None:
+    """mikan_cookie as config.local.json has it NOW.
+
+    watch and webui run for days, and the cookie is the one setting the owner
+    replaces while they run (it expires). CONFIG is read once at import, so a
+    pasted-in cookie stayed invisible to them and watch kept re-raising the
+    sign-in banner with the dead one. Re-read just this key when the file changes.
+    """
+    global _config_mtime
+    try:
+        mt = CONFIG_PATH.stat().st_mtime
+    except OSError:
+        return CONFIG.get("mikan_cookie")
+    if mt != _config_mtime:
+        try:
+            CONFIG["mikan_cookie"] = json.loads(
+                CONFIG_PATH.read_text(encoding="utf-8-sig")).get("mikan_cookie")
+            _config_mtime = mt
+        except (OSError, ValueError):
+            pass   # half-saved file: keep the last good value, retry next call
+    return CONFIG.get("mikan_cookie")
+
+
 def mikan_cookie(args) -> str | None:
-    return getattr(args, "mikan_cookie", None) or CONFIG.get("mikan_cookie")
+    return getattr(args, "mikan_cookie", None) or config_mikan_cookie()
 
 
 def _bgm_oauth_creds() -> tuple[str | None, str | None, str]:
@@ -845,6 +871,48 @@ def mikan_unsubscribe(cookie: str, bangumi_id: int, subgroup: int | None = None,
                       why: str = "") -> dict:
     """Unsubscribe (subgroup None = the whole entry), or queue it and raise."""
     return _mikan_change(cookie, "unsubscribe", bangumi_id, subgroup, why)
+
+
+MIKAN_COOKIE_NAME = ".AspNetCore.Identity.Application"
+
+
+def clean_mikan_cookie(raw: str) -> str:
+    """Whatever the user pasted from DevTools -> the bare cookie value.
+
+    Accepts the value alone, `name=value`, a whole `a=1; b=2` Cookie header, or
+    the value wrapped in quotes / followed by a stray semicolon.
+    """
+    s = (raw or "").strip().strip('"\'').strip()
+    for part in s.split(";"):
+        k, sep, v = part.strip().partition("=")
+        if sep and k.strip() == MIKAN_COOKIE_NAME:
+            return v.strip().strip('"\'')
+    s = s.rstrip(";").strip()
+    if s.startswith(MIKAN_COOKIE_NAME + "="):
+        s = s[len(MIKAN_COOKIE_NAME) + 1:]
+    return "".join(s.split())
+
+
+def write_mikan_cookie(value: str) -> None:
+    """Put `value` into config.local.json's mikan_cookie, touching nothing else.
+
+    The file is hand-edited, so the key's value is swapped in place to keep the
+    owner's layout; JSON is rewritten only when the key is missing.
+    """
+    text = CONFIG_PATH.read_text(encoding="utf-8-sig") if CONFIG_PATH.exists() else "{}"
+    lit = json.dumps(value, ensure_ascii=False)
+    new, n = re.subn(r'("mikan_cookie"\s*:\s*)("(?:[^"\\]|\\.)*"|null)',
+                     lambda m: m.group(1) + lit, text, count=1)
+    if not n:
+        data = json.loads(text)
+        data["mikan_cookie"] = value
+        new = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    if json.loads(new).get("mikan_cookie") != value:
+        raise ValueError("config.local.json did not take the new cookie")
+    tmp = CONFIG_PATH.with_suffix(".tmp")
+    tmp.write_text(new, encoding="utf-8")
+    os.replace(tmp, CONFIG_PATH)
+    CONFIG["mikan_cookie"] = value
 
 
 MIKAN_LOGIN_KIND = "mikan_login"
