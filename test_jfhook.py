@@ -8,7 +8,13 @@ everything downstream of them is driven against stubs.
 """
 from __future__ import annotations
 
+import http.client
+import json
+import tempfile
+import threading
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import anime_rss as core
@@ -117,7 +123,7 @@ class HandlerRoutingCase(unittest.TestCase):
     """The handler picks a direction and inherits every existing guard."""
 
     def setUp(self) -> None:
-        self.torrent = {"hash": "H", "name": "[ANi] Show - 03 [1080P].mp4",
+        self.torrent = {"hash": "H", "name": "[ANi] Show - 03 [1080P].mp4", "state": "uploading",
                         "content_path": r"X:\Bangumi\2026.07\Show\ep03.mp4"}
         self.calls: list[tuple] = []
         for name in ("qb_stop", "qb_start"):
@@ -133,7 +139,9 @@ class HandlerRoutingCase(unittest.TestCase):
         for name, val in (("existing_rules", lambda: {}),
                           ("rules_by_savepath", lambda r: {}),
                           ("qb_get_json", lambda p: [self.torrent]),
-                          ("_jf_find_torrent", lambda p, t: self.torrent)):
+                          ("_jf_find_torrent", lambda p, t, i=None: self.torrent),
+                          ("_jf_item_played_now", lambda i: False),
+                          ("_jf_forget_played", lambda i: None)):
             p = mock.patch.object(core, name, val)
             p.start()
             self.addCleanup(p.stop)
@@ -185,7 +193,7 @@ class HandlerRoutingCase(unittest.TestCase):
         self.assertEqual(self.calls, [("qb_stop", "H")])
 
     def test_a_missing_torrent_does_nothing(self):
-        with mock.patch.object(core, "_jf_find_torrent", lambda p, t: None):
+        with mock.patch.object(core, "_jf_find_torrent", lambda p, t, i=None: None):
             self.run_event(UNWATCHED)
         self.assertEqual(self.calls, [])
 
@@ -227,6 +235,95 @@ class HandlerRoutingCase(unittest.TestCase):
         self.run_event(dict(UNWATCHED, SaveReason="PlaybackProgress"))
         self.assertEqual(self.calls, [])
 
+    def test_playback_finished_counts_as_watched(self):
+        """Jellyfin's own "played" flag after a finished playback. When the
+        PlaybackStop event is lost, this is the only signal (11-30, ep 9)."""
+        self.run_event(dict(WATCHED, SaveReason="PlaybackFinished"))
+        self.assertEqual(self.calls, [("qb_stop", "H"), ("bgm_mark_episode_watched", 77)])
+
+    def test_a_stale_undo_is_ignored_while_jellyfin_says_played(self):
+        with mock.patch.object(core, "_jf_item_played_now", lambda i: True):
+            self.run_event(UNWATCHED)
+        self.assertEqual(self.calls, [])
+
+    def test_watched_stops_every_copy_of_the_episode(self):
+        """Two releases of one episode in one folder: watching either stops both,
+        and a copy already stopped or of another episode is left alone."""
+        sp = "X:/Bangumi/2026.10/Show"
+        main = dict(self.torrent, save_path=sp)
+        pack = {"hash": "P", "name": "[TV版&完全无修版] Show - 03 [简／繁]", "state": "stalledUP",
+                "save_path": sp}
+        done = {"hash": "D", "name": "【10月】Show 03【完全无修版】.mkv", "state": "stoppedUP",
+                "save_path": sp}
+        other = {"hash": "O", "name": "[ANi] Show - 04 [1080P].mp4", "state": "uploading",
+                 "save_path": sp}
+        with mock.patch.object(core, "qb_get_json", lambda p: [main, pack, done, other]), \
+             mock.patch.object(core, "_jf_find_torrent", lambda p, t, i=None: main):
+            self.run_event(WATCHED)
+        self.assertEqual(self.calls, [("qb_stop", "H"), ("qb_stop", "P"),
+                                      ("bgm_mark_episode_watched", 77)])
+
+
+class FindTorrentCase(unittest.TestCase):
+    """A played file is matched to the torrent that really holds it."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        pack_dir = root / "[TV版&完全无修版] Show - 08 [简／繁]"
+        pack_dir.mkdir()
+        for f in ("Show 08【完全无修版】.mp4", "Show 08【TV版】.mp4"):
+            (pack_dir / f).write_bytes(b"x")
+        self.single = {"hash": "S", "name": "Show 08【完全无修版】.mkv", "state": "stoppedUP",
+                       "content_path": str(root / "Show 08【完全无修版】.mkv")}
+        self.pack = {"hash": "P", "name": pack_dir.name, "state": "uploading",
+                     "content_path": str(pack_dir)}
+        self.torrents = [self.single, self.pack]
+
+    def find(self, name):
+        return core._jf_find_torrent("X:/BangumiJF/Show/Season 01/" + name, self.torrents)
+
+    def test_a_file_inside_a_folder_torrent_finds_the_folder(self):
+        self.assertIs(self.find("Show 08【完全无修版】.mp4"), self.pack)
+        self.assertIs(self.find("Show 08【TV版】.mp4"), self.pack)
+
+    def test_the_extension_tells_two_same_named_files_apart(self):
+        self.assertIs(self.find("Show 08【完全无修版】.mkv"), self.single)
+
+    def test_a_name_without_its_extension_still_matches(self):
+        self.assertIs(self.find("Show 08【TV版】"), self.pack)
+
+
+class JfhookServerCase(unittest.TestCase):
+    """The ack closes the connection, so a pooled client cannot reuse it."""
+
+    def test_ack_says_connection_close_and_events_keep_their_order(self):
+        got = []
+        with mock.patch.object(core, "handle_jellyfin_event",
+                               lambda p, tp, dry_run=False: got.append(p)):
+            srv = core.run_jfhook_server(0, "tok")
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                for i in range(3):
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    c.request("POST", "/", body=json.dumps({"n": i}).encode(),
+                              headers={"Content-Type": "application/json"})
+                    r = c.getresponse()
+                    r.read()
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.getheader("Connection"), "close")
+                    c.close()
+                for _ in range(50):
+                    if len(got) == 3:
+                        break
+                    time.sleep(0.05)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+        self.assertEqual([p["n"] for p in got], [0, 1, 2])
+
 
 class ReverseRateLimitCase(unittest.TestCase):
     """Marking a Series played cascades one webhook per episode."""
@@ -262,7 +359,8 @@ class ReverseRateLimitCase(unittest.TestCase):
              mock.patch.object(core, "rules_by_savepath", lambda r: {}), \
              mock.patch.object(core, "qb_get_json", lambda p: []), \
              mock.patch.object(core, "_jf_find_torrent",
-                               lambda p, t: {"hash": "H", "name": "Show - 03.mp4"}), \
+                               lambda p, t, i=None: {"hash": "H", "name": "Show - 03.mp4",
+                                                     "state": "uploading"}), \
              mock.patch.object(core, "resolve_torrent_target",
                                lambda *a, **k: (900, 77, "ok")):
             for _ in range(5):

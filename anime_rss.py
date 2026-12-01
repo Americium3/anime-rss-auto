@@ -23,6 +23,7 @@ import argparse
 import base64
 import html
 import http.server
+import queue
 import json
 import math
 import os
@@ -3473,12 +3474,16 @@ def _jf_is_watched_event(p: dict) -> bool:
 
     - PlaybackStop 且 PlayedToCompletion 为真（默认看到 >=90% 算完成）
     - UserDataSaved 且 SaveReason=TogglePlayed 且 Played 为真（在 Jellyfin 里手动勾选看过）
+    - UserDataSaved 且 SaveReason=PlaybackFinished 且 Played 为真：Jellyfin 自己判定
+      播完、把这集记成已看。它和 PlaybackStop 各发一条，PlaybackStop 丢了（11-30
+      第 9 集）时这条是唯一的信号，以前却被当成「忽略」。
     """
     nt = (p.get("NotificationType") or "").strip()
     if nt == "PlaybackStop":
         return _truthy(p.get("PlayedToCompletion"))
     if nt == "UserDataSaved":
-        return (p.get("SaveReason") or "").strip() == "TogglePlayed" and _truthy(p.get("Played"))
+        return ((p.get("SaveReason") or "").strip() in ("TogglePlayed", "PlaybackFinished")
+                and _truthy(p.get("Played")))
     return False
 
 
@@ -3524,25 +3529,95 @@ def _jf_path_is_protected(file_path: str) -> bool:
     return "ancient" in parts
 
 
-def _jf_find_torrent(file_path: str, torrents: list[dict]) -> dict | None:
-    """按文件名把 Jellyfin 播放的那一集对应到 qB 里的种子（单集单种）。
+def _base(p: str) -> str:
+    return os.path.basename((p or "").replace("\\", "/")).strip().lower()
 
-    锚点是文件名：JF 镜像与源是硬链接、文件名一致，单文件种子的 content_path/name
-    也就是该文件名。大小写不敏感，扩展名可有可无。
+
+def _jf_torrent_index(torrents: list[dict]) -> dict[str, dict]:
+    """File name (lower case, with extension) -> the torrent that holds it.
+
+    A single-file torrent holds its content_path. A folder torrent holds every
+    file under its content_path folder: a pack like "[TV版&完全无修版] … - 08"
+    carries "… 08【完全无修版】.mp4" and "… 08【TV版】.mp4", and neither name
+    appears anywhere in the torrent's own name.
     """
-    target = os.path.basename(file_path.replace("\\", "/")).strip().lower()
+    idx: dict[str, dict] = {}
+    for t in torrents:
+        cp = (t.get("content_path") or "").replace("\\", "/")
+        if cp and os.path.isdir(cp):
+            for root, _dirs, files in os.walk(cp):
+                for f in files:
+                    idx.setdefault(f.strip().lower(), t)
+        elif cp:
+            idx.setdefault(_base(cp), t)
+    return idx
+
+
+def _jf_find_torrent(file_path: str, torrents: list[dict],
+                     index: dict[str, dict] | None = None) -> dict | None:
+    """按文件名把 Jellyfin 播放的那一集对应到 qB 里的种子。
+
+    锚点是文件名：JF 镜像与源是硬链接、文件名一致。完整文件名（含扩展名）先在
+    单文件种子和文件夹种子里的文件中找；都没有才退到不比扩展名。旧版先比去掉
+    扩展名的名字，包里的「08【完全无修版】.mp4」就被认成了另一个早已停掉的种子
+    「08【完全无修版】.mkv」，真正在做种的那个包没人碰。
+    """
+    target = _base(file_path)
     if not target:
         return None
+    if index is None:
+        index = _jf_torrent_index(torrents)
+    if target in index:
+        return index[target]
     tstem = target.rsplit(".", 1)[0]
     for t in torrents:
-        cand = os.path.basename((t.get("content_path") or "").replace("\\", "/")).strip().lower()
-        if cand and (cand == target or cand.rsplit(".", 1)[0] == tstem):
+        nm = (t.get("name") or "").strip().lower()
+        if nm == target:
+            return t
+    for name, t in index.items():
+        if name.rsplit(".", 1)[0] == tstem:
             return t
     for t in torrents:
         nm = (t.get("name") or "").strip().lower()
-        if nm and (nm == target or nm.rsplit(".", 1)[0] == tstem):
+        if nm and nm.rsplit(".", 1)[0] == tstem:
             return t
     return None
+
+
+def _same_episode_torrents(t: dict, torrents: list[dict]) -> list[dict]:
+    """`t` and every other copy of the same episode in the same save folder.
+
+    A show can carry two releases of one episode (a keyword pick plus the
+    group's plain release, or a pack with a TV cut beside the uncut one).
+    Watching any copy means the episode is watched, so all of them stop seeding.
+    """
+    ep = parse_episode(t.get("name", ""))
+    sp = (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
+    out = [t]
+    if ep is None or not sp:
+        return out
+    for o in torrents:
+        if o.get("hash") == t.get("hash"):
+            continue
+        osp = (o.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
+        if osp == sp and parse_episode(o.get("name", "")) == ep:
+            out.append(o)
+    return out
+
+
+def _stop_seeding(torrents: list[dict], tag: str, ep, done: set | None = None) -> None:
+    """Stop the seeding ones. `done` collects hashes already stopped this pass:
+    several Jellyfin items can point at one torrent (a pack with two cuts)."""
+    for o in torrents:
+        if o.get("state") not in _SEEDING_STATES or (done is not None and o["hash"] in done):
+            continue
+        try:
+            qb_stop(o["hash"])
+            if done is not None:
+                done.add(o["hash"])
+            print(f"   [{tag}] ✓ 已停做种 ep{ep}: {(o.get('name') or '')[:55]}")
+        except Exception as ex:  # noqa: BLE001
+            print(f"   [{tag}] ! 停做种失败 ep{ep}: {ex}")
 
 
 def _jf_item_path(item_id: str) -> str:
@@ -3566,8 +3641,29 @@ def _jf_item_path(item_id: str) -> str:
     return ""
 
 
+def _jf_item_played_now(item_id: str) -> bool | None:
+    """Jellyfin's current Played flag for an item; None when it cannot say."""
+    uid = _jf_user_id() if item_id and JELLYFIN_API_KEY else None
+    if not uid:
+        return None
+    try:
+        _, dto = _jf_req("GET", f"/Users/{uid}/Items/{item_id}")
+        return bool(((dto or {}).get("UserData") or {}).get("Played"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _jf_forget_played(item_id: str) -> None:
+    """Drop an item from the jf-played ledger so the next sweep judges it again."""
+    if not item_id:
+        return
+    seen = load_jf_played_seen()
+    if seen.pop(item_id, None) is not None:
+        save_jf_played_seen(seen)
+
+
 def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
-                      ) -> tuple[dict, int | None, int | None] | None:
+                      ) -> tuple[dict, int | None, int | None, list[dict]] | None:
     """Map a webhook event to the (torrent, bgm subject, bgm episode) it means.
 
     Both directions funnel through here, so the Ancient hard gate and the
@@ -3610,10 +3706,10 @@ def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
         # not read). Stopping must not wait on bgm: jf-played marks it later.
         if allow_unmapped and _UNMAPPED_EPISODE in reason:
             print(f"   [jfhook] bgm 这集暂时对不上（{reason}），先停做种，标记交给 jf-played")
-            return t, None, None
+            return t, None, None, torrents
         print(f"   [jfhook] 跳过（{reason}）: {t.get('name', '')[:55]}")
         return None
-    return t, bgm_id, eid
+    return t, bgm_id, eid, torrents
 
 
 def _jf_log_ignored(payload: dict, why: str) -> None:
@@ -3664,25 +3760,34 @@ def handle_jellyfin_event(payload: dict, token_provider, *, dry_run: bool = Fals
         print(f"   [jfhook] 取消看过速率闸触发（>{JFHOOK_REVERSE_RATE_LIMIT}/分钟），"
               f"只记日志: {payload.get('SeriesName') or payload.get('ItemId')}")
         return
+    item_id = str(payload.get("ItemId") or "").strip()
+    if undo and _jf_item_played_now(item_id):
+        # Jellyfin is the truth, and by the time this runs it may already say
+        # played again. Findroid replaying its offline state sends a stale
+        # "unwatched" next to the real "watched" (11-30, ep 9), and acting on it
+        # restarted the seed and took the bgm mark back.
+        _jf_log_ignored(payload, "取消看过，但 Jellyfin 现在仍记为已看")
+        return
     resolved = _jf_resolve_event(payload, allow_unmapped=not undo)
     if resolved is None:
         return
-    t, bgm_id, eid = resolved
+    t, bgm_id, eid, torrents = resolved
     nm = t.get("name", "")[:55]
     ep = parse_episode(t.get("name", ""))
+    copies = _same_episode_torrents(t, torrents)
     if dry_run:
         verb = "恢复做种 + 撤销 ep%s 看过" % ep if undo else "停做种 + 标 ep%s 看过" % ep
-        print(f"   [jfhook][dry] 会{verb} (subject {bgm_id}): {nm}")
+        print(f"   [jfhook][dry] 会{verb} (subject {bgm_id}, {len(copies)} 个种子): {nm}")
         return
-    try:
-        if undo:
+    if undo:
+        try:
             qb_start(t["hash"])
             print(f"   [jfhook] ✓ 已恢复做种 ep{ep}: {nm}")
-        else:
-            qb_stop(t["hash"])
-            print(f"   [jfhook] ✓ 已停做种 ep{ep}: {nm}")
-    except Exception as ex:  # noqa: BLE001
-        print(f"   [jfhook] ! {'恢复' if undo else '停'}做种失败 ep{ep}: {ex}")
+        except Exception as ex:  # noqa: BLE001
+            print(f"   [jfhook] ! 恢复做种失败 ep{ep}: {ex}")
+        _jf_forget_played(item_id)   # if it is ticked again, the sweep acts on it
+    else:
+        _stop_seeding(copies, "jfhook", ep)
     if eid is None:
         return                                 # stopped; the bgm mark waits for jf-played
     token = token_provider() if callable(token_provider) else token_provider
@@ -3778,8 +3883,6 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
         return 0
     items = [it for it in ((d or {}).get("Items") or []) if it.get("Id")]
     fresh = [it for it in items if str(it["Id"]) not in seen]
-    if not fresh:
-        return 0
 
     if baseline:
         # A first run records the backlog without acting on it. Everything in it
@@ -3799,34 +3902,48 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
         print(f"# jf-played: 读取 qB 种子失败，跳过：{ex}")
         return 0
     rule_by_path = rules_by_savepath(ctx.rules())
+    index = _jf_torrent_index(torrents)
+    stopped: set[str] = set()
     marked = 0
-    for it in fresh:
+    fresh_ids = {str(it["Id"]) for it in fresh}
+    # Every recently played item is looked at, not only new ones. The ledger
+    # says bgm was told; it never said every copy stopped seeding, and a seed
+    # restarted later (an undo, a second release landing) was never seen again.
+    for it in items:
         iid, path = str(it["Id"]), (it.get("Path") or "")
+        is_fresh = iid in fresh_ids
         if not path or _jf_path_is_protected(path):
-            seen[iid] = ""                     # settled: Ancient, or no file
+            if is_fresh:
+                seen[iid] = ""                 # settled: Ancient, or no file
             continue
-        t = _jf_find_torrent(path, torrents)
+        t = _jf_find_torrent(path, torrents, index)
         if t is None:
-            seen[iid] = ""                     # settled: nothing left to act on
+            if is_fresh:
+                seen[iid] = ""                 # settled: nothing left to act on
             continue
+        copies = _same_episode_torrents(t, torrents)
+        seeding = [c for c in copies
+                   if c.get("state") in _SEEDING_STATES and c["hash"] not in stopped]
+        if not is_fresh and not seeding:
+            continue                           # ledgered and quiet: nothing to do
         bgm_id, eid, reason = resolve_torrent_target(
             t, rule_by_path, ctx.rule_bgmid, ctx.season, ctx.eps, ctx.span
         )
         nm = (t.get("name") or "")[:55]
+        ep = parse_episode(t.get("name", ""))
+        if not is_fresh:
+            # Same red lines as marking: only a torrent of a current-cour rule.
+            if (reason == "ok" or _UNMAPPED_EPISODE in reason) and not dry_run:
+                _stop_seeding(seeding, "jf-played", ep, stopped)
+            continue
         if reason != "ok":
             if not any(r in reason for r in _JF_PLAYED_RETRY_REASONS):
                 seen[iid] = ""                 # settled: no rule, or an old cour
-            elif (_UNMAPPED_EPISODE in reason and not dry_run
-                  and t.get("state") in _SEEDING_STATES):
+            elif _UNMAPPED_EPISODE in reason and not dry_run and seeding:
                 # Ours, played, and still seeding: stop now, mark once bgm can say
                 # which episode it is. Not ledgered, so the mark is retried.
-                try:
-                    qb_stop(t["hash"])
-                    print(f"   [jf-played] ✓ 已停做种（bgm 标记待下轮）: {(t.get('name') or '')[:55]}")
-                except Exception as ex:  # noqa: BLE001
-                    print(f"   [jf-played] ! 停做种失败: {ex}")
+                _stop_seeding(seeding, "jf-played", ep, stopped)
             continue
-        ep = parse_episode(t.get("name", ""))
         if dry_run:
             print(f"   [jf-played][dry] 会补标 ep{ep} 看过 (subject {bgm_id}): {nm}")
             marked += 1
@@ -3842,12 +3959,7 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
         # The hook stops seeding as part of marking, so a backfill means that
         # never happened either — and a torrent left seeding is also what keeps
         # mark_watched_pass from ever firing on it.
-        if t.get("state") in _SEEDING_STATES:
-            try:
-                qb_stop(t["hash"])
-                print(f"   [jf-played] ✓ 已停做种 ep{ep}: {nm}")
-            except Exception as ex:  # noqa: BLE001
-                print(f"   [jf-played] ! 停做种失败 ep{ep}: {ex}")
+        _stop_seeding(seeding, "jf-played", ep, stopped)
     if not dry_run:
         save_jf_played_seen(seen)
     if marked:
@@ -3859,9 +3971,31 @@ def run_jfhook_server(port: int, token_provider, *,
                       dry_run: bool = False) -> http.server.ThreadingHTTPServer:
     """起一个常驻 HTTP 监听，接 Jellyfin Webhook 插件 POST 来的事件。
 
-    立刻 200 应答（不让 Jellyfin 等），再同步处理事件（事件稀疏，无需排队）。
-    GET / 作健康检查。dry_run 时只报告会做什么，不碰 qB 也不写 bgm。
+    立刻 200 应答，事件进队列由一个后台线程按到达顺序处理。GET / 作健康检查。
+    dry_run 时只报告会做什么，不碰 qB 也不写 bgm。
+
+    The ack says `Connection: close` and the socket is closed with it. The old
+    handler acked, then spent seconds on qB/bgm on the same connection before
+    closing it; Jellyfin's .NET client took the complete response as reusable,
+    pooled the connection, and sent the next event into a socket we were about
+    to close ("The response ended prematurely" in the Jellyfin log, seven on
+    2026-11-30). Those events were lost, and a watched episode kept seeding.
+    One worker also keeps events in order: concurrent handler threads let an
+    older "unwatched" land after a newer "watched".
     """
+    events: "queue.Queue[dict]" = queue.Queue()
+
+    def worker():
+        while True:
+            payload = events.get()
+            try:
+                handle_jellyfin_event(payload, token_provider, dry_run=dry_run)
+            except Exception:  # noqa: BLE001
+                print("   [jfhook] 处理事件出错：")
+                traceback.print_exc()
+
+    threading.Thread(target=worker, name="jfhook-worker", daemon=True).start()
+
     class _Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):  # 静音默认访问日志
             pass
@@ -3869,7 +4003,9 @@ def run_jfhook_server(port: int, token_provider, *,
         def _ack(self, code: int = 200):
             self.send_response(code)
             self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
             self.end_headers()
+            self.close_connection = True
 
         def do_GET(self):
             self._ack(200)
@@ -3890,13 +4026,14 @@ def run_jfhook_server(port: int, token_provider, *,
             except Exception as ex:  # noqa: BLE001
                 print(f"   [jfhook] JSON 解析失败：{ex}")
                 return
-            try:
-                handle_jellyfin_event(payload, token_provider, dry_run=dry_run)
-            except Exception:  # noqa: BLE001
-                print("   [jfhook] 处理事件出错：")
-                traceback.print_exc()
+            if isinstance(payload, dict):
+                events.put(payload)
 
-    return http.server.ThreadingHTTPServer(("0.0.0.0", port), _Handler)
+    class _Server(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+        request_queue_size = 64   # a Findroid sync replays a dozen events at once
+
+    return _Server(("0.0.0.0", port), _Handler)
 
 
 def _jellyfin_refresh() -> None:
