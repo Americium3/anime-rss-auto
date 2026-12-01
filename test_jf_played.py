@@ -262,5 +262,29 @@ class LedgerTrimTest(unittest.TestCase):
         self.assertEqual(core.load_jf_played_seen(), {})
 
 
+class SeedingHealTest(SweepCase):
+    """The ledger says bgm was told. It never promised every copy stopped."""
+
+    def test_a_ledgered_item_still_seeding_is_stopped(self):
+        self.seed_ledger("item-1", "other")
+        self.sweep([PLAYED], resolve=(1, 99, "ok"))
+        self.assertEqual(self.stopped, ["h1"])
+        self.assertEqual(self.marked, [])          # bgm is not written again
+
+    def test_a_ledgered_item_of_an_old_cour_is_left_seeding(self):
+        self.seed_ledger("item-1", "other")
+        self.sweep([PLAYED], resolve=(None, None, "旧番 2025.10（手动管理）"))
+        self.assertEqual(self.stopped, [])
+
+    def test_a_second_copy_of_the_episode_is_stopped_too(self):
+        self.seed_ledger("other")
+        pack = {"hash": "h2", "name": "[TV版] A Show - 03 [简／繁]", "state": "uploading",
+                "save_path": TORRENT["save_path"], "content_path": "X:/nowhere/pack"}
+        with mock.patch.object(core, "qb_get_json", lambda _p: [TORRENT, pack]):
+            self.sweep([PLAYED], resolve=(1, 99, "ok"))
+        self.assertEqual(self.marked, [99])
+        self.assertEqual(self.stopped, ["h1", "h2"])
+
+
 if __name__ == "__main__":
     unittest.main()
