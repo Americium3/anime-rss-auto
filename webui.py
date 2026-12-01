@@ -964,6 +964,7 @@ def bgm_episode_ledger(token: str, subject_id: int) -> list[dict]:
                 continue        # a fractional 5.5 is a special, not a rung
             out.append({
                 "ep": n,
+                "sort": core._int_key(ep.get("sort")),
                 "airdate": ep.get("airdate") or None,
                 "watched": x.get("type") == 2,
                 "name": ep.get("name_cn") or ep.get("name") or "",
@@ -975,10 +976,15 @@ def bgm_episode_ledger(token: str, subject_id: int) -> list[dict]:
     return out
 
 
-def _torrent_episodes(torrents: list[dict], save_path: str) -> dict[int, dict]:
+def _torrent_episodes(torrents: list[dict], save_path: str,
+                      only_ep: int | None = None) -> dict[int, dict]:
     """Episode number -> {'progress', 'seeding'} for the torrents living under a
     rule's save path. Later torrents win on a collision, which is what a
-    re-download after a subgroup switch should look like."""
+    re-download after a subgroup switch should look like.
+
+    `only_ep`: the subject has exactly one episode (a movie), so a release whose
+    name carries no number is that episode. A movie fetched through a rule used
+    to read as "nothing on disk" and wore a missing tag while it sat finished."""
     norm = (save_path or "").replace("\\", "/").rstrip("/").lower()
     out: dict[int, dict] = {}
     if not norm:
@@ -987,13 +993,38 @@ def _torrent_episodes(torrents: list[dict], save_path: str) -> dict[int, dict]:
         sp = (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
         if sp != norm:
             continue
-        ep = core.parse_episode(t.get("name", ""))
+        ep = core.parse_episode(t.get("name", "")) or only_ep
         if ep is None:
             continue
         out[ep] = {
             "progress": round(float(t.get("progress", 0)), 4),
             "seeding": t.get("state") in core._SEEDING_STATES,
         }
+    return out
+
+
+def _renumber_by_sort(have: dict[int, dict], eps: list[dict], today: str) -> dict[int, dict]:
+    """Re-key `have` from the fansub's numbers to the ledger's 'ep' numbers.
+
+    Some fansubs number straight through a series (Sakurato's Steel Ball Run:
+    the first stage is [01], so this subject's first episode is [02]), which
+    matches bgm 'sort', not the per-season 'ep'. A file on disk cannot be an
+    episode that has not aired, so one number that fits no aired 'ep' but does
+    fit an aired 'sort' gives the whole show away: every file is then read by
+    'sort'. The mark-watched side reaches the same episodes through the
+    borrowed-entry offset; without this the panel called the newest watched
+    file unwatched and pointed it at next week's episode.
+    """
+    aired = lambda e: bool(e and e["airdate"] and e["airdate"] <= today)
+    by_ep = {e["ep"]: e for e in eps}
+    by_sort = {e["sort"]: e for e in eps if e.get("sort") is not None}
+    if not any(not aired(by_ep.get(n)) and aired(by_sort.get(n)) for n in have):
+        return have
+    out: dict[int, dict] = {}
+    for n, v in have.items():
+        e = by_sort.get(n)
+        if e is not None:
+            out[e["ep"]] = v
     return out
 
 
@@ -1080,8 +1111,8 @@ def api_progress():
     shows: dict[str, dict] = {}
     for bid in watching:
         hit = _progress.get(bid)
-        have = _torrent_episodes(torrents, path_of.get(bid, ""))
         only_ep = hit["eps"][0]["ep"] if hit and len(hit["eps"]) == 1 else None
+        have = _torrent_episodes(torrents, path_of.get(bid, ""), only_ep)
         for t in manual_of.get(bid, []):
             # A one-episode subject is unambiguous even when the name carries
             # no number, the same rule resolve_torrent_target uses.
@@ -1098,6 +1129,7 @@ def api_progress():
                                "watched": 0, "ready": 0, "depth": 0,
                                "missing": 0, "fetching": 0}
             continue
+        have = _renumber_by_sort(have, hit["eps"], today)
         eps = []
         aired = watched = downloaded = ready = missing = fetching = 0
         for e in hit["eps"]:
@@ -1167,7 +1199,8 @@ def api_subgroups(mikan_id: int):
 def api_notifications():
     """Premiere notifications (newest first) written by core.premiere_watch_pass."""
     items = list(reversed(core.load_notifications()))
-    return {"notifications": items}
+    # The sign-in banner names the file for anyone fixing it by hand.
+    return {"notifications": items, "config_path": str(core.CONFIG_PATH.resolve())}
 
 
 @app.get("/api/events")
@@ -1205,6 +1238,40 @@ def api_notifications_read(body: NotifyRead):
             it["read"] = True
     core.save_notifications(items)
     return {"ok": True}
+
+
+class MikanCookie(BaseModel):
+    cookie: str
+
+
+@app.post("/api/mikan-cookie")
+def api_mikan_cookie(body: MikanCookie):
+    """The sign-in banner's paste box: check the cookie against mikan, and only
+    a working one is written to config.local.json. Queued subscription changes
+    then drain in the background and the banner comes down with them."""
+    value = core.clean_mikan_cookie(body.cookie)
+    if len(value) < 40:
+        raise HTTPException(400, {"code": "cookie_short", "message": "not a mikan login cookie"})
+    ok = core.mikan_session_ok(value)
+    if ok is core._NO_ANSWER:
+        raise HTTPException(502, {"code": "mikan_unreachable", "message": "mikan did not answer"})
+    if not ok:
+        raise HTTPException(400, {"code": "cookie_rejected", "message": "mikan rejected this cookie"})
+    try:
+        core.write_mikan_cookie(value)
+    except Exception as ex:  # noqa: BLE001
+        raise HTTPException(500, {"code": "config_write_failed", "message": str(ex)})
+    pending = len(core.load_mikan_queue()["pending"])
+    core._mikan_login_notice(True, 0)
+
+    def drain():
+        try:
+            core.mikan_queue_pass(value)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
+    threading.Thread(target=drain, daemon=True).start()
+    return {"ok": True, "pending": pending}
 
 
 @app.get("/api/unresolved")
@@ -1249,7 +1316,7 @@ def api_unresolved_resolve(body: UnresolvedResolve):
     try:
         r = core.manual_resolve(
             str(core.CONFIG.get("bgm_user")), body.bgm_id, url,
-            token=core.bgm_token(None), cookie=core.CONFIG.get("mikan_cookie"),
+            token=core.bgm_token(None), cookie=core.config_mikan_cookie(),
             replace=body.replace,
         )
     except ValueError:
@@ -1280,7 +1347,7 @@ def api_sync():
             with contextlib.redirect_stdout(_sync_buf):
                 core.run_sync_once(
                     str(core.CONFIG.get("bgm_user")),
-                    core.CONFIG.get("mikan_cookie"),
+                    core.config_mikan_cookie(),
                     core.current_season(),
                     bool(core.CONFIG.get("purge_dropped_files")),
                     core.bgm_token(None),
@@ -1541,7 +1608,7 @@ def api_rule_switch(body: RuleSwitch):
         raise HTTPException(502, {"code": "setrule_failed", "message": str(ex)})
 
     # 3) move the mikan subscription (best effort)
-    cookie = core.CONFIG.get("mikan_cookie")
+    cookie = core.config_mikan_cookie()
     if cookie:
         for fn, gid in ((core.mikan_unsubscribe, old_gid), (core.mikan_subscribe, body.subgroup)):
             try:
