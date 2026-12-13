@@ -15,7 +15,9 @@ Workflow (two stages, review in between):
 
 Also: `list` just prints the 在看 list.
 
-qBittorrent Web UI is assumed reachable, passwordless, at localhost:8080.
+qBittorrent Web UI is assumed reachable and passwordless at `qb_url`
+(config.local.json; default localhost:8080). This machine runs it on 8081:
+Steam's built-in browser takes 127.0.0.1:8080 whenever qB lets go of it.
 """
 from __future__ import annotations
 
@@ -2302,6 +2304,14 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
                 if grace.pop(gkey, None) is not None:
                     save_grace(grace)
 
+        # File the rule under the cour the show premieres in, not the cour the
+        # pass happens to run in. 不才恶女 第2部分 (premieres 2027-01-10) got its
+        # rule on 2026-11-30 and landed in 2026.10 because this used to be the
+        # current cour. A borrowed entry's air date comes from the schedule when
+        # bgm's own date is still blank. No date at all: current cour, as before.
+        show_season = (season_of(backlog_before or s.get("date") or "")
+                       or season)
+
         eng = bgm_english_alias(s["bgm_id"]) if not flag.startswith("skip") else ""
         proposed = clean_name(eng or s["name_cn"] or s["name"])
         if proposed.strip().lower() in existing_names and not flag:
@@ -2311,7 +2321,7 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
             "include": not bool(flag),
             "flag": flag,
             "name": proposed,            # <-- EDIT this to your English folder name
-            "season": season,
+            "season": show_season,
             "bgm_id": s["bgm_id"],
             "bgm_name": s["name"],
             "bgm_name_cn": s["name_cn"],
@@ -2332,7 +2342,7 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
             if mid and resolved["subgroup"]
             else None,
             # qB RSS tree nests by backslash; "/" would create a flat item.
-            "feed_path": f"{season}\\{resolved['mikan_title']}"
+            "feed_path": f"{show_season}\\{resolved['mikan_title']}"
             if resolved.get("mikan_title")
             else None,
         }

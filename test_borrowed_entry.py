@@ -190,6 +190,39 @@ class PlanGate(unittest.TestCase):
         self.assertTrue(e["include"])
         self.assertEqual(e["backlog_before"], "2026-01-01")
 
+    def test_filed_under_the_cour_it_premieres_in(self):
+        # Pass runs in 2026.10; the sequel aired 2026-01-11 -> 2026.01, not 2026.10.
+        e = self.plan("2026-01-11")
+        self.assertEqual(e["season"], "2026.01")
+        self.assertTrue(e["feed_path"].startswith("2026.01\\"))
+
+
+class PlanSeason(unittest.TestCase):
+    """A new rule goes under the show's own cour, whatever cour the pass runs in."""
+
+    def plan(self, date):
+        show = dict(SHOW, date=date)
+        direct = dict(GUESS, confidence="high")
+        ctx = _Ctx([show], direct)
+        with mock.patch.object(core, "is_manual_old_show", return_value=False), \
+             mock.patch.object(core, "cour_still_airing", return_value=True), \
+             mock.patch.object(core, "borrowed_from", return_value=None), \
+             mock.patch.object(core, "bgm_english_alias", return_value=""), \
+             mock.patch.object(core, "GRACE_HOURS", 0), \
+             mock.patch.object(core, "custom_keyword", return_value=""):
+            return core.build_plan("u", "2026.10", ctx=ctx, verbose=False)[0]
+
+    def test_next_cour_show_is_not_filed_under_the_current_one(self):
+        e = self.plan("2027-01-10")
+        self.assertEqual(e["season"], "2027.01")
+        self.assertTrue(e["feed_path"].startswith("2027.01\\"))
+
+    def test_show_from_an_earlier_cour_keeps_its_cour(self):
+        self.assertEqual(self.plan("2026-07-02")["season"], "2026.07")
+
+    def test_no_date_falls_back_to_the_pass_cour(self):
+        self.assertEqual(self.plan(None)["season"], "2026.10")
+
 
 FEED = "https://mikanani.me/RSS/Bangumi?bangumiId=4012&subgroupid=583"
 H_OLD, H_NEW = "a" * 40, "b" * 40
