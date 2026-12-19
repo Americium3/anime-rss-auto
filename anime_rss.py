@@ -1581,7 +1581,10 @@ def pick_subgroup(available: list[int]) -> int | None:
     for gid in PRIORITY_IDS:
         if gid in available:
             return gid
-    return available[0] if available else None
+    # mikan's raw bucket (202) goes last: it was first on 愚者之夜's page, and the
+    # NEST release with 简繁日 subs sat right behind it.
+    cooked = [g for g in available if g not in RAW_SUBGROUP_IDS]
+    return (cooked or available or [None])[0]
 
 
 def _confirm_mikan_candidate(candidates: list[int], bgm_id: int) -> tuple:
@@ -2291,7 +2294,15 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
 
         # ANi 保险丝：解析成功但首选组缺席 -> 进入/继续宽限期，先不锁定。
         gkey = str(s["bgm_id"])
-        if not flag and GRACE_HOURS > 0 and resolved["subgroup"] is not None:
+        aired_days = None
+        pd_ = show_premiere_date(s["bgm_id"], s["date"], span_cache)
+        if pd_:
+            aired_days = (datetime.date.today()
+                          - datetime.date.fromisoformat(pd_)).days
+        # The ANi grace is for the first hours after a premiere. A show found
+        # weeks after it aired (愚者之夜) has nothing to wait for.
+        if (not flag and GRACE_HOURS > 0 and resolved["subgroup"] is not None
+                and not (aired_days is not None and aired_days >= 2)):
             if resolved["subgroup"] != PREFERRED_GID:
                 grace = load_grace()
                 now = time.time()
@@ -5335,7 +5346,32 @@ def _anilist_airdate(bgm_id: int) -> str | None:
     return d if isinstance(d, str) and re.match(r"\d{4}-\d{2}-\d{2}$", d) else None
 
 
-def mikan_feed_real_episodes(mikan_id: int, subgroup: int, premiere_date: str | None) -> bool:
+def whole_season_drop(bgm_id: int | None, span_cache: dict) -> bool:
+    """Did every episode air on one day (a Netflix-style release)?
+
+    Such a show only ever gets season packs: 愚者之夜 put all 12 episodes out on
+    2026-11-26, and every mikan release of it is a 01-12 pack of 11-13 GB.
+    """
+    if not bgm_id:
+        return False
+    try:
+        sp = bgm_episode_span(int(bgm_id), span_cache)
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(sp.get("first")) and sp.get("first") == sp.get("last") \
+        and int(sp.get("count") or 0) > 1
+
+
+_CHINESE_SUB_RE = re.compile(r"简|繁|中文|中字|chs|cht|big5", re.I)
+
+
+def _has_chinese_subs(name: str) -> bool:
+    """Does the torrent name say it carries Chinese subtitles?"""
+    return bool(_CHINESE_SUB_RE.search(name))
+
+
+def mikan_feed_real_episodes(mikan_id: int, subgroup: int, premiere_date: str | None,
+                             *, packs_ok: bool = False) -> bool:
     """True if the chosen-subgroup feed has >=1 *real* episode torrent (not a 先行版).
 
     An item is rejected when: its title hits an advance-release keyword (先行/予告/…),
@@ -5358,8 +5394,8 @@ def mikan_feed_real_episodes(mikan_id: int, subgroup: int, premiere_date: str | 
             continue  # 名字带先行/予告
         sm = (re.search(r'length="(\d+)"', item)
               or re.search(r"<contentLength>(\d+)</contentLength>", item))
-        if sm and int(sm.group(1)) > max_bytes:
-            continue  # >2GB，疑似合集/BD 包
+        if sm and int(sm.group(1)) > max_bytes and not packs_ok:
+            continue  # >2GB，疑似合集/BD 包（一次放完整季的番只有合集包，放行）
         if premiere_date:
             dm = re.search(r"(\d{4}-\d{2}-\d{2})", item)  # torrent pubDate (ISO)
             if dm and dm.group(1) < premiere_date:
@@ -5418,7 +5454,8 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
             if owner_of_feed is _NO_ANSWER or (owner_of_feed and not pdate):
                 continue
         # 防线B：所选组 feed 里必须有≥1条"真正片"（非先行/予告名、≤2GB、开播后发布）
-        if not mikan_feed_real_episodes(mid, gid, pdate):
+        if not mikan_feed_real_episodes(
+                mid, gid, pdate, packs_ok=whole_season_drop(s["bgm_id"], span_cache)):
             continue
         title = s["name_cn"] or s["name"]
         if dry_run:
@@ -5924,7 +5961,14 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
             continue  # 这番订的就是生肉桶 -> 删的正是点名要的东西
         if _is_keyword_hit(t, kw_paths, kw_hashes):
             continue  # 主人用关键词点名要的版本，生肉标记也不删
-        if _hard_reject(t["name"]) or _is_batch_pack(t["name"]):
+        name = t["name"]
+        # A release with Chinese subs is not the raw dub this guards against,
+        # whatever platform tag it carries ([NEST] ... [NF WEB-DL] [简繁日内封]).
+        # A show that aired all at once has nothing but season packs.
+        raw = _hard_reject(name) and not _has_chinese_subs(name)
+        pack = _is_batch_pack(name) and not whole_season_drop(
+            _torrent_bgm_id(t, rule_by_path, mikan_cache), span_cache)
+        if raw or pack:
             victims.append(t)
     for t in victims:
         print(f"  hard-reject: 删生肉 {t['name']}")

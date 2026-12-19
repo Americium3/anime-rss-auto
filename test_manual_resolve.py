@@ -268,13 +268,12 @@ class TestManualResolveOrchestration(unittest.TestCase):
         self.assertTrue(any("999" in n for n in r["notes"]))
 
     def test_raw_bucket_pick_gets_no_cjk_whitelist(self):
-        # No GROUP_PRIORITY group on the page -> pick_subgroup falls back to the
-        # lowest id, the raw bucket. The CJK whitelist would reject every raw
+        # Only the raw bucket on the page -> pick_subgroup takes it. The CJK whitelist would reject every raw
         # release, and no later pass repairs a raw rule, so it must match build_plan.
         with mock.patch.object(core, "http_get", return_value=self.subject), \
              mock.patch.object(core, "bgm_english_alias", return_value=""), \
              mock.patch.object(core, "mikan_bangumi_info", return_value={
-                 "bgm_id": 643828, "subgroups": [202, 1100], "title": "Mikan - 缎带"}), \
+                 "bgm_id": 643828, "subgroups": [202], "title": "Mikan - 缎带"}), \
              mock.patch.object(core, "existing_rules",
                                side_effect=[{}, {"缎带英雄": {}}]), \
              mock.patch.object(core, "GROUP_FILTER", {}), \
