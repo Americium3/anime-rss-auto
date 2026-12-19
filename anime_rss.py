@@ -2270,6 +2270,13 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
         # that feed belongs to the other subject. Wait for this one to air, and
         # have apply skip what was posted before it did.
         backlog_before = None
+        # No rule and no feed in qB before the show premieres, borrowed entry or
+        # not. A rule made early sits in qB for weeks under a cour nothing airs
+        # in yet. The first pass after the premiere date makes it.
+        if not flag:
+            pdate = show_premiere_date(s["bgm_id"], s["date"], span_cache)
+            if pdate and datetime.date.today().isoformat() < pdate:
+                flag = f"wait (premieres {pdate}, rule is made once it airs)"
         if not flag:
             lender = borrowed_from(resolved, ctx.rule_bgmid)
             if lender is _NO_ANSWER:
@@ -2889,13 +2896,16 @@ def reconcile_removed(
       files, the mikan sub goes either way).
     - 未收藏 / 取消收藏 (type none): unsubscribe mikan + DELETE files (if purge_dropped).
     - 想看 / 搁置 (type 1 / 4): conservatively KEEP everything (might resume).
+    - Any status, show not premiered yet: remove qB rule+feed only (mikan sub and
+      files stay). build_plan makes the rule again on the first pass after the
+      premiere date.
     """
     ctx = ctx or SyncContext(user)
     rules = ctx.rules()
     feed_paths = ctx.feed_paths()
     print(f"# checking {len(rules)} rules against bgm status (user {user})")
 
-    rule_only, dropped, purge = [], [], []
+    rule_only, dropped, purge, unaired = [], [], [], []
     season_cache = ctx.season
     span_cache = ctx.span
     for rname, rdef in rules.items():
@@ -2921,6 +2931,11 @@ def reconcile_removed(
                 and bgm_id not in PIN_CURRENT_BGM_IDS
                 and not cour_still_airing(bgm_id, sea, span_cache)):
             print(f"     {rname}: 旧番 {sea} -> 跳过（手动管理，不增不删不删文件）")
+            continue
+        pdate = show_premiere_date(bgm_id, "", span_cache)
+        if pdate and datetime.date.today().isoformat() < pdate:
+            unaired.append((rname, rdef))
+            print(f"  -  {rname}: 未开播 ({pdate}) -> 删 qB 规则 + RSS，开播后重建")
             continue
         # 收藏类型：overlay（本轮 autocomplete 刚标的看过）优先，其次在看列表命中即 3，
         # 只有真正离开在看的番才付一次逐个查询 —— 严格比原来「每条规则都查」调用更少。
@@ -2956,16 +2971,21 @@ def reconcile_removed(
             label = {1: "想看", 4: "搁置"}.get(ctype, str(ctype))
             print(f"     {rname}: {label} -> keep (may resume)")
 
-    if not rule_only and not dropped and not purge:
+    if not rule_only and not dropped and not purge and not unaired:
         print("\n# nothing to reconcile")
         return
     if dry_run:
         print(
             f"\n# [dry-run] rule_only(keep mikan+files)={len(rule_only)} "
             f"dropped(抛弃, unsubscribe + delete files={DROP_DELETES_FILES})={len(dropped)} "
-            f"purge(未收藏)={len(purge)} (delete files={purge_dropped})"
+            f"purge(未收藏)={len(purge)} (delete files={purge_dropped}) "
+            f"unaired(rule+feed only)={len(unaired)}"
         )
         return
+    for rname, rdef in unaired:
+        remove_subscription(
+            rname, rdef, feed_paths, cookie, delete_files=False, unsubscribe_mikan=False
+        )
     for rname, rdef in rule_only:
         remove_subscription(
             rname, rdef, feed_paths, cookie, delete_files=False, unsubscribe_mikan=False
@@ -2977,6 +2997,22 @@ def reconcile_removed(
         )
     for rname, rdef in purge:
         remove_subscription(rname, rdef, feed_paths, cookie, delete_files=purge_dropped)
+    prune_empty_rss_folders()
+
+
+def prune_empty_rss_folders() -> None:
+    """Remove cour folders left empty in the qB RSS tree after a teardown."""
+    try:
+        tree = qb_get_json("/api/v2/rss/items?withData=false")
+    except Exception:  # noqa: BLE001
+        return
+    for k, v in tree.items():
+        if isinstance(v, dict) and "url" not in v and not v:
+            try:
+                qb_post("/api/v2/rss/removeItem", {"path": k})
+                print(f"  ok removed empty RSS folder {k}")
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! removeItem {k}: {ex}")
 
 
 def cmd_prune(args):
