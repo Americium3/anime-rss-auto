@@ -3031,6 +3031,11 @@ def retire_one_shot_rules(ctx: "SyncContext", cookie: str | None, *,
     feed_paths = ctx.feed_paths()
     n = 0
     for rname, rdef in rules.items():
+        # Only a rule made as a one-shot asks for 简 alone. The owner check by
+        # itself is not enough: STEEL BALL RUN's rule sits on 第一赛段's page,
+        # a one-episode subject, and was taken down as if it were a movie.
+        if (rdef.get("mustContain") or "") != ONE_SHOT_MUST_CONTAIN:
+            continue
         bgm_id = ctx.rule_bgm_id_of(rdef)
         if not bgm_id or not one_shot_show(bgm_id, ctx.span):
             continue

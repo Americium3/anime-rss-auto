@@ -84,7 +84,8 @@ class OneShot(unittest.TestCase):
 
     def test_rule_retires_once_a_torrent_is_in(self):
         sp = "X:\\Bangumi\\2026.10\\Fool Night"
-        rdef = {"savePath": sp, "affectedFeeds": ["https://mikanani.me/RSS/Bangumi?bangumiId=4132&subgroupid=1252"]}
+        rdef = {"savePath": sp, "mustContain": "简",
+                "affectedFeeds": ["https://mikanani.me/RSS/Bangumi?bangumiId=4132&subgroupid=1252"]}
         ctx = mock.Mock(span={})
         ctx.rules.return_value = {"Fool Night": rdef}
         ctx.feed_paths.return_value = {}
@@ -106,10 +107,24 @@ class OneShot(unittest.TestCase):
 
     def test_nothing_in_qb_yet_keeps_the_rule(self):
         ctx = mock.Mock(span={})
-        ctx.rules.return_value = {"Fool Night": {"savePath": "X:\\Bangumi\\2026.10\\Fool Night"}}
+        ctx.rules.return_value = {"Fool Night": {"savePath": "X:\\Bangumi\\2026.10\\Fool Night",
+                                                 "mustContain": "简"}}
         ctx.rule_bgm_id_of.return_value = 661692
         with mock.patch.object(core, "qb_get_json", return_value=[]), \
              mock.patch.object(core, "bgm_episode_span", return_value=BINGE), \
+             mock.patch.object(core, "remove_subscription") as rm:
+            self.assertEqual(core.retire_one_shot_rules(ctx, None), 0)
+        rm.assert_not_called()
+
+    def test_a_weekly_rule_on_a_one_episode_page_is_left_alone(self):
+        sp = "X:\\Bangumi\\2026.10\\SBR"
+        ctx = mock.Mock(span={})
+        ctx.rules.return_value = {"SBR": {"savePath": sp, "mustContain": core.CJK_SUB_REQUIRED}}
+        ctx.rule_bgm_id_of.return_value = 551918
+        tor = [{"hash": "f" * 40, "save_path": sp, "name": "x"}]
+        with mock.patch.object(core, "qb_get_json", return_value=tor), \
+             mock.patch.object(core, "bgm_episode_span",
+                               return_value={"first": "2026-03-19", "last": "2026-03-19", "count": 1}), \
              mock.patch.object(core, "remove_subscription") as rm:
             self.assertEqual(core.retire_one_shot_rules(ctx, None), 0)
         rm.assert_not_called()
