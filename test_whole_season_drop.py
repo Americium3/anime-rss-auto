@@ -68,5 +68,77 @@ class Sweep(unittest.TestCase):
         self.assertEqual(self.run_sweep("Fool Night S01E03 1080p NF WEB-DL ENG", BINGE), 1)
 
 
+
+class OneShot(unittest.TestCase):
+    """A movie or a season pack is taken once, in 简, and its rule then goes."""
+
+    def test_movie_and_binge_are_one_shot_weekly_is_not(self):
+        with mock.patch.object(core, "bgm_episode_span", return_value=BINGE):
+            self.assertTrue(core.one_shot_show(661692, {}))
+        with mock.patch.object(core, "bgm_episode_span",
+                               return_value={"first": "2026-09-01", "last": "2026-09-01", "count": 1}):
+            self.assertTrue(core.one_shot_show(1, {}))
+        with mock.patch.object(core, "bgm_episode_span", return_value=WEEKLY):
+            self.assertFalse(core.one_shot_show(1, {}))
+        self.assertTrue(core.one_shot_show(None, {}, eps=1))
+
+    def test_rule_retires_once_a_torrent_is_in(self):
+        sp = "X:\\Bangumi\\2026.10\\Fool Night"
+        rdef = {"savePath": sp, "affectedFeeds": ["https://mikanani.me/RSS/Bangumi?bangumiId=4132&subgroupid=1252"]}
+        ctx = mock.Mock(span={})
+        ctx.rules.return_value = {"Fool Night": rdef}
+        ctx.feed_paths.return_value = {}
+        ctx.rule_bgm_id_of.return_value = 661692
+        tor = [{"hash": "D" * 40, "save_path": sp + "\\", "name": "[NEST] Fool Night S01"}]
+        saved = {}
+        with mock.patch.object(core, "qb_get_json", return_value=tor), \
+             mock.patch.object(core, "bgm_episode_span", return_value=BINGE), \
+             mock.patch.object(core, "load_manual_imports", return_value={}), \
+             mock.patch.object(core, "save_manual_imports", side_effect=saved.update), \
+             mock.patch.object(core, "remove_subscription") as rm, \
+             mock.patch.object(core, "prune_empty_rss_folders"):
+            self.assertEqual(core.retire_one_shot_rules(ctx, "cookie"), 1)
+        rm.assert_called_once_with("Fool Night", rdef, {}, "cookie",
+                                   delete_files=False, unsubscribe_mikan=True)
+        entry = saved["d" * 40]
+        self.assertEqual((entry["bgm_id"], entry["one_shot"], entry["season"]),
+                         (661692, True, "2026.10"))
+
+    def test_nothing_in_qb_yet_keeps_the_rule(self):
+        ctx = mock.Mock(span={})
+        ctx.rules.return_value = {"Fool Night": {"savePath": "X:\\Bangumi\\2026.10\\Fool Night"}}
+        ctx.rule_bgm_id_of.return_value = 661692
+        with mock.patch.object(core, "qb_get_json", return_value=[]), \
+             mock.patch.object(core, "bgm_episode_span", return_value=BINGE), \
+             mock.patch.object(core, "remove_subscription") as rm:
+            self.assertEqual(core.retire_one_shot_rules(ctx, None), 0)
+        rm.assert_not_called()
+
+    def test_done_ids_come_from_the_ledger(self):
+        with mock.patch.object(core, "load_manual_imports", return_value={
+                "a": {"bgm_id": 661692, "one_shot": True}, "b": {"bgm_id": 5}}):
+            self.assertEqual(core.one_shot_done_ids(), {661692})
+
+
+class SweepReadsTheTitle(unittest.TestCase):
+    def test_nf_torrent_whose_mikan_title_has_chinese_subs_stays(self):
+        h = "e" * 40
+        t = {"name": "[NEST] Fool Night S01E01 [NF WEB-DL 1080p]", "hash": h,
+             "save_path": "X:\\Bangumi\\2026.10\\x"}
+        arts = {"f": [{"title": "[NEST] 愚者之夜 [01][NF WEB-DL][简繁日内封]",
+                       "link": f"https://mikanani.me/Home/Episode/{h}"}]}
+        with mock.patch.object(core, "qb_get_json", return_value=[t]), \
+             mock.patch.object(core, "existing_rules", return_value={}), \
+             mock.patch.object(core, "rules_by_savepath", return_value={}), \
+             mock.patch.object(core, "keyword_hits", return_value=({}, set())), \
+             mock.patch.object(core, "load_manual_imports", return_value={}), \
+             mock.patch.object(core, "_cour_of_torrent", return_value="2026.10"), \
+             mock.patch.object(core, "_torrent_bgm_id", return_value=1), \
+             mock.patch.object(core, "rule_wants_raw", return_value=False), \
+             mock.patch.object(core, "bgm_episode_span", return_value=WEEKLY), \
+             mock.patch.object(core, "_rss_articles_by_feed", return_value=arts):
+            self.assertEqual(core.reject_hard_variants(dry_run=True), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
