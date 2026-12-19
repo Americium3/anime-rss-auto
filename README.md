@@ -68,6 +68,9 @@ Each module is independently toggleable in config, so you can take only what you
 
 - `anime_rss.py`: everything above except the panel; stdlib only, single file.
   Subcommands: `list`, `plan`, `apply`, `prune`, `sync`, `watch`, `mark`, `autocomplete`, `resolve`, `dedup`, `premiere`, `analyze`, `auth`, `jfhook`, `jf-played`.
+- `llm_judge.py`: the local model's second opinion (Ollama, `qwen4:35b-a3b` by default).
+  Stdlib plus optional `psutil` for game detection. `scripts/llm_eval.py [--cpu]` runs it
+  over known shows and release names and prints a score.
 - `webui.py` + `static/index.html`: FastAPI control panel on `http://127.0.0.1:8767`.
   The panel is one self-contained document: its CSS and JS are inline, so there are no
   separate asset files that could go out of step with each other. `webui.py` serves it
@@ -202,6 +205,29 @@ auto-refresh: create an app at https://bgm.tv/dev/app, fill
   cached; a 5xx, a timeout or a rate limit is not, and is never written to a cache.
   When a pass cannot get an answer it skips the show and retries next round; an
   unreachable bgm is not evidence about a show.
+
+## The local model
+
+The rules settle most shows. Two kinds of question go to a local model instead,
+each asked once and cached in `llm_verdicts.json`:
+
+- What kind of release a show is (movie, season put out in one day, season split
+  into drops, weekly). Asked when bgm lists no episodes, or lists exactly one on a
+  subject that is not a 剧场版. bgm's own 剧场版 type and a plain schedule need no model.
+- What a torrent carries (simplified, traditional, both or no Chinese subtitles; single
+  episode, season pack or movie). Asked when the rules want to delete it.
+
+The sync pass never waits. It queues the question (`llm_queue.json`) and a worker
+thread in `watch` answers it, with thinking on, taking ~30 s to ~3 min a question. The
+model runs on the graphics card; while a program from a Steam, Epic or GOG game folder
+is running it runs on the CPU instead (`num_gpu 0`). Answers below `min_confidence`
+(0.7) are ignored.
+
+Nothing irreversible rests on the model alone. Retiring a one-shot rule waits until
+the show's kind is settled. A deletion the rules ask for goes ahead only when the
+model agrees; until then the torrent is stopped and listed on the panel under 暂扣
+(`held_deletions.json`), where Keep and Delete settle it by hand. With the model off
+(`"llm": {"enabled": false}` in `config.local.json`) the rules act alone, as before.
 
 ## Safety notes
 

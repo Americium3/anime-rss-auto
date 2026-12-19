@@ -1664,6 +1664,14 @@ if (new URLSearchParams(location.search).has("probe")) {
     text-decoration: underline dotted; text-underline-offset: 3px;
   }
   .unfiled-all:hover { color: var(--text-dim); }
+  /* Held deletions: no cover, no dismiss; the reasons sit under the name. */
+  .unfiled-row.held { grid-template-columns: minmax(0, 1fr) auto auto; padding-left: 42px; }
+  .held .lname { flex-direction: column; align-items: flex-start; gap: 3px; word-break: break-all; }
+  .lwhy { font-weight: 400; color: var(--text-faint); font-size: calc(.8rem * var(--ui)); }
+  .held .lpaste .btn { background: transparent; color: var(--text-dim); text-shadow: none; font-weight: 400;
+    box-shadow: inset 0 0 0 1px var(--glass-edge); }
+  .held .lpaste .btn:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--hover-border); }
+  .held .lpaste .btn.danger:hover { color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
   @media (max-width: 640px) {
     .unfiled-head { flex-wrap: wrap; gap: 8px 12px; padding-left: 18px; }
     .unfiled-sum { flex-basis: calc(100% - 90px); }
@@ -1676,6 +1684,7 @@ if (new URLSearchParams(location.search).has("probe")) {
     .lname > a:first-child { flex-basis: 100%; }
     .lpaste { grid-column: 1 / -1; }
     .unfiled-x { grid-row: 1; grid-column: 3; }
+    .unfiled-row.held { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
   }
 
   /* ---------- the drawer fronts: one label holder per collection ----------
@@ -4259,6 +4268,7 @@ if (new URLSearchParams(location.search).has("probe")) {
 
   <div class="premieres" id="premieres"></div>
   <div class="premieres" id="unresolveds"></div>
+  <div class="premieres" id="helds"></div>
 
   <div class="toolbar">
     <div class="filters" id="filters"></div>
@@ -4594,6 +4604,16 @@ const I18N = {
     ledgerShow: "Show",
     ledgerHide: "Hide",
     ledgerHint: "A mikan link subscribes the whole show. A magnet imports just that release.",
+    heldSum: n => n === 1 ? "torrent the rules would delete, stopped for review" : "torrents the rules would delete, stopped for review",
+    heldStamp: "HELD",
+    heldHint: "The rules flagged these for deletion. They are stopped and take no more disk. If the local model agrees, they are deleted; if it disagrees, they wait here for you.",
+    heldWaiting: "awaiting the model",
+    heldDisagree: "model says keep",
+    heldSays: r => `model says keep: ${r}`,
+    heldRaw: "rules: no Chinese subtitles",
+    heldPack: "rules: season pack in a weekly feed",
+    heldDelete: "Delete",
+    heldKeep: "Keep",
     resolvePh: "mikanani.me episode / bangumi link, or magnet…",
     resolveGo: "Resolve",
     resolving: "Resolving…",
@@ -4824,6 +4844,16 @@ const I18N = {
     gotIt: "知道了",
     dismissAll: "全部知道了",
     ledgerSum: () => "部新番已开播，mikan 上还没有片源",
+    heldSum: () => "个种子按规则该删，已暂停，等确认",
+    heldStamp: "暂扣",
+    heldHint: "规则认为这些种子该删。它们已经暂停，不再占硬盘。本地模型同意就自动删除，不同意的留在这里等你定。",
+    heldWaiting: "等模型判断",
+    heldDisagree: "模型认为该留",
+    heldSays: r => `模型认为该留：${r}`,
+    heldRaw: "规则：没有中文字幕",
+    heldPack: "规则：周更里混进了合集包",
+    heldDelete: "删除",
+    heldKeep: "保留",
     ledgerStamp: "待编目",
     ledgerShow: "展开",
     ledgerHide: "收起",
@@ -5582,6 +5612,7 @@ function setLang(l) {
   render();
   refreshPremieres();
   refreshUnresolved();
+  refreshHeld();
   syncSegs();
 }
 
@@ -8200,6 +8231,7 @@ async function refresh() {
     const shelves = refreshCollections();
     const notes = refreshPremieres();
     const stuck = refreshUnresolved();
+    refreshHeld();
     const tracks = refreshProgress();
     checkBuild();
     const d = await overview;
@@ -8550,6 +8582,63 @@ async function refreshUnresolved() {
       }
     }
   } catch (e) { /* transient */ }
+}
+
+// Deletions the rules asked for and the local model has not agreed to. The
+// torrents are stopped meanwhile; a row leaves when the model agrees (the
+// daemon deletes it), or when the user deletes or keeps it here.
+let heldOpen = localStorage.getItem("heldOpen") === "1";
+async function refreshHeld() {
+  try {
+    const list = (await (await fetch("/api/held")).json()).held || [];
+    const rows = list.map(h => {
+      const v = h.verdict;
+      const why = [t(h.reason === "pack" ? "heldPack" : "heldRaw"),
+                   v && v.reason ? t("heldSays", v.reason) : t("heldWaiting")]
+        .map(x => `<span>${esc(x)}</span>`).join(" · ");
+      return `<li class="unfiled-row held" data-hash="${esc(h.hash)}">
+        <span class="lname">${esc(h.title || h.name)}<small class="lwhy">${why}</small></span>
+        <span class="lwhen">${esc(fmtStamp(h.since ? new Date(h.since * 1000).toISOString() : ""))}</span>
+        <span class="lpaste">
+          <button class="btn small" onclick="decideHeld('${esc(h.hash)}','keep')">${esc(t("heldKeep"))}</button>
+          <button class="btn small danger" onclick="decideHeld('${esc(h.hash)}','delete')">${esc(t("heldDelete"))}</button>
+        </span>
+      </li>`;
+    });
+    const html = list.length ? `<section class="unfiled${heldOpen ? " open" : ""}" aria-label="${esc(t("heldStamp"))}">
+        <button class="unfiled-head" aria-expanded="${heldOpen}" aria-controls="held-body" onclick="toggleHeld()">
+          <span class="unfiled-sum"><b>${list.length}</b> ${esc(t("heldSum", list.length))}</span>
+          <span class="unfiled-stamp">${esc(t("heldStamp"))}</span>
+          <span class="unfiled-chev">${esc(t(heldOpen ? "ledgerHide" : "ledgerShow"))}</span>
+        </button>
+        <div class="unfiled-body" id="held-body"${heldOpen ? "" : " hidden"}>
+          <p class="unfiled-hint">${esc(t("heldHint"))}</p>
+          <ol class="unfiled-rows">${rows.join("")}</ol>
+        </div>
+      </section>` : "";
+    setHTML($("helds"), html);
+  } catch (e) { /* transient */ }
+}
+
+function toggleHeld() {
+  heldOpen = !heldOpen;
+  localStorage.setItem("heldOpen", heldOpen ? "1" : "0");
+  refreshHeld();
+}
+
+async function decideHeld(hash, action) {
+  const el = document.querySelector(`.held[data-hash="${hash}"]`);
+  if (el) el.remove();
+  try {
+    const r = await fetch("/api/held/decide", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hash, action }),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+  } catch (e) {
+    toast(t("failed", e.message));
+  }
+  refreshHeld();
 }
 
 // Fold or open the ledger in place: no re-render, so a half-typed link and the
