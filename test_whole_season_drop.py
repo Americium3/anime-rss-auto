@@ -157,3 +157,58 @@ class SweepReadsTheTitle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MovieByType(unittest.TestCase):
+    """bgm's type field names a movie even when the episode list says nothing."""
+
+    def test_a_movie_is_one_shot_whatever_its_episode_list(self):
+        with mock.patch.object(core, "bgm_subject_platform", return_value="剧场版"), \
+             mock.patch.object(core, "bgm_episode_span", return_value=WEEKLY):
+            self.assertTrue(core.one_shot_show(362577, {}))
+
+    def test_a_tv_show_still_goes_by_its_schedule(self):
+        with mock.patch.object(core, "bgm_subject_platform", return_value="TV"), \
+             mock.patch.object(core, "bgm_episode_span", return_value=WEEKLY):
+            self.assertFalse(core.one_shot_show(1, {}))
+
+
+class SimplifiedSubs(unittest.TestCase):
+    """The one-shot filter takes every way a title says simplified Chinese."""
+
+    def test_simplified_tags_pass(self):
+        for name in ("[NEST] Fool Night S01 [简繁日内封]", "X [WebRip 1080p][CHS]",
+                     "Movie [1080p][SC]", "X [JPSC] 1080p", "X.zh-Hans.mkv",
+                     "[GB][1080P]", "X [CHS_JP]", "X [简体]"):
+            self.assertTrue(core.has_simplified_subs(name), name)
+
+    def test_words_sizes_and_traditional_do_not(self):
+        for name in ("X [1080p][DISC]", "SCENE release", "X [CHT]", "X [2.5GB][1080p]",
+                     "[NF WEB-DL 1080p]", "X [繁日内封]", "X [JPTC]"):
+            self.assertFalse(core.has_simplified_subs(name), name)
+
+    def test_any_chinese_tag_keeps_a_release_from_the_raw_sweep(self):
+        self.assertTrue(core._has_chinese_subs("X [JPTC]"))
+        self.assertFalse(core._has_chinese_subs("X [1080p][DISC]"))
+
+    def test_only_the_one_shot_filter_is_written_as_a_regex(self):
+        mk = core.make_rule_def
+        self.assertTrue(mk("n", "2026.10", "f", core.ONE_SHOT_MUST_CONTAIN)["useRegex"])
+        self.assertFalse(mk("n", "2026.10", "f", core.ONE_SHOT_MUST_CONTAIN,
+                            keyword="kw")["useRegex"])
+        self.assertFalse(mk("n", "2026.10", "f", core.CJK_SUB_REQUIRED)["useRegex"])
+
+    def test_a_plain_简_rule_is_upgraded_to_the_regex(self):
+        rdef = {"savePath": "X:\\Bangumi\\2026.10\\Fool Night", "mustContain": "简",
+                "affectedFeeds": ["f"]}
+        ctx = mock.Mock(span={}, rule_bgmid={})
+        ctx.rules.return_value = {"Fool Night": rdef}
+        with mock.patch.object(core, "rule_wants_raw", return_value=False), \
+             mock.patch.object(core, "rule_custom_keyword", return_value=""), \
+             mock.patch.object(core, "rule_bgm_id", return_value=661692), \
+             mock.patch.object(core, "bgm_episode_span", return_value=BINGE), \
+             mock.patch.object(core, "qb_post") as post:
+            self.assertEqual(core.reconcile_rule_cjk_whitelist(ctx=ctx), 1)
+        sent = __import__("json").loads(post.call_args[0][1]["ruleDef"])
+        self.assertEqual((sent["mustContain"], sent["useRegex"]),
+                         (core.ONE_SHOT_MUST_CONTAIN, True))
