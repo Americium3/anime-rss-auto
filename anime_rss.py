@@ -4469,9 +4469,22 @@ def mirror_sync_pass() -> int:
                 season = _mirror_season(parents)
                 link = dst_root / cour / show_dir.name / season / f.name
                 if link.exists():
-                    # Also backfills episodes mirrored before NFOs existed.
-                    nfos_written += _mirror_episode_nfo(link)
-                    continue
+                    try:
+                        same = os.path.samefile(link, f)
+                    except OSError:
+                        same = True  # cannot tell: leave the link alone
+                    if same:
+                        # Also backfills episodes mirrored before NFOs existed.
+                        nfos_written += _mirror_episode_nfo(link)
+                        continue
+                    # Same name, other data: a link left by a torrent that was
+                    # deleted and added again (愚者之夜, 2026-12-19). Jellyfin
+                    # would keep playing the half-downloaded old copy.
+                    try:
+                        link.unlink()
+                    except OSError as ex:
+                        print(f"# mirror: 旧链接删不掉 {link}：{ex}")
+                        continue
                 try:
                     link.parent.mkdir(parents=True, exist_ok=True)
                     os.link(str(f), str(link))  # NTFS 硬链接

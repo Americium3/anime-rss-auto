@@ -18,6 +18,7 @@ asserts one of them:
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -193,6 +194,16 @@ class TestEpisodeLanded(MirrorCase):
         core.mirror_sync_pass()
         core.mirror_sync_pass()
         self.assertEqual(self.seqs(), first)
+
+    def test_a_link_to_other_data_is_replaced(self):
+        """A torrent deleted and added again leaves its old half-downloaded file
+        in the mirror under the same name. The mirror must link the new one."""
+        f = self.episode("2026.10", "Fool Night", "[NEST] Fool Night - 01.mkv")
+        link = self.dst / "2026.10" / "Fool Night" / "Season 01" / f.name
+        link.parent.mkdir(parents=True)
+        link.write_bytes(b"old partial")
+        core.mirror_sync_pass()
+        self.assertTrue(os.path.samefile(link, f))
 
     def test_unparseable_episode_number_still_produces_an_event(self):
         """BD batches and movie rips have no episode number. The message is the
