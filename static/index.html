@@ -4536,6 +4536,7 @@ const I18N = {
     qbUnknown: "qBittorrent unreachable, episode status unknown",
     anilistDown: "AniList not answering, airing times may be missing",
     st_grace: "ANi grace", st_unresolved: "Awaiting mikan", st_manual: "Manual (legacy)",
+    st_taken: "Taken whole",
     via: "via", switch: "Switch", waitingAni: "Waiting for ANi", lockBest: "Lock best now",
     noEpisodes: "Subscribed, no episodes in feed yet",
     notOnMikan: "Not on mikan yet, checked every 5 min",
@@ -4769,6 +4770,7 @@ const I18N = {
     qbUnknown: "qBittorrent 无法连接，剧集状态未知",
     anilistDown: "AniList 无响应，开播时间可能缺失",
     st_grace: "ANi 宽限期", st_unresolved: "等待 mikan", st_manual: "手动（旧番）",
+    st_taken: "整份已下",
     via: "字幕组", switch: "切换", waitingAni: "等待 ANi", lockBest: "锁定当前最优",
     noEpisodes: "已订阅，feed 中暂无剧集",
     notOnMikan: "mikan 上尚未出现，每 5 分钟检查一次",
@@ -5695,6 +5697,7 @@ function nextToast() {
 
 const STATUS_KEY = {
   grace: "st_grace", unresolved: "st_unresolved", manual: "st_manual",
+  taken: "st_taken",
 };
 
 // "YYYY.MM" → s0..s7: 4 cours × 2 years, so the palette repeats every 2 years.

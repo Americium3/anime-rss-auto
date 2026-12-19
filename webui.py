@@ -732,8 +732,13 @@ def api_overview():
                 if sp == norm:
                     entry["torrents"].append(
                         {"progress": round(float(t.get("progress", 0)), 4)})
+        if not hit and any(m.get("progress") is not None
+                           for m in entry["manual_sources"]):
+            # A movie or season pack taken once: its rule and feed were removed
+            # on purpose (retire_one_shot_rules) and the release is in qB.
+            entry["status"] = "taken"
         g = grace.get(str(s["bgm_id"]))
-        if g is not None and entry["status"] != "subscribed":
+        if g is not None and entry["status"] not in ("subscribed", "taken"):
             entry["status"] = "grace"
             entry["grace"] = {"expires": g + core.GRACE_HOURS * 3600}
         # Reuse the span cache classify_broadcast just warmed for this show (same
@@ -779,6 +784,16 @@ def _no_mikan_ids() -> set[int]:
         return {int(e["bgm_id"]) for e in core.load_unresolved() if e.get("bgm_id")}
     except Exception:  # noqa: BLE001
         return set()
+
+
+def _torrent_files(h: str) -> list[dict]:
+    """qB's file list for one torrent; empty when qB does not answer."""
+    if not h:
+        return []
+    try:
+        return core.qb_get_json(f"/api/v2/torrents/files?hash={h}") or []
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _manual_sources() -> dict[int, list[dict]]:
@@ -1117,9 +1132,19 @@ def api_progress():
             # A one-episode subject is unambiguous even when the name carries
             # no number, the same rule resolve_torrent_target uses.
             ep = core.parse_episode(t.get("name", "")) or only_ep
-            if ep is not None and ep not in have:
-                have[ep] = {"progress": round(float(t.get("progress", 0)), 4),
-                            "seeding": t.get("state") in core._SEEDING_STATES}
+            seeding = t.get("state") in core._SEEDING_STATES
+            if ep is not None:
+                if ep not in have:
+                    have[ep] = {"progress": round(float(t.get("progress", 0)), 4),
+                                "seeding": seeding}
+                continue
+            # A season pack ("[NEST] Fool Night S01") names no episode; its
+            # files do, each with its own progress.
+            for f in _torrent_files(t.get("hash") or ""):
+                fep = core.parse_episode(Path(f.get("name", "")).name)
+                if fep is not None and fep not in have:
+                    have[fep] = {"progress": round(float(f.get("progress", 0)), 4),
+                                 "seeding": seeding}
         if not hit:
             # Nothing known about the episodes yet — still report the download
             # side, which needs no bgm call, so the card has something true to
