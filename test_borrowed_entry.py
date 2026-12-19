@@ -198,30 +198,64 @@ class PlanGate(unittest.TestCase):
 
 
 class PlanSeason(unittest.TestCase):
-    """A new rule goes under the show's own cour, whatever cour the pass runs in."""
+    """A new rule goes under the show's own cour, and only once the show airs."""
 
-    def plan(self, date):
+    def plan(self, date, pdate="same"):
         show = dict(SHOW, date=date)
         direct = dict(GUESS, confidence="high")
         ctx = _Ctx([show], direct)
         with mock.patch.object(core, "is_manual_old_show", return_value=False), \
              mock.patch.object(core, "cour_still_airing", return_value=True), \
              mock.patch.object(core, "borrowed_from", return_value=None), \
+             mock.patch.object(core, "show_premiere_date",
+                               return_value=date if pdate == "same" else pdate), \
              mock.patch.object(core, "bgm_english_alias", return_value=""), \
              mock.patch.object(core, "GRACE_HOURS", 0), \
              mock.patch.object(core, "custom_keyword", return_value=""):
             return core.build_plan("u", "2026.10", ctx=ctx, verbose=False)[0]
 
-    def test_next_cour_show_is_not_filed_under_the_current_one(self):
-        e = self.plan("2027-01-10")
-        self.assertEqual(e["season"], "2027.01")
-        self.assertTrue(e["feed_path"].startswith("2027.01\\"))
+    def test_unaired_show_gets_no_rule(self):
+        future = (datetime.date.today() + datetime.timedelta(days=22)).isoformat()
+        e = self.plan(future)
+        self.assertFalse(e["include"])
+        self.assertTrue(e["flag"].startswith("wait (premieres"))
+
+    def test_aired_show_is_filed_under_its_own_cour(self):
+        aired = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        e = self.plan(aired)
+        self.assertTrue(e["include"])
+        self.assertEqual(e["season"], core.season_of(aired))
+        self.assertTrue(e["feed_path"].startswith(core.season_of(aired) + "\\"))
 
     def test_show_from_an_earlier_cour_keeps_its_cour(self):
         self.assertEqual(self.plan("2026-07-02")["season"], "2026.07")
 
     def test_no_date_falls_back_to_the_pass_cour(self):
-        self.assertEqual(self.plan(None)["season"], "2026.10")
+        e = self.plan(None, pdate=None)
+        self.assertTrue(e["include"])
+        self.assertEqual(e["season"], "2026.10")
+
+
+class UnairedTeardown(unittest.TestCase):
+    """A rule made before the premiere comes out of qB; mikan and files stay."""
+
+    def test_rule_and_feed_of_an_unaired_show_are_removed(self):
+        rdef = {"affectedFeeds": ["https://mikanani.me/RSS/Bangumi?bangumiId=4012&subgroupid=583"],
+                "savePath": "X:\\Bangumi\\2027.01\\x"}
+        ctx = mock.Mock(created_this_run=set(), season={}, span={})
+        ctx.rules.return_value = {"x": rdef}
+        ctx.feed_paths.return_value = {}
+        ctx.rule_bgm_id_of.return_value = 705345
+        future = (datetime.date.today() + datetime.timedelta(days=22)).isoformat()
+        with mock.patch.object(core, "bgm_subject_season", return_value="2027.01"), \
+             mock.patch.object(core, "show_premiere_date", return_value=future), \
+             mock.patch.object(core, "remove_subscription") as rm, \
+             mock.patch.object(core, "prune_empty_rss_folders") as prune:
+            core.reconcile_removed("u", None, False, False, ctx=ctx)
+        rm.assert_called_once_with("x", rdef, {}, None, delete_files=False,
+                                   unsubscribe_mikan=False)
+        ctx.collection_type_of.assert_not_called()
+        prune.assert_called_once()
 
 
 FEED = "https://mikanani.me/RSS/Bangumi?bangumiId=4012&subgroupid=583"
