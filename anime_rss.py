@@ -2178,7 +2178,9 @@ def make_rule_def(name: str, season: str, feed: str, must_contain: str,
         "enabled": True,
         "mustContain": must_contain,
         "mustNotContain": must_not_contain,
-        "useRegex": False,
+        # The one-shot filter is the only regex this program writes; a keyword
+        # replaced it above and is plain text again.
+        "useRegex": must_contain == ONE_SHOT_MUST_CONTAIN,
         "episodeFilter": "",
         "smartFilter": False,
         "previouslyMatchedEpisodes": [],
@@ -3034,7 +3036,7 @@ def retire_one_shot_rules(ctx: "SyncContext", cookie: str | None, *,
         # Only a rule made as a one-shot asks for 简 alone. The owner check by
         # itself is not enough: STEEL BALL RUN's rule sits on 第一赛段's page,
         # a one-episode subject, and was taken down as if it were a movie.
-        if (rdef.get("mustContain") or "") != ONE_SHOT_MUST_CONTAIN:
+        if not is_one_shot_filter(rdef.get("mustContain")):
             continue
         bgm_id = ctx.rule_bgm_id_of(rdef)
         if not bgm_id or not one_shot_show(bgm_id, ctx.span):
@@ -5444,6 +5446,10 @@ def one_shot_show(bgm_id: int | None, span_cache: dict, eps: int | None = None) 
         return True
     if not bgm_id:
         return False
+    # bgm's own type field settles a movie even when its episode list is empty
+    # or lists the film as several parts.
+    if bgm_subject_platform(int(bgm_id)) == "剧场版":
+        return True
     try:
         sp = bgm_episode_span(int(bgm_id), span_cache)
     except Exception:  # noqa: BLE001
@@ -5451,9 +5457,51 @@ def one_shot_show(bgm_id: int | None, span_cache: dict, eps: int | None = None) 
     return int(sp.get("count") or 0) == 1 or whole_season_drop(bgm_id, span_cache)
 
 
-# A one-shot release must say 简 in its name (2026-12-19: simplified subs only,
-# for every movie and season pack).
-ONE_SHOT_MUST_CONTAIN = str(CONFIG.get("one_shot_must_contain", "简"))
+_PLATFORM_CACHE: dict[int, str] = {}
+
+
+def bgm_subject_platform(bgm_id: int) -> str | None:
+    """bgm's type for a subject: TV, WEB, OVA, 剧场版 ... None if bgm did not answer.
+
+    Cached for the life of the process: a subject's type does not change, and
+    one_shot_show runs for every rule on every pass.
+    """
+    if bgm_id in _PLATFORM_CACHE:
+        return _PLATFORM_CACHE[bgm_id]
+    try:
+        d = json.loads(http_get(f"{BGM_API}/v0/subjects/{bgm_id}", retries=2)
+                       .decode("utf-8", "replace"))
+    except Exception as ex:  # noqa: BLE001
+        if not _bgm_said_no(ex):
+            return None
+        d = {}
+    _PLATFORM_CACHE[bgm_id] = str(d.get("platform") or "")
+    return _PLATFORM_CACHE[bgm_id]
+
+
+# A one-shot release must carry simplified subtitles (2026-12-19: for every
+# movie and season pack). Written as a qB regex (qB matches rule regexes
+# case-insensitively) so the Latin tags count too: CHS / SC / GB / zh-Hans,
+# also glued to a jp/cn prefix (JPSC). A letter or digit on either side is not
+# a tag, so DISC, SCENE and a 1.5GB size never pass.
+_SIMPLIFIED_LATIN = "chs|sc|gb|zh-?hans"
+ONE_SHOT_MUST_CONTAIN = str(CONFIG.get(
+    "one_shot_must_contain",
+    rf"简|(?<![a-z0-9])(?:jp|cn)?(?:{_SIMPLIFIED_LATIN})\d*(?![a-z0-9])"))
+# Rules made before the regex asked for the plain substring 简.
+LEGACY_ONE_SHOT_MUST_CONTAIN = {"简"}
+_SIMPLIFIED_RE = re.compile(ONE_SHOT_MUST_CONTAIN, re.I)
+
+
+def is_one_shot_filter(must_contain: str | None) -> bool:
+    """Was this rule made as a one-shot (by its mustContain)?"""
+    mc = must_contain or ""
+    return mc == ONE_SHOT_MUST_CONTAIN or mc in LEGACY_ONE_SHOT_MUST_CONTAIN
+
+
+def has_simplified_subs(name: str) -> bool:
+    """Does a release name say it carries simplified Chinese subtitles?"""
+    return bool(_SIMPLIFIED_RE.search(name or ""))
 
 
 def one_shot_done_ids() -> set[int]:
@@ -5462,7 +5510,9 @@ def one_shot_done_ids() -> set[int]:
             if v.get("one_shot") and v.get("bgm_id")}
 
 
-_CHINESE_SUB_RE = re.compile(r"简|繁|中文|中字|chs|cht|big5", re.I)
+_CHINESE_SUB_RE = re.compile(
+    r"简|繁|中文|中字|(?<![a-z0-9])(?:jp|cn)?(?:chs|cht|sc|tc|gb|big5|zh-?hans|zh-?hant)\d*(?![a-z0-9])",
+    re.I)
 
 
 def _has_chinese_subs(name: str) -> bool:
@@ -6006,9 +6056,20 @@ def reconcile_rule_cjk_whitelist(*, ctx: "SyncContext | None" = None, dry_run: b
         if rule_custom_keyword(rdef, mikan_cache):
             continue  # 主人的关键词（哪怕恰好是「简」这种白名单前缀）不许被白名单盖掉
         old = rdef.get("mustContain", "") or ""
-        if old == ONE_SHOT_MUST_CONTAIN and one_shot_show(
+        if is_one_shot_filter(old) and one_shot_show(
                 rule_bgm_id(rdef, mikan_cache), span_cache):
-            continue  # 电影/整季包只要简中，不放宽成整张白名单
+            # 电影/整季包只要简中，不放宽成整张白名单；旧的纯「简」升级成正则
+            if old != ONE_SHOT_MUST_CONTAIN:
+                print(f"  rule-oneshot: {rname}  mustContain: {old!r} -> regex")
+                if not dry_run:
+                    nd = dict(rdef, mustContain=ONE_SHOT_MUST_CONTAIN, useRegex=True)
+                    try:
+                        qb_post("/api/v2/rss/setRule",
+                                {"ruleName": rname, "ruleDef": json.dumps(nd)})
+                        changed += 1
+                    except Exception as ex:  # noqa: BLE001
+                        print(f"  ! rule-oneshot {rname}: {ex}")
+            continue
         if not old or old == cur:
             continue
         if not (cur.startswith(old) and cur[len(old)] == "|"):
