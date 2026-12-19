@@ -41,6 +41,8 @@ import urllib.request
 from contextlib import suppress
 from pathlib import Path
 
+import llm_judge
+
 try:  # Win11 Chinese locale -> force utf-8 stdout；行缓冲让 watch.log 即时落盘
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     sys.stderr.reconfigure(encoding="utf-8", line_buffering=True)
@@ -108,6 +110,8 @@ def load_config() -> dict:
 
 
 CONFIG = load_config()
+# Local-model second opinion (llm_judge.py); config key "llm" overrides DEFAULTS.
+LLM = llm_judge.settings(CONFIG)
 
 # qBittorrent Web UI (assumed passwordless via host whitelist).
 QB = str(CONFIG.get("qb_url", "http://localhost:8080")).rstrip("/")
@@ -3039,8 +3043,11 @@ def retire_one_shot_rules(ctx: "SyncContext", cookie: str | None, *,
         if not is_one_shot_filter(rdef.get("mustContain")):
             continue
         bgm_id = ctx.rule_bgm_id_of(rdef)
-        if not bgm_id or not one_shot_show(bgm_id, ctx.span):
+        if not bgm_id:
             continue
+        is_one, settled = one_shot_verdict(bgm_id, ctx.span)
+        if not is_one or not settled:
+            continue  # taking down a subscription waits for the model when the rules only guessed
         sp = (rdef.get("savePath") or "").replace("\\", "/").rstrip("/").lower()
         got = [t for t in torrents
                if (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower() == sp]
@@ -5438,23 +5445,43 @@ def whole_season_drop(bgm_id: int | None, span_cache: dict) -> bool:
 def one_shot_show(bgm_id: int | None, span_cache: dict, eps: int | None = None) -> bool:
     """Is the show a single release: a movie, or a season that aired all at once?
 
-    Such a show is downloaded once. The rule wants a 简 release, and as soon as
-    one torrent is in qB the rule, the feed and the mikan subscription go (see
-    retire_one_shot_rules). Files and seeding stay.
+    Such a show is downloaded once. The rule wants a simplified-subs release,
+    and as soon as one torrent is in qB the rule, the feed and the mikan
+    subscription go (see retire_one_shot_rules). Files and seeding stay.
+    """
+    return one_shot_verdict(bgm_id, span_cache, eps)[0]
+
+
+def one_shot_verdict(bgm_id: int | None, span_cache: dict,
+                     eps: int | None = None) -> tuple[bool, bool]:
+    """(one_shot, settled). Unsettled means the rules guessed and the local
+    model has been asked; anything that cannot be undone waits for it.
+
+    Settled: bgm calls it a 剧场版; the model has answered; the schedule is
+    plain (one day for every episode, or several dates). Unsettled: bgm lists
+    no episodes, or exactly one on a subject that is not a 剧场版 (STEEL BALL
+    RUN's rule resolved to its one-episode prequel and was read as a movie).
     """
     if eps == 1:
-        return True
+        return True, True
     if not bgm_id:
-        return False
-    # bgm's own type field settles a movie even when its episode list is empty
-    # or lists the film as several parts.
-    if bgm_subject_platform(int(bgm_id)) == "剧场版":
-        return True
+        return False, True
+    bgm_id = int(bgm_id)
+    if bgm_subject_platform(bgm_id) == "剧场版":
+        return True, True
+    v = llm_judge.verdict(f"show:{bgm_id}", LLM["min_confidence"]) if LLM["enabled"] else None
+    if v and v.get("kind") != "unknown":
+        return v["kind"] in ("movie", "one_shot_season"), True
     try:
-        sp = bgm_episode_span(int(bgm_id), span_cache)
+        sp = bgm_episode_span(bgm_id, span_cache)
     except Exception:  # noqa: BLE001
-        return False
-    return int(sp.get("count") or 0) == 1 or whole_season_drop(bgm_id, span_cache)
+        return False, False
+    count = int(sp.get("count") or 0)
+    if count <= 1:
+        if LLM["enabled"]:
+            llm_judge.enqueue(f"show:{bgm_id}", {"bgm_id": bgm_id})
+        return count == 1, False
+    return whole_season_drop(bgm_id, span_cache), True
 
 
 _PLATFORM_CACHE: dict[int, str] = {}
@@ -6056,28 +6083,28 @@ def reconcile_rule_cjk_whitelist(*, ctx: "SyncContext | None" = None, dry_run: b
         if rule_custom_keyword(rdef, mikan_cache):
             continue  # 主人的关键词（哪怕恰好是「简」这种白名单前缀）不许被白名单盖掉
         old = rdef.get("mustContain", "") or ""
-        if is_one_shot_filter(old) and one_shot_show(
-                rule_bgm_id(rdef, mikan_cache), span_cache):
-            # 电影/整季包只要简中，不放宽成整张白名单；旧的纯「简」升级成正则
-            if old != ONE_SHOT_MUST_CONTAIN:
-                print(f"  rule-oneshot: {rname}  mustContain: {old!r} -> regex")
-                if not dry_run:
-                    nd = dict(rdef, mustContain=ONE_SHOT_MUST_CONTAIN, useRegex=True)
-                    try:
-                        qb_post("/api/v2/rss/setRule",
-                                {"ruleName": rname, "ruleDef": json.dumps(nd)})
-                        changed += 1
-                    except Exception as ex:  # noqa: BLE001
-                        print(f"  ! rule-oneshot {rname}: {ex}")
-            continue
-        if not old or old == cur:
-            continue
-        if not (cur.startswith(old) and cur[len(old)] == "|"):
+        family = bool(old) and (old == cur or (cur.startswith(old) and cur[len(old)] == "|"))
+        if not (family or is_one_shot_filter(old)):
             continue  # 非旧版兜底串（组自定义过滤词等）：不碰
-        print(f"  rule-cjk: {rname}  mustContain: {old!r} -> {cur!r}")
+        owner = rule_bgm_id(rdef, mikan_cache)
+        is_one, settled = one_shot_verdict(owner, span_cache) if owner else (False, True)
+        if is_one_shot_filter(old):
+            # 电影/整季包只要简中；旧的纯「简」升级成正则。模型判定不是一次性的，
+            # 才放宽回整张白名单（规则自己只是猜的时候不动）。
+            if is_one:
+                target = ONE_SHOT_MUST_CONTAIN
+            elif settled:
+                target = cur
+            else:
+                continue
+        else:
+            target = ONE_SHOT_MUST_CONTAIN if (is_one and settled) else cur
+        if target == old:
+            continue
+        shown = "regex" if target == ONE_SHOT_MUST_CONTAIN else repr(target)
+        print(f"  rule-cjk: {rname}  mustContain: {old!r} -> {shown}")
         if not dry_run:
-            nd = dict(rdef)
-            nd["mustContain"] = cur
+            nd = dict(rdef, mustContain=target, useRegex=target == ONE_SHOT_MUST_CONTAIN)
             try:
                 qb_post("/api/v2/rss/setRule",
                         {"ruleName": rname, "ruleDef": json.dumps(nd)})
@@ -6089,6 +6116,81 @@ def reconcile_rule_cjk_whitelist(*, ctx: "SyncContext | None" = None, dry_run: b
         print(f"# rule-cjk: 更新 {changed} 条规则"
               f"{'（dry-run 未实写）' if dry_run else ''}")
     return changed
+
+
+HELD_PATH = Path(__file__).with_name("held_deletions.json")
+
+
+def load_held() -> dict[str, dict]:
+    """hash -> a deletion the rules asked for and the model has not agreed to.
+
+    state: waiting (the model has not answered), disagree (it answered no),
+    kept (the user chose to keep it on the panel; never held again).
+    """
+    try:
+        return json.loads(HELD_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def save_held(held: dict[str, dict]) -> None:
+    tmp = HELD_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(held, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, HELD_PATH)
+
+
+def qb_stop(h: str) -> None:
+    """Stop a torrent (qB 5 says stop, qB 4 said pause)."""
+    try:
+        qb_post("/api/v2/torrents/stop", {"hashes": h})
+    except Exception:  # noqa: BLE001
+        qb_post("/api/v2/torrents/pause", {"hashes": h})
+
+
+def qb_start(h: str) -> None:
+    try:
+        qb_post("/api/v2/torrents/start", {"hashes": h})
+    except Exception:  # noqa: BLE001
+        qb_post("/api/v2/torrents/resume", {"hashes": h})
+
+
+def _model_agrees_to_delete(t: dict, raw: bool, pack: bool, title: str,
+                            bgm_id: int | None, held: dict, dry_run: bool) -> bool:
+    """Deleting a torrent needs the rules and the local model to agree.
+
+    The rules have already said yes. With the model's verdict in hand and on
+    the same side, delete. Otherwise the torrent is stopped (so it stops
+    filling the disk) and held: until the model answers, or, when it says no,
+    until the user decides on the panel.
+    """
+    h = (t.get("hash") or "").lower()
+    v = llm_judge.verdict(f"release:{h}", LLM["min_confidence"])
+    if v:
+        if (raw and v.get("subs") == "none") or (pack and v.get("pack") in ("season", "batch")):
+            return True
+        state = "disagree"
+    else:
+        llm_judge.enqueue(f"release:{h}", {"hash": h, "name": t.get("name", ""),
+                                           "title": title, "bgm_id": bgm_id,
+                                           "label": t.get("name", "")})
+        state = "waiting"
+    prev = held.get(h)
+    if not prev and not dry_run:
+        try:
+            qb_stop(h)
+        except Exception as ex:  # noqa: BLE001
+            print(f"     ! 暂停失败: {ex}")
+    if not prev or prev.get("state") != state:
+        print(f"  hard-reject: 暂扣 {t.get('name')}（"
+              f"{'等模型判断' if state == 'waiting' else '模型不同意，等你在面板上定'}）")
+    held[h] = {
+        "name": t.get("name", ""), "title": title, "bgm_id": bgm_id,
+        "save_path": t.get("save_path", ""),
+        "reason": "raw" if raw else "pack", "state": state,
+        "verdict": {k: v.get(k) for k in ("subs", "pack", "confidence", "reason")} if v else None,
+        "since": (prev or {}).get("since") or int(time.time()),
+    }
+    return False
 
 
 def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = False) -> int:
@@ -6122,6 +6224,8 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
     except Exception:  # noqa: BLE001
         pass
     victims = []
+    held = load_held()
+    held_before = json.loads(json.dumps(held))
     for t in torrents:
         cour = _cour_of_torrent(t)
         if cour is None:
@@ -6140,14 +6244,29 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
         # A release with Chinese subs is not the raw dub this guards against,
         # whatever platform tag it carries ([NEST] ... [NF WEB-DL] [简繁日内封]).
         # A show that aired all at once has nothing but season packs.
+        h = (t.get("hash") or "").lower()
+        if held.get(h, {}).get("state") == "kept":
+            continue  # 主人在面板上点了保留
         raw = _hard_reject(name) and not (
-            _has_chinese_subs(name)
-            or _has_chinese_subs(titles.get((t.get("hash") or "").lower(), "")))
-        pack = _is_batch_pack(name) and not whole_season_drop(
-            _torrent_bgm_id(t, rule_by_path, mikan_cache), span_cache)
-        if raw or pack:
+            _has_chinese_subs(name) or _has_chinese_subs(titles.get(h, "")))
+        bgm_id = _torrent_bgm_id(t, rule_by_path, mikan_cache)
+        pack = _is_batch_pack(name) and not whole_season_drop(bgm_id, span_cache)
+        if not (raw or pack):
+            continue
+        if not LLM["enabled"] or _model_agrees_to_delete(
+                t, raw, pack, titles.get(h, ""), bgm_id, held, dry_run):
             victims.append(t)
+    live = {(t.get("hash") or "").lower() for t in torrents}
+    for h in [h for h in held if h not in live]:
+        held.pop(h)
+    if not dry_run and held != held_before:
+        # The panel may have written a decision while this pass ran.
+        for h, e in load_held().items():
+            if e.get("state") == "kept" and h in held:
+                held[h] = e
+        save_held(held)
     for t in victims:
+        held.pop((t.get("hash") or "").lower(), None)
         print(f"  hard-reject: 删生肉 {t['name']}")
         if not dry_run:
             try:
@@ -6856,6 +6975,124 @@ def cmd_jfhook(args):
         print("=== jfhook 退出 ===", flush=True)
 
 
+_ANILIST_LLM_Q = ("query($s:String){Media(search:$s,type:ANIME){"
+                  " format episodes status duration"
+                  " startDate{year month day} endDate{year month day}"
+                  " externalLinks{site type}}}")
+
+
+def _within(seconds: float, fn, *args, default=None):
+    """fn(*args), or default if it has not returned in time.
+
+    urllib's timeout covers each socket read, not the request: a server that
+    trickles bytes (mikan did, 2026-12-19) can hold a call for many minutes,
+    and the judge worker is a single thread. The stuck call is left behind on
+    a daemon thread.
+    """
+    box: list = []
+    th = threading.Thread(target=lambda: box.append(fn(*args)), daemon=True)
+    th.start()
+    th.join(seconds)
+    return box[0] if box else default
+
+
+def _anilist_facts(search: str) -> dict | None:
+    if not search:
+        return None
+    body = json.dumps({"query": _ANILIST_LLM_Q, "variables": {"s": search}}).encode()
+    req = urllib.request.Request("https://graphql.anilist.co", data=body, headers={
+        "Content-Type": "application/json", "Accept": "application/json", "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            m = (json.loads(r.read()).get("data") or {}).get("Media")
+    except Exception:  # noqa: BLE001
+        return None
+    if not m:
+        return None
+    ymd = lambda d: "-".join(str(x) for x in (d or {}).values() if x) or None  # noqa: E731
+    return {"format": m.get("format"), "episodes": m.get("episodes"),
+            "status": m.get("status"), "minutes_per_episode": m.get("duration"),
+            "start": ymd(m.get("startDate")), "end": ymd(m.get("endDate")),
+            "streaming": sorted({l.get("site") for l in m.get("externalLinks") or []
+                                 if l.get("type") == "STREAMING" and l.get("site")})}
+
+
+def _mikan_titles_for(bgm_id: int, limit: int = 15) -> list[str]:
+    """Release titles for a show: its qB feeds first, else mikan's bangumi feed."""
+    titles: list[str] = []
+    try:
+        cache: dict = {}
+        feeds = [f for rdef in existing_rules().values()
+                 if rule_bgm_id(rdef, cache) == bgm_id for f in rdef.get("affectedFeeds", [])]
+        arts = _rss_articles_by_feed()
+        for f in feeds:
+            titles += [str(a.get("title") or "") for a in arts.get(f, [])]
+    except Exception:  # noqa: BLE001
+        pass
+    if not titles:
+        try:
+            ent = json.loads(Path(__file__).with_name("mikan_resolve_cache.json")
+                             .read_text(encoding="utf-8")).get(str(bgm_id)) or {}
+            mid = ent.get("mikan_id")
+            if mid:
+                xml = http_get(f"{MIKAN}/RSS/Bangumi?bangumiId={mid}", retries=2).decode("utf-8", "replace")
+                titles = [html.unescape(x) for x in re.findall(r"<title>(.*?)</title>", xml)[1:]]
+        except Exception:  # noqa: BLE001
+            pass
+    return [t for t in titles if t][:limit]
+
+
+def build_llm_evidence(key: str, item: dict) -> dict | None:
+    """What the local model gets to read for one queued question (llm_judge).
+
+    Everything is fetched here, outside the sync pass, and the facts a program
+    can count (how many air dates, whether they are all one day) are counted
+    here rather than left to the model.
+    """
+    kind, _, ident = key.partition(":")
+    if kind == "show":
+        bgm_id = int(ident)
+        d = json.loads(http_get(f"{BGM_API}/v0/subjects/{bgm_id}", retries=2)
+                       .decode("utf-8", "replace"))
+        eps = json.loads(http_get(
+            f"{BGM_API}/v0/episodes?subject_id={bgm_id}&type=0&limit=100", retries=2)
+            .decode("utf-8", "replace")).get("data", [])
+        dates = sorted(e.get("airdate") for e in eps if e.get("airdate"))
+        distinct = sorted(set(dates))
+        name = d.get("name_cn") or d.get("name") or str(bgm_id)
+        return {
+            "_label": name,
+            "bgm": {"name": d.get("name"), "name_cn": d.get("name_cn"),
+                    "type": d.get("platform"), "date": d.get("date"),
+                    "episodes_total": d.get("total_episodes") or d.get("eps")},
+            "facts": {"episodes_listed": len(eps), "episodes_with_airdate": len(dates),
+                      "distinct_airdates": len(distinct),
+                      "all_on_one_day": len(distinct) == 1 and len(dates) > 1,
+                      "airdates": distinct[:20]},
+            "anilist": _within(30, _anilist_facts, d.get("name") or ""),
+            "mikan_titles": _within(60, _mikan_titles_for, bgm_id, default=[]),
+        }
+    if kind == "release":
+        h = ident
+        files = []
+        try:
+            files = qb_get_json(f"/api/v2/torrents/files?hash={h}") or []
+        except Exception:  # noqa: BLE001
+            pass
+        if not files and not item.get("name"):
+            return None  # torrent gone
+        return {
+            "_label": item.get("name") or h[:8],
+            "torrent_name": item.get("name"),
+            "mikan_title": item.get("title") or None,
+            "files": [{"name": f.get("name"), "gb": round(float(f.get("size") or 0) / 2**30, 2)}
+                      for f in files[:30]],
+            "file_count": len(files),
+            "total_gb": round(sum(float(f.get("size") or 0) for f in files) / 2**30, 2),
+        }
+    return None
+
+
 def cmd_watch(args):
     """Long-running daemon: run a sync pass every --interval seconds.
 
@@ -6882,6 +7119,10 @@ def cmd_watch(args):
                   flush=True)
         except Exception as ex:  # noqa: BLE001
             print(f"!!! jfhook 监听启动失败（不影响 sync）：{ex}", flush=True)
+    # 本地模型判断：后台队列，sync 从不等它；有游戏在跑就改用 CPU（见 llm_judge）。
+    if llm_judge.start_worker(build_llm_evidence, CONFIG,
+                              lambda m: print(m, flush=True)):
+        print(f"=== llm 判断线程已启动（{LLM['model']}，游戏运行时改用 CPU）===", flush=True)
     while True:
         try:
             run_sync_once(

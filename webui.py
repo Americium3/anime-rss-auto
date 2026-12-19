@@ -1323,6 +1323,41 @@ def api_unresolved_dismiss(body: UnresolvedDismiss):
     return {"ok": True}
 
 
+@app.get("/api/held")
+def api_held():
+    """Deletions the rules asked for and the local model has not agreed to
+    (core._model_agrees_to_delete). The torrents are stopped meanwhile."""
+    held = core.load_held()
+    rows = [dict(v, hash=h) for h, v in held.items() if v.get("state") != "kept"]
+    rows.sort(key=lambda r: r.get("since") or 0)
+    return {"held": rows}
+
+
+class HeldDecision(BaseModel):
+    hash: str
+    action: str   # "delete" | "keep"
+
+
+@app.post("/api/held/decide")
+def api_held_decide(body: HeldDecision):
+    h = body.hash.lower()
+    held = core.load_held()
+    ent = held.get(h)
+    if not ent:
+        raise HTTPException(404, {"code": "not_held"})
+    if body.action == "delete":
+        core.qb_post("/api/v2/torrents/delete", {"hashes": h, "deleteFiles": "true"})
+        core.mirror_unlink(ent.get("save_path") or "", {ent.get("name") or ""} - {""})
+        held.pop(h, None)
+    elif body.action == "keep":
+        core.qb_start(h)
+        ent["state"] = "kept"
+    else:
+        raise HTTPException(400, {"code": "bad_action"})
+    core.save_held(held)
+    return {"ok": True}
+
+
 class UnresolvedResolve(BaseModel):
     bgm_id: int
     url: str
