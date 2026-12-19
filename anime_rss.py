@@ -2265,6 +2265,9 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
         resolved = ctx.resolve(s)
         mid = resolved["mikan_id"]
         flag = ""
+        one_shot = one_shot_show(s["bgm_id"], span_cache, s.get("eps"))
+        if one_shot and int(s["bgm_id"]) in one_shot_done_ids():
+            flag = "skip (one-shot release already downloaded)"
         if mid is not None and mid in existing_feeds:
             flag = "skip (rule exists for this mikan feed)"
         if resolved["confidence"] == "UNRESOLVED":
@@ -2350,7 +2353,8 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
             # 有自定义组过滤词就用它；否则（兜底组/空过滤词）退回「要求中文字幕标记」，
             # 挡掉 mikan 交叉发布的无中文字幕生肉（见 CJK_SUB_REQUIRED）。生肉桶
             # （RAW_SUBGROUP_IDS）例外：订它就是要生肉，加白名单等于拒收全部。
-            "mustContain": (GROUP_FILTER.get(resolved["subgroup"])
+            "mustContain": ONE_SHOT_MUST_CONTAIN if one_shot else (
+                            GROUP_FILTER.get(resolved["subgroup"])
                             or ("" if resolved["subgroup"] in RAW_SUBGROUP_IDS
                                 else CJK_SUB_REQUIRED)),
             # 主人在卡片上给这番这个组设过的关键词（换组再换回来、规则重建都认）。
@@ -3009,6 +3013,55 @@ def reconcile_removed(
     for rname, rdef in purge:
         remove_subscription(rname, rdef, feed_paths, cookie, delete_files=purge_dropped)
     prune_empty_rss_folders()
+
+
+def retire_one_shot_rules(ctx: "SyncContext", cookie: str | None, *,
+                          dry_run: bool = False) -> int:
+    """Take down the rule of a movie or season pack once its torrent is in qB.
+
+    One release is all such a show needs. The torrents go into the import
+    ledger, which lets mark-watched, jfhook and the sweeps claim them without a
+    rule and keeps build_plan from making the rule again. Then the rule, the
+    feed and the mikan subscription are removed. Files and seeding stay.
+    """
+    rules = ctx.rules()
+    if not rules:
+        return 0
+    torrents = qb_get_json("/api/v2/torrents/info")
+    feed_paths = ctx.feed_paths()
+    n = 0
+    for rname, rdef in rules.items():
+        bgm_id = ctx.rule_bgm_id_of(rdef)
+        if not bgm_id or not one_shot_show(bgm_id, ctx.span):
+            continue
+        sp = (rdef.get("savePath") or "").replace("\\", "/").rstrip("/").lower()
+        got = [t for t in torrents
+               if (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower() == sp]
+        if not got:
+            continue
+        print(f"  one-shot: {rname} 已下到 {len(got)} 个种子 -> 删规则 + RSS + mikan 订阅，留文件与做种")
+        if dry_run:
+            n += 1
+            continue
+        imports = load_manual_imports()
+        m = _COUR_IN_PATH_RE.search(sp + "/")
+        for t in got:
+            imports[t["hash"].lower()] = {
+                "bgm_id": int(bgm_id),
+                "name": rname,
+                "season": m.group(1) if m else "",
+                "url": "",
+                "one_shot": True,
+                "added_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            }
+        save_manual_imports(imports)
+        remove_subscription(rname, rdef, feed_paths, cookie,
+                            delete_files=False, unsubscribe_mikan=True)
+        n += 1
+    if n and not dry_run:
+        ctx.invalidate_rules()
+        prune_empty_rss_folders()
+    return n
 
 
 def prune_empty_rss_folders() -> None:
@@ -5362,6 +5415,35 @@ def whole_season_drop(bgm_id: int | None, span_cache: dict) -> bool:
         and int(sp.get("count") or 0) > 1
 
 
+def one_shot_show(bgm_id: int | None, span_cache: dict, eps: int | None = None) -> bool:
+    """Is the show a single release: a movie, or a season that aired all at once?
+
+    Such a show is downloaded once. The rule wants a 简 release, and as soon as
+    one torrent is in qB the rule, the feed and the mikan subscription go (see
+    retire_one_shot_rules). Files and seeding stay.
+    """
+    if eps == 1:
+        return True
+    if not bgm_id:
+        return False
+    try:
+        sp = bgm_episode_span(int(bgm_id), span_cache)
+    except Exception:  # noqa: BLE001
+        return False
+    return int(sp.get("count") or 0) == 1 or whole_season_drop(bgm_id, span_cache)
+
+
+# A one-shot release must say 简 in its name (2026-12-19: simplified subs only,
+# for every movie and season pack).
+ONE_SHOT_MUST_CONTAIN = str(CONFIG.get("one_shot_must_contain", "简"))
+
+
+def one_shot_done_ids() -> set[int]:
+    """bgm ids whose one-shot release was already taken (rule retired)."""
+    return {int(v["bgm_id"]) for v in load_manual_imports().values()
+            if v.get("one_shot") and v.get("bgm_id")}
+
+
 _CHINESE_SUB_RE = re.compile(r"简|繁|中文|中字|chs|cht|big5", re.I)
 
 
@@ -5455,7 +5537,7 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
                 continue
         # 防线B：所选组 feed 里必须有≥1条"真正片"（非先行/予告名、≤2GB、开播后发布）
         if not mikan_feed_real_episodes(
-                mid, gid, pdate, packs_ok=whole_season_drop(s["bgm_id"], span_cache)):
+                mid, gid, pdate, packs_ok=one_shot_show(s["bgm_id"], span_cache, s.get("eps"))):
             continue
         title = s["name_cn"] or s["name"]
         if dry_run:
@@ -5906,6 +5988,9 @@ def reconcile_rule_cjk_whitelist(*, ctx: "SyncContext | None" = None, dry_run: b
         if rule_custom_keyword(rdef, mikan_cache):
             continue  # 主人的关键词（哪怕恰好是「简」这种白名单前缀）不许被白名单盖掉
         old = rdef.get("mustContain", "") or ""
+        if old == ONE_SHOT_MUST_CONTAIN and one_shot_show(
+                rule_bgm_id(rdef, mikan_cache), span_cache):
+            continue  # 电影/整季包只要简中，不放宽成整张白名单
         if not old or old == cur:
             continue
         if not (cur.startswith(old) and cur[len(old)] == "|"):
@@ -5946,6 +6031,17 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
     mikan_cache = ctx.rule_bgmid if ctx else {}
     span_cache = ctx.span if ctx else {}
     kw_paths, kw_hashes = keyword_hits(rules, mikan_cache)
+    # qB names a torrent after its files, so "[NEST] Fool Night S01 [NF WEB-DL]"
+    # drops the 「简繁日内封」 its mikan title carried. Read the subs off the title.
+    titles: dict[str, str] = {}
+    try:
+        for arts in _rss_articles_by_feed().values():
+            for a in arts:
+                h = _article_hash(a)
+                if h:
+                    titles[h] = str(a.get("title") or "")
+    except Exception:  # noqa: BLE001
+        pass
     victims = []
     for t in torrents:
         cour = _cour_of_torrent(t)
@@ -5965,7 +6061,9 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
         # A release with Chinese subs is not the raw dub this guards against,
         # whatever platform tag it carries ([NEST] ... [NF WEB-DL] [简繁日内封]).
         # A show that aired all at once has nothing but season packs.
-        raw = _hard_reject(name) and not _has_chinese_subs(name)
+        raw = _hard_reject(name) and not (
+            _has_chinese_subs(name)
+            or _has_chinese_subs(titles.get((t.get("hash") or "").lower(), "")))
         pack = _is_batch_pack(name) and not whole_season_drop(
             _torrent_bgm_id(t, rule_by_path, mikan_cache), span_cache)
         if raw or pack:
@@ -6503,6 +6601,11 @@ def run_sync_once(user, cookie, season, purge, token=None):
             print("!!! autocomplete 出错（不影响本轮 sync）：")
             traceback.print_exc()
     reconcile_removed(user, cookie, dry_run=False, purge_dropped=purge, ctx=ctx)
+    try:
+        retire_one_shot_rules(ctx, cookie)
+    except Exception:  # noqa: BLE001
+        print("!!! one-shot 收尾出错（不影响本轮 sync）：")
+        traceback.print_exc()
     try:
         mikan_drop_sweep_pass(ctx, cookie)
         mikan_queue_pass(cookie)
