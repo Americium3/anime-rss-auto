@@ -4606,10 +4606,11 @@ const I18N = {
     ledgerHint: "A mikan link subscribes the whole show. A magnet imports just that release.",
     heldSum: n => n === 1 ? "torrent the rules would delete, stopped for review" : "torrents the rules would delete, stopped for review",
     heldStamp: "HELD",
-    heldHint: "The rules flagged these for deletion. They are stopped and take no more disk. If the local model agrees, they are deleted; if it disagrees, they wait here for you.",
+    heldHint: "The rules flagged these for deletion. They are stopped and take no more disk. If the local model agrees, they are deleted. If it disagrees or is unsure, they wait here for you.",
     heldWaiting: "awaiting the model",
     heldDisagree: "model says keep",
     heldSays: r => `model says keep: ${r}`,
+    heldUnsure: r => r ? `model unsure: ${r}` : "model unsure",
     heldRaw: "rules: no Chinese subtitles",
     heldPack: "rules: season pack in a weekly feed",
     heldDelete: "Delete",
@@ -4846,10 +4847,11 @@ const I18N = {
     ledgerSum: () => "部新番已开播，mikan 上还没有片源",
     heldSum: () => "个种子按规则该删，已暂停，等确认",
     heldStamp: "暂扣",
-    heldHint: "规则认为这些种子该删。它们已经暂停，不再占硬盘。本地模型同意就自动删除，不同意的留在这里等你定。",
+    heldHint: "规则认为这些种子该删。它们已经暂停，不再占硬盘。本地模型同意就自动删除，不同意或拿不准的留在这里等你定。",
     heldWaiting: "等模型判断",
     heldDisagree: "模型认为该留",
     heldSays: r => `模型认为该留：${r}`,
+    heldUnsure: r => r ? `模型拿不准：${r}` : "模型拿不准",
     heldRaw: "规则：没有中文字幕",
     heldPack: "规则：周更里混进了合集包",
     heldDelete: "删除",
@@ -8594,7 +8596,8 @@ async function refreshHeld() {
     const rows = list.map(h => {
       const v = h.verdict;
       const why = [t(h.reason === "pack" ? "heldPack" : "heldRaw"),
-                   v && v.reason ? t("heldSays", v.reason) : t("heldWaiting")]
+                   h.state === "unsure" ? t("heldUnsure", v && v.reason)
+                     : v && v.reason ? t("heldSays", v.reason) : t("heldWaiting")]
         .map(x => `<span>${esc(x)}</span>`).join(" · ");
       return `<li class="unfiled-row held" data-hash="${esc(h.hash)}">
         <span class="lname">${esc(h.title || h.name)}<small class="lwhy">${why}</small></span>

@@ -92,6 +92,19 @@ def verdict(key: str, min_confidence: float | None = None) -> dict | None:
     return v
 
 
+def answer(key: str) -> dict | None:
+    """The stored answer whatever its confidence; None if unasked or failed.
+
+    has_verdict counts a low-confidence answer as answered, so it is never asked
+    again. Callers that wait on verdict() use this to stop waiting.
+    """
+    with _lock:
+        v = _read(VERDICTS_PATH).get(key)
+    if not v or v.get("error"):
+        return None
+    return v
+
+
 ERROR_RETRY_S = 6 * 3600
 
 

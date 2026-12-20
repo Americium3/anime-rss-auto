@@ -106,6 +106,16 @@ class OneShotSettled(unittest.TestCase):
         with mock.patch.object(core, "bgm_episode_span", return_value=ONE):
             self.assertEqual(core.one_shot_verdict(551918, {}), (False, True))
 
+    def test_an_unsure_answer_settles_on_the_rules_guess(self):
+        # 少女与战车 第5话: movie at 0.55. Never asked again, so waiting would hold forever.
+        put_verdict("show:208829", kind="movie", confidence=0.55)
+        with mock.patch.object(core, "bgm_episode_span", return_value=ONE):
+            self.assertEqual(core.one_shot_verdict(208829, {}), (True, True))
+        put_verdict("show:7", kind="one_shot_season", confidence=0.4)
+        with mock.patch.object(core, "bgm_episode_span", return_value=EMPTY):
+            self.assertEqual(core.one_shot_verdict(7, {}), (False, True))
+        self.assertNotIn("show:7", llm_judge.pending())
+
     def test_no_episode_list_asks_the_model(self):
         with mock.patch.object(core, "bgm_episode_span", return_value=EMPTY):
             self.assertEqual(core.one_shot_verdict(7, {}), (False, False))
@@ -181,6 +191,16 @@ class HeldDeletion(unittest.TestCase):
         n, calls = self.sweep()
         self.assertEqual(n, 1)
         self.assertIn("/api/v2/torrents/delete", calls)
+
+    def test_an_unsure_answer_goes_to_the_user(self):
+        put_verdict("release:" + "c" * 40, subs="none", pack="season", confidence=0.5, reason="看不清")
+        n, calls = self.sweep()
+        self.assertEqual(n, 0)
+        self.assertNotIn("/api/v2/torrents/delete", calls)
+        entry = core.load_held()["c" * 40]
+        self.assertEqual(entry["state"], "unsure")
+        self.assertEqual(entry["verdict"]["reason"], "看不清")
+        self.assertNotIn("release:" + "c" * 40, llm_judge.pending())
 
     def test_disagreement_waits_for_the_user_and_keep_is_final(self):
         put_verdict("release:" + "c" * 40, subs="both", pack="season", reason="标题写了简繁")
