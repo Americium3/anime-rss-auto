@@ -5478,8 +5478,13 @@ def one_shot_verdict(bgm_id: int | None, span_cache: dict,
         return False, False
     count = int(sp.get("count") or 0)
     if count <= 1:
-        if LLM["enabled"]:
-            llm_judge.enqueue(f"show:{bgm_id}", {"bgm_id": bgm_id})
+        if not LLM["enabled"]:
+            return count == 1, False
+        # The model answered but was not sure: it will not be asked again, so
+        # waiting on it would hold the rule forever. Go with the rules' guess.
+        if llm_judge.answer(f"show:{bgm_id}"):
+            return count == 1, True
+        llm_judge.enqueue(f"show:{bgm_id}", {"bgm_id": bgm_id})
         return count == 1, False
     return whole_season_drop(bgm_id, span_cache), True
 
@@ -6125,6 +6130,7 @@ def load_held() -> dict[str, dict]:
     """hash -> a deletion the rules asked for and the model has not agreed to.
 
     state: waiting (the model has not answered), disagree (it answered no),
+    unsure (it answered below min_confidence and will not be asked again),
     kept (the user chose to keep it on the panel; never held again).
     """
     try:
@@ -6169,6 +6175,8 @@ def _model_agrees_to_delete(t: dict, raw: bool, pack: bool, title: str,
         if (raw and v.get("subs") == "none") or (pack and v.get("pack") in ("season", "batch")):
             return True
         state = "disagree"
+    elif (low := llm_judge.answer(f"release:{h}")):
+        v, state = low, "unsure"   # answered below the bar: never asked again, so the user decides
     else:
         llm_judge.enqueue(f"release:{h}", {"hash": h, "name": t.get("name", ""),
                                            "title": title, "bgm_id": bgm_id,
@@ -6182,7 +6190,7 @@ def _model_agrees_to_delete(t: dict, raw: bool, pack: bool, title: str,
             print(f"     ! 暂停失败: {ex}")
     if not prev or prev.get("state") != state:
         print(f"  hard-reject: 暂扣 {t.get('name')}（"
-              f"{'等模型判断' if state == 'waiting' else '模型不同意，等你在面板上定'}）")
+              f"{ {'waiting': '等模型判断', 'unsure': '模型拿不准，等你在面板上定'}.get(state, '模型不同意，等你在面板上定') }）")
     held[h] = {
         "name": t.get("name", ""), "title": title, "bgm_id": bgm_id,
         "save_path": t.get("save_path", ""),
