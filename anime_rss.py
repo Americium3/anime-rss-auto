@@ -1898,8 +1898,8 @@ def drop_keyword_conflicts(must_not: str, keyword: str) -> str:
 
 
 def restore_must_not_contain(must_not: str) -> str:
-    """关键词清掉/换组后，把默认排除词（先行）和源黑名单补回来。"""
-    base = str(CONFIG.get("rule_must_not_contain", "先行"))
+    """关键词清掉/换组后，把默认排除词（config 的 rule_must_not_contain）和源黑名单补回来。"""
+    base = str(CONFIG.get("rule_must_not_contain", ""))
     tokens = [t for t in (must_not or "").split("|") if t.strip()]
     have = {t.strip().lower() for t in tokens}
     for t in base.split("|"):
@@ -2155,12 +2155,20 @@ def clean_name(name: str) -> str:
     return ILLEGAL_WIN.sub("", name).strip().rstrip(".")
 
 
+# 2026-12-20 主人：先行版放行，有字幕资源就行。旧规则里程序自己加的「先行」
+# 排除词顺手摘掉（主人在 config 里写回 rule_must_not_contain 则照留）。
+RETIRED_EXCLUDES = {"先行"}
+
+
 def _merge_must_not_contain(base: str) -> str:
     """把 SOURCE_BLACKLIST 并进一条 mustNotContain（qB 非正则里 `|` = 逻辑或）。
 
     幂等：已存在的项（大小写不敏感）不重复加，保留原有顺序。空项跳过。
+    退役的默认排除词（RETIRED_EXCLUDES）摘掉，除非 config 又点名要它。
     """
-    tokens = [t for t in base.split("|") if t.strip()]
+    wanted = {t.strip() for t in str(CONFIG.get("rule_must_not_contain", "")).split("|")}
+    tokens = [t for t in base.split("|")
+              if t.strip() and (t.strip() not in RETIRED_EXCLUDES or t.strip() in wanted)]
     have = {t.strip().lower() for t in tokens}
     for src in SOURCE_BLACKLIST:
         if src.strip() and src.strip().lower() not in have:
@@ -2174,8 +2182,8 @@ def make_rule_def(name: str, season: str, feed: str, must_contain: str,
     save_bs = f"{BANGUMI_LIBRARY}\\{season}\\{name}"
     save_fs = save_bs.replace("\\", "/")
     if must_not_contain is None:
-        # 名字层排除先行版：qB 规则不支持按大小/日期过滤，故只能拦名字里带「先行」的。
-        must_not_contain = str(CONFIG.get("rule_must_not_contain", "先行"))
+        # 先行版放行（2026-12-20），默认不排除任何词；config 可另设。
+        must_not_contain = str(CONFIG.get("rule_must_not_contain", ""))
     # 黑名单源（如 ABEMA）永不下载 -> 直接进 mustNotContain，feed 层就拦掉。
     must_not_contain = _merge_must_not_contain(must_not_contain)
     if keyword:  # 主人的自定义关键词压过一切自动过滤（见 custom_keyword）
@@ -2290,8 +2298,12 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
         # in yet. The first pass after the premiere date makes it.
         if not flag:
             pdate = show_premiere_date(s["bgm_id"], s["date"], span_cache)
-            if pdate and datetime.date.today().isoformat() < pdate:
-                flag = f"wait (premieres {pdate}, rule is made once it airs)"
+            if pdate and datetime.date.today().isoformat() < pdate and not (
+                    mid and resolved.get("subgroup")
+                    and _days_until(pdate) <= EARLY_RELEASE_LOOKAHEAD_DAYS
+                    and borrowed_from(resolved, ctx.rule_bgmid) is None
+                    and mikan_feed_real_episodes(mid, resolved["subgroup"], packs_ok=one_shot)):
+                flag = f"wait (premieres {pdate}, rule is made once a fansub releases it)"
         if not flag:
             lender = borrowed_from(resolved, ctx.rule_bgmid)
             if lender is _NO_ANSWER:
@@ -2920,9 +2932,9 @@ def reconcile_removed(
       files, the mikan sub goes either way).
     - 未收藏 / 取消收藏 (type none): unsubscribe mikan + DELETE files (if purge_dropped).
     - 想看 / 搁置 (type 1 / 4): conservatively KEEP everything (might resume).
-    - Any status, show not premiered yet: remove qB rule+feed only (mikan sub and
-      files stay). build_plan makes the rule again on the first pass after the
-      premiere date.
+    - Any status, show not premiered yet and nothing released by a fansub (先行
+      counts): remove qB rule+feed only (mikan sub and files stay). build_plan
+      makes the rule again once a release is out.
     """
     ctx = ctx or SyncContext(user)
     rules = ctx.rules()
@@ -2957,7 +2969,9 @@ def reconcile_removed(
             print(f"     {rname}: 旧番 {sea} -> 跳过（手动管理，不增不删不删文件）")
             continue
         pdate = show_premiere_date(bgm_id, "", span_cache)
-        if pdate and datetime.date.today().isoformat() < pdate:
+        if pdate and datetime.date.today().isoformat() < pdate and not any(
+                "bangumiId=" in f and feed_released(f)
+                for f in rdef.get("affectedFeeds", [])):
             unaired.append((rname, rdef))
             print(f"  -  {rname}: 未开播 ({pdate}) -> 删 qB 规则 + RSS，开播后重建")
             continue
@@ -5555,51 +5569,79 @@ def _has_chinese_subs(name: str) -> bool:
     return bool(_CHINESE_SUB_RE.search(name))
 
 
-def mikan_feed_real_episodes(mikan_id: int, subgroup: int, premiere_date: str | None,
-                             *, packs_ok: bool = False) -> bool:
-    """True if the chosen-subgroup feed has >=1 *real* episode torrent (not a 先行版).
+_FEED_RELEASED: dict[tuple, tuple[float, bool]] = {}
 
-    An item is rejected when: its title hits an advance-release keyword (先行/予告/…),
-    its file size exceeds max_episode_bytes (default 2GB, i.e. a batch/BD pack), or its
-    torrent pubDate is before the premiere date (a pre-air 先行配信). The 在超市 case is
-    exactly the last kind — clean "- 12" titles, 378MB, but pubDate 06-26 << 首播 07-09,
-    so only the date test catches it.
+
+def feed_released(url: str, *, not_before: str | None = None,
+                  packs_ok: bool = False) -> bool:
+    """True if a mikan feed carries >=1 episode a viewer could watch.
+
+    2026-12-20 主人: a 先行 release counts, so the show has aired once any fansub
+    resource is out, whatever bgm's date says. Rejected: trailers by name
+    (advance_keywords, default 予告), items over max_episode_bytes (a batch/BD
+    pack; allowed for a whole-season drop), and, only when `not_before` is given,
+    items posted before it. That is for a borrowed feed, where everything older
+    belongs to the predecessor. Cached for four minutes, so one pass asks once.
     """
+    key = (url, not_before, packs_ok)
+    hit = _FEED_RELEASED.get(key)
+    if hit and time.time() - hit[0] < 240:
+        return hit[1]
     try:
-        x = http_get(feed_url(mikan_id, subgroup)).decode("utf-8", "replace")
+        x = http_get(url).decode("utf-8", "replace")
     except Exception:  # noqa: BLE001
-        return False
-    kws = [str(k).lower() for k in CONFIG.get("advance_keywords", ["先行", "予告"])]
+        return False   # unreachable is not an answer; not cached
+    kws = [str(k).lower() for k in CONFIG.get("advance_keywords", ["予告"])]
     max_bytes = int(CONFIG.get("max_episode_bytes", 2 * 1024 ** 3))
+    ok = False
     for m in re.finditer(r"<item>(.*?)</item>", x, re.S):
         item = m.group(1)
         tm = re.search(r"<title>(.*?)</title>", item, re.S)
         title = html.unescape(tm.group(1)).lower() if tm else ""
         if any(k in title for k in kws):
-            continue  # 名字带先行/予告
+            continue  # 预告/PV
         sm = (re.search(r'length="(\d+)"', item)
               or re.search(r"<contentLength>(\d+)</contentLength>", item))
         if sm and int(sm.group(1)) > max_bytes and not packs_ok:
             continue  # >2GB，疑似合集/BD 包（一次放完整季的番只有合集包，放行）
-        if premiere_date:
+        if not_before:
             dm = re.search(r"(\d{4}-\d{2}-\d{2})", item)  # torrent pubDate (ISO)
-            if dm and dm.group(1) < premiere_date:
-                continue  # 开播前发布 = 先行配信
-        return True
-    return False
+            if dm and dm.group(1) < not_before:
+                continue  # 借来的条目里开播前的片属于前作
+        ok = True
+        break
+    _FEED_RELEASED[key] = (time.time(), ok)
+    return ok
+
+
+def mikan_feed_real_episodes(mikan_id: int, subgroup: int, not_before: str | None = None,
+                             *, packs_ok: bool = False) -> bool:
+    """feed_released for one subgroup's feed of a mikan entry."""
+    return feed_released(feed_url(mikan_id, subgroup), not_before=not_before,
+                         packs_ok=packs_ok)
+
+
+# 先行版最早一般提前一两周放；离 bgm 开播日更远的想看番不每轮去敲 mikan。
+EARLY_RELEASE_LOOKAHEAD_DAYS = int(CONFIG.get("early_release_lookahead_days", 30))
+
+
+def _days_until(pdate: str) -> int:
+    try:
+        return (datetime.date.fromisoformat(pdate) - datetime.date.today()).days
+    except ValueError:
+        return 0
 
 
 def premiere_watch_pass(user: str, token: str | None = None, *,
                         ctx: "SyncContext | None" = None, dry_run: bool = False) -> None:
     """Detect 想看 shows that just premiered; notify the panel + promote to 在看.
 
-    Two guards keep 先行版 (advance / pre-air releases) out:
-      A) date gate — the show is skipped until today >= its premiere date
-         (`show_premiere_date`: bgm first-ep airdate, self-maintaining), so nothing is
-         marked 在看 before it actually airs. Not recorded as seen -> re-checked next pass.
-      B) real-episode filter — even on/after the date, the chosen subgroup feed must carry
-         >=1 item that is not 先行/予告 by name, <=2GB, and published on/after premiere
-         (`mikan_feed_real_episodes`).
+    A show has premiered once its chosen subgroup feed carries a watchable episode
+    (`feed_released`; 先行 releases count since 2026-12-20), even ahead of bgm's
+    premiere date. Shows whose bgm premiere is more than
+    EARLY_RELEASE_LOOKAHEAD_DAYS away are not checked yet. A borrowed feed (the
+    predecessor's mikan entry) still needs the date: only items posted on or
+    after it belong to this show.
     Old shows (< SKIP_BEFORE_SEASON) are never touched. When premiere_auto_watch is on and
     a token is available the show is flipped to 在看, which the same sync pass's build_plan
     turns into a qB rule automatically. premiere_seen.json prevents re-firing.
@@ -5620,9 +5662,9 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
         still = cour_still_airing(s["bgm_id"], calendar_season_of(s["date"]), span_cache)
         if gkey in seen or is_manual_old_show(s["date"], s["bgm_id"], still):
             continue
-        # 防线A：未到开播日绝不标在看（不记 seen，下轮再看）
+        # 离开播还远的先不查；近了就看字幕组有没有放出（先行也算）
         pdate = show_premiere_date(s["bgm_id"], s["date"], span_cache)
-        if pdate and today < pdate:
+        if pdate and today < pdate and _days_until(pdate) > EARLY_RELEASE_LOOKAHEAD_DAYS:
             continue
         try:
             r = ctx.resolve(s)
@@ -5634,13 +5676,17 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
         # 防线C：名字猜中的条目若属于别的 subject（多半是前作：不才恶女第2部分
         # 猜到了第一季的 4012），那个 feed 里现有的片全是前作的。没有开播日期就
         # 分不出哪些是这一季的，宁可等 bgm 填上日期或 mikan 开新条目。
+        owner_of_feed = None
         if _is_guess(r["confidence"]):
             owner_of_feed = borrowed_from(r, ctx.rule_bgmid)
             if owner_of_feed is _NO_ANSWER or (owner_of_feed and not pdate):
                 continue
-        # 防线B：所选组 feed 里必须有≥1条"真正片"（非先行/予告名、≤2GB、开播后发布）
+            if owner_of_feed and today < pdate:
+                continue  # 借来的条目分不出先行和前作，等到开播日
+        # 所选组 feed 里有≥1条能看的片（先行也算；预告、>2GB 包不算）
         if not mikan_feed_real_episodes(
-                mid, gid, pdate, packs_ok=one_shot_show(s["bgm_id"], span_cache, s.get("eps"))):
+                mid, gid, pdate if owner_of_feed else None,
+                packs_ok=one_shot_show(s["bgm_id"], span_cache, s.get("eps"))):
             continue
         title = s["name_cn"] or s["name"]
         if dry_run:

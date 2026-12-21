@@ -207,6 +207,7 @@ class PlanSeason(unittest.TestCase):
         with mock.patch.object(core, "is_manual_old_show", return_value=False), \
              mock.patch.object(core, "cour_still_airing", return_value=True), \
              mock.patch.object(core, "borrowed_from", return_value=None), \
+             mock.patch.object(core, "feed_released", return_value=False), \
              mock.patch.object(core, "show_premiere_date",
                                return_value=date if pdate == "same" else pdate), \
              mock.patch.object(core, "bgm_english_alias", return_value=""), \
@@ -249,6 +250,7 @@ class UnairedTeardown(unittest.TestCase):
         future = (datetime.date.today() + datetime.timedelta(days=22)).isoformat()
         with mock.patch.object(core, "bgm_subject_season", return_value="2027.01"), \
              mock.patch.object(core, "show_premiere_date", return_value=future), \
+             mock.patch.object(core, "feed_released", return_value=False), \
              mock.patch.object(core, "remove_subscription") as rm, \
              mock.patch.object(core, "prune_empty_rss_folders") as prune:
             core.reconcile_removed("u", None, False, False, ctx=ctx)

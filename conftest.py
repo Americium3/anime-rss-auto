@@ -17,5 +17,6 @@ def _isolated(tmp_path):
          mock.patch.dict(anime_rss.LLM, {"enabled": False}), \
          mock.patch.object(llm_judge, "VERDICTS_PATH", tmp_path / "llm_verdicts.json"), \
          mock.patch.object(llm_judge, "QUEUE_PATH", tmp_path / "llm_queue.json"), \
-         mock.patch.object(anime_rss, "HELD_PATH", tmp_path / "held_deletions.json"):
+         mock.patch.object(anime_rss, "HELD_PATH", tmp_path / "held_deletions.json"), \
+         mock.patch.dict(anime_rss._FEED_RELEASED, clear=True):
         yield
