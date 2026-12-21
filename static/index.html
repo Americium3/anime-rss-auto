@@ -7739,7 +7739,7 @@ function gaugeTrend(p, show) {
     if (show.status === "unresolved") return "unmatched";
     return "stalled";   // an expired grace lands here: grace_ended already says the next sync locks a group
   }
-  return show.airing ? "sinking" : "settled";
+  return show.airing && !p.all_out ? "sinking" : "settled";
 }
 
 const TREND_TEXT = { rising: "gaugeRising", stalled: "gaugeStalled", holding: "gaugeHolding",

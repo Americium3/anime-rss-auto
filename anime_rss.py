@@ -5685,12 +5685,48 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
         print(f"# premiere: 本轮新开播 {fired} 部")
 
 
+def _released_episodes(ctx: "SyncContext") -> dict[int, set] | None:
+    """bgm_id -> episode numbers the fansub has released and qB holds in full.
+
+    A finished torrent that names no episode (a season pack) adds "pack". None
+    when qB cannot be read, so callers check bgm instead of guessing.
+    """
+    try:
+        torrents = qb_get_json("/api/v2/torrents/info")
+        rules = ctx.rules()
+    except Exception:  # noqa: BLE001
+        return None
+    # rule folder -> bgm_id from caches only (the resolve cache, then whatever
+    # rule_bgm_id already learned): asking mikan here stalled the pass when it was slow.
+    mikan_to_bgm = {int(v["mikan_id"]): int(k) for k, v in ctx.resolve_disk.items()
+                    if isinstance(v, dict) and v.get("mikan_id")}
+    mikan_to_bgm.update({m: b for m, b in ctx.rule_bgmid.items() if b})
+    path_to_bgm: dict[str, int] = {}
+    for rdef in rules.values():
+        sp = (rdef.get("savePath") or "").replace("\\", "/").rstrip("/").lower()
+        for f in rdef.get("affectedFeeds", []):
+            m = re.search(r"bangumiId=(\d+)", f)
+            if sp and m and int(m.group(1)) in mikan_to_bgm:
+                path_to_bgm[sp] = mikan_to_bgm[int(m.group(1))]
+    out: dict[int, set] = {b: set() for b in path_to_bgm.values()}
+    for t in torrents:
+        if float(t.get("progress") or 0) < 1:
+            continue
+        sp = (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
+        bid = path_to_bgm.get(sp)
+        if not bid:
+            continue
+        ep = parse_episode(t.get("name") or "")
+        out[bid].add("pack" if ep is None else ep)
+    return out
+
+
 def autocomplete_watched_pass(user: str, token: str | None = None, *,
                               ctx: "SyncContext | None" = None, dry_run: bool = False) -> None:
     """在看番的本篇全部看过 -> 自动把该 subject 标看过(type 2)。
 
     只收满足全部三条的番：① 本篇集数>0；② 每一集本篇都已标看过；③ finale 已开播
-    （所有本篇 airdate<=今天）。第③条杜绝「番还在播、bgm 只列了已播集、恰好都看了」
+    （所有本篇 airdate<=今天，或已标看过：字幕组放出就算播出）。第③条杜绝「番还在播、bgm 只列了已播集、恰好都看了」
     被提前收掉、qB 规则被误删停更。旧番(< SKIP_BEFORE_SEASON，非 pin、非在播长番豁免)
     按红线跳过不碰，与 reconcile/mark-watched/premiere 完全一致（走 is_manual_old_show
     + cour_still_airing）。标看过后既有 reconcile_removed 会顺手删 qB 规则、留 mikan
@@ -5707,8 +5743,7 @@ def autocomplete_watched_pass(user: str, token: str | None = None, *,
         return
     span_cache = ctx.span
     today = str(datetime.date.today())
-    # 先行配信能比 bgm 的末集 airdate 早到一两周，预筛只跳过末集还远的番。
-    early_cutoff = str(datetime.date.today() + datetime.timedelta(days=14))
+    released = _released_episodes(ctx)
     done = 0
     for s in watching:
         bgm_id = s["bgm_id"]
@@ -5720,8 +5755,13 @@ def autocomplete_watched_pass(user: str, token: str | None = None, *,
         # airdate 跳过，省掉每轮对全部在看番的逐个 bgm_watched_progress 联网调用（最大的
         # 剩余 bgm 成本）。span 缺失/None 时不跳（保守），仍走下面的实时进度校验；提前收番
         # 依旧由实时 bgm_watched_progress 的 finale_aired 把关，绝不会因 span 陈旧而误收。
-        last = bgm_episode_span(bgm_id, span_cache).get("last")
-        if last and last > early_cutoff:
+        # 看完的下限是字幕组放出，不是 bgm 的 airdate：bgm 末集日期未到、但本地已经
+        # 收齐 bgm 所列的每一集（或有整季包），照样去查进度。
+        sp = bgm_episode_span(bgm_id, span_cache)
+        last = sp.get("last")
+        got = released.get(bgm_id) if released is not None else None
+        if last and last > today and got is not None and not (
+                "pack" in got or len(got) >= int(sp.get("count") or 0) > 0):
             continue
         title = s["name_cn"] or s["name"]
         try:
