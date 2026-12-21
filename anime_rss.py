@@ -1342,7 +1342,8 @@ def bgm_watched_progress(token: str, subject_id: int) -> tuple[int, int, bool]:
     Each item carries episode.type (0 = 本篇, so SP/OP/ED are skipped), an outer
     collection `type` (2 = 看过), and episode.airdate. finale_aired is True only
     when every 本篇 airdate is today-or-earlier (a missing/blank airdate counts as
-    not-yet-aired). Together with main_watched == main_total > 0 that means the show
+    not-yet-aired), except that an episode already marked 看过 has evidently been
+    released, whatever its airdate says (advance streaming runs ahead of bgm). Together with main_watched == main_total > 0 that means the show
     is genuinely finished and fully watched: bgm publishes future airdates up front,
     so a still-airing show keeps unaired 本篇 unwatched (watched < total) or
     finale_aired False, either of which blocks a premature 看过.
@@ -1368,7 +1369,9 @@ def bgm_watched_progress(token: str, subject_id: int) -> tuple[int, int, bool]:
             if x.get("type") == 2:           # 看过
                 watched += 1
             ad = ep.get("airdate") or ""
-            if not ad or ad > today:         # 未播 / 无日期 -> finale 未到
+            # 未播 / 无日期 -> finale 未到。但已标看过的集显然已经放出：字幕组先行配信
+            # 常比 bgm 的 airdate 早（大圣女第 13 集 bgm 记 12-26，12-20 已看完）。
+            if not ad or (ad > today and x.get("type") != 2):
                 finale_aired = False
         offset += len(data)
         if offset >= d.get("total", 0) or not data:
@@ -5704,6 +5707,8 @@ def autocomplete_watched_pass(user: str, token: str | None = None, *,
         return
     span_cache = ctx.span
     today = str(datetime.date.today())
+    # 先行配信能比 bgm 的末集 airdate 早到一两周，预筛只跳过末集还远的番。
+    early_cutoff = str(datetime.date.today() + datetime.timedelta(days=14))
     done = 0
     for s in watching:
         bgm_id = s["bgm_id"]
@@ -5716,7 +5721,7 @@ def autocomplete_watched_pass(user: str, token: str | None = None, *,
         # 剩余 bgm 成本）。span 缺失/None 时不跳（保守），仍走下面的实时进度校验；提前收番
         # 依旧由实时 bgm_watched_progress 的 finale_aired 把关，绝不会因 span 陈旧而误收。
         last = bgm_episode_span(bgm_id, span_cache).get("last")
-        if last and last > today:
+        if last and last > early_cutoff:
             continue
         title = s["name_cn"] or s["name"]
         try:
