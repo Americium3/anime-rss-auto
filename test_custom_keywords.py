@@ -70,7 +70,7 @@ def test_make_rule_def_puts_keyword_over_auto_filter():
     rd = c.make_rule_def("X", "2026.10", FEED, c.CJK_SUB_REQUIRED, keyword="ABEMA")
     assert rd["mustContain"] == "ABEMA"
     assert "ABEMA" not in rd["mustNotContain"].split("|")
-    assert "先行" in rd["mustNotContain"].split("|")
+    assert "先行" not in rd["mustNotContain"].split("|")   # 先行版放行（2026-12-20）
 
 
 def test_cjk_pass_leaves_a_keyword_that_looks_like_the_whitelist(monkeypatch, tmp_path):
@@ -86,7 +86,7 @@ def test_cjk_pass_leaves_a_keyword_that_looks_like_the_whitelist(monkeypatch, tm
 
 def test_blacklist_pass_does_not_re_add_what_the_keyword_asks_for(monkeypatch, tmp_path):
     _store(monkeypatch, tmp_path, {"7": {"203": "ABEMA"}})
-    rules = {"R": _rule(mc="ABEMA", mnc="先行|B-Global|BGlobal")}
+    rules = {"R": _rule(mc="ABEMA", mnc="B-Global|BGlobal")}
     writes = []
     monkeypatch.setattr(c, "existing_rules", lambda: rules)
     monkeypatch.setattr(c, "rule_bgm_id", lambda rdef, cache: 7)
