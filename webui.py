@@ -1159,7 +1159,10 @@ def api_progress():
         aired = watched = downloaded = ready = missing = fetching = 0
         for e in hit["eps"]:
             tor = have.get(e["ep"])
-            is_aired = bool(e["airdate"]) and e["airdate"] <= today
+            # Released is the floor, not bgm's airdate: an episode the fansub has
+            # put out (on disk, downloading, or already watched) has aired, even
+            # when bgm dates it next week.
+            is_aired = (bool(e["airdate"]) and e["airdate"] <= today) or bool(tor) or bool(e["watched"])
             if e["watched"]:
                 st = "watched"
             elif tor and tor["progress"] >= 1:
@@ -1193,6 +1196,10 @@ def api_progress():
             # negative: watching ahead of the schedule (a leak, a simulcast the
             # airdate has not caught up with) is being level, not being early.
             "depth": max(0, aired - watched),
+            # bgm's list reaches past today and the fansub has put all of it out:
+            # no broadcast is left to put the viewer behind.
+            "all_out": aired == len(eps) and any(
+                (e["airdate"] or "") > today for e in hit["eps"]),
             # The depth split by why: broadcast with nothing on disk, and
             # torrents still running. The wall's tag names the reason.
             "missing": missing,
