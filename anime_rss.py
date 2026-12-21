@@ -2301,7 +2301,7 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
             if pdate and datetime.date.today().isoformat() < pdate and not (
                     mid and resolved.get("subgroup")
                     and _days_until(pdate) <= EARLY_RELEASE_LOOKAHEAD_DAYS
-                    and borrowed_from(resolved, ctx.rule_bgmid) is None
+                    and not _is_guess(resolved.get("confidence"))
                     and mikan_feed_real_episodes(mid, resolved["subgroup"], packs_ok=one_shot)):
                 flag = f"wait (premieres {pdate}, rule is made once a fansub releases it)"
         if not flag:
@@ -5681,8 +5681,11 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
             owner_of_feed = borrowed_from(r, ctx.rule_bgmid)
             if owner_of_feed is _NO_ANSWER or (owner_of_feed and not pdate):
                 continue
-            if owner_of_feed and today < pdate:
-                continue  # 借来的条目分不出先行和前作，等到开播日
+            if pdate and today < pdate:
+                # 名字猜中的条目，mikan 页没认这个 bgm id：可能是前作（暗杀者第二季
+                # 猜到第一季 2568，第一季的 12 集被当成先行，提前误报开播）。先行只认
+                # 页面点名这部番的条目；猜中的照旧等到开播日。
+                continue
         # 所选组 feed 里有≥1条能看的片（先行也算；预告、>2GB 包不算）
         if not mikan_feed_real_episodes(
                 mid, gid, pdate if owner_of_feed else None,

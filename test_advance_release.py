@@ -46,6 +46,36 @@ class Rules(unittest.TestCase):
             self.assertIn("先行", core._merge_must_not_contain("先行|ABEMA").split("|"))
 
 
+class GuessedEntry(unittest.TestCase):
+    """暗杀者第二季: a name-match guess landed on season 1's entry (2568), whose page
+    could not be read that pass. Season 1's episodes must not read as an early release."""
+
+    def run_premiere(self, confidence, lender):
+        ctx = mock.MagicMock()
+        ctx.collection.return_value = [{"bgm_id": 456077, "date": SOON, "name": "x",
+                                        "name_cn": "x", "image": "", "eps": 12}]
+        ctx.resolve.return_value = {"mikan_id": 2568, "subgroup": 370,
+                                    "subgroup_name": "LoliHouse", "confidence": confidence}
+        with mock.patch.object(core, "load_premiere_seen", return_value=set()), \
+             mock.patch.object(core, "is_manual_old_show", return_value=False), \
+             mock.patch.object(core, "cour_still_airing", return_value=True), \
+             mock.patch.object(core, "show_premiere_date", return_value=SOON), \
+             mock.patch.object(core, "borrowed_from", return_value=lender), \
+             mock.patch.object(core, "one_shot_show", return_value=False), \
+             mock.patch.object(core, "feed_released", return_value=True), \
+             mock.patch.object(core, "bgm_set_collection_type") as setc, \
+             mock.patch.object(core, "add_notification"), \
+             mock.patch.object(core, "save_premiere_seen"):
+            core.premiere_watch_pass("u", "tok", ctx=ctx)
+        return setc.called
+
+    def test_a_guess_waits_for_the_date_even_when_the_page_said_nothing(self):
+        self.assertFalse(self.run_premiere("low (name match, bgm id NOT confirmed)", None))
+
+    def test_an_entry_that_names_the_show_goes_early(self):
+        self.assertTrue(self.run_premiere("high", None))
+
+
 class Teardown(unittest.TestCase):
     """A rule ahead of bgm's premiere date stays once a fansub has put something out."""
 
