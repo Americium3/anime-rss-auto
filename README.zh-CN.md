@@ -100,7 +100,8 @@ Jellyfin 建库、看过状态回写）全部自动完成。或者只标成**想
 - 运行时缓存（自动生成、已 gitignore、可随时删除，下轮自动重建）：
   `mikan_resolve_cache.json`（bgm_id → mikan 解析结果）、`episode_span_cache.json`
   （逐集放送日程，与面板共用）、`subject_season_cache.json`（不变的开播季度）、
-  `cover_cache/`（面板用的封面图）、`heal_pending.json`（Jellyfin 空系列扫描的触发旗标）、`intro_skip_state.json`
+  `cover_cache/`（面板用的封面图）、`qb_last.json`（qBittorrent 上一次的
+  回答；它连不上时面板照常打开并沿用这份数据，只用于显示，改规则和动文件的操作从不读它）、`heal_pending.json`（Jellyfin 空系列扫描的触发旗标）、`intro_skip_state.json`
   （上次触发 Intro Skipper 分析的时间，丢了最多多触发一次，无其它影响）。
 
 ## 验证面板

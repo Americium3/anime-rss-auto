@@ -32,3 +32,4 @@ llm_verdicts.json
 llm_queue.json
 held_deletions.json
 cover_cache/
+qb_last.json
