@@ -6,7 +6,8 @@ import { flow, under, size as sizeWater } from './water.js';
 import './quay.js';
 import './line.js';
 import './nature.js';
-import './town.js';
+import './stop.js';
+import './train.js';
 import { update, printed } from './signs.js';
 import { point } from './touch.js';
 import { approach } from './arrive.js';
@@ -64,6 +65,8 @@ const Station = {
     if (told++) return;
     const t0 = performance.now();
     while (!printed() && performance.now() - t0 < 2500) await new Promise((r) => setTimeout(r, 40));
+    // the signs are up: what the train's paint and glass reflect is the finished station
+    window.__train.reflect();
     if (walk) window.__draw(at);
     else draw();
     window.__load.done();

@@ -43,3 +43,21 @@ window.__ms = async (t = 14, n = 60) => {
   for (const k in o) o[k] = +o[k].toFixed(2);
   return JSON.stringify({ ...o, gpu: +s.toFixed(2), cpu: +mid(c).toFixed(2), low });
 };
+// look at the station from anywhere: the eye, what it looks at, and the lens in degrees
+window.__from = async (x, y, z, a, b, c, fov = 40) => {
+  await ready();
+  const { cam } = await import('/static/station/main.js');
+  window.__view ||=
+    window.__tick.push(() => {
+      const [p, q, f] = window.__eye;
+      cam.clearViewOffset();
+      cam.aspect = innerWidth / innerHeight;
+      cam.fov = f;
+      cam.position.set(...p);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(...q);
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+    });
+  window.__eye = [[x, y, z], [a, b, c], fov];
+};
