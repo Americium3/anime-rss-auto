@@ -61,3 +61,23 @@ window.__from = async (x, y, z, a, b, c, fov = 40) => {
     });
   window.__eye = [[x, y, z], [a, b, c], fov];
 };
+// draw calls and triangles: the mean and the worst of twelve frames
+window.__draws = async (t = 14) => {
+  await ready();
+  const { renderer } = await import('/static/station/main.js'),
+    i = renderer.info,
+    c = [],
+    k = [];
+  window.__one = 1;
+  i.autoReset = false;
+  for (let n = 0; n < 12; n++) {
+    i.reset();
+    __draw(t);
+    c.push(i.render.calls);
+    k.push(i.render.triangles / 1e6);
+  }
+  i.autoReset = true;
+  window.__one = 0;
+  const m = (a) => a.reduce((x, y) => x + y) / a.length;
+  return JSON.stringify({ calls: Math.round(m(c)), worst: Math.max(...c), mtri: +m(k).toFixed(2), worstM: +Math.max(...k).toFixed(2), programs: i.programs.length, textures: i.memory.textures });
+};

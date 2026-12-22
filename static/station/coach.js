@@ -2,7 +2,8 @@
 // from the top of the rail, the front is at z = 0 and looks along +z, the platform is on the +x side. Both cars, all doors
 // and all wheels are copies of one model; train.js says where each copy stands.
 import * as M from './main.js';
-import { Bag, rbox, rod, lathe, pipe, plaque, roundRect, circle, geo, dress, shared, glsl } from './kit.js';
+import { Bag, rbox, rod, lathe, pipe, plaque, roundRect, circle, geo, dress, shared, glsl, RIG } from './kit.js';
+import { Rig } from './rig.js';
 import { text, HAND } from './type.js';
 const { THREE, scene, renderer, QL, tex, RX, RAIL } = M;
 
@@ -42,7 +43,9 @@ export const lookRound = () => {
 };
 export const train = new THREE.Group();
 scene.add(train);
-lookRound();
+// the station itself is taken in later, when it stands; until then this only makes the maps
+renderer.initRenderTarget(cube);
+near = pm.fromCubemap(cube.texture);
 
 // ---------------------------------------------------------------- materials
 // every one of them lives under the same reflections
@@ -178,11 +181,8 @@ const glass = new THREE.ShaderMaterial({
   blendDst: 205, // one minus source alpha
   uniforms: { ...shared, env: { value: cube.texture }, fogC: { value: scene.fog.color } },
   vertexShader: `attribute vec3 lp;attribute vec4 tint;varying vec3 vW,vN,vL;varying vec4 vT;
-    void main(){mat4 m=modelMatrix;
-    #ifdef USE_INSTANCING
-    m=m*instanceMatrix;
-    #endif
-    vec4 w=m*vec4(position,1.);vW=w.xyz;vN=mat3(m)*normal;vL=lp;vT=tint;gl_Position=projectionMatrix*viewMatrix*w;}`,
+    ${RIG}
+    void main(){mat4 m=rig(pi);vec4 w=m*vec4(position,1.);vW=w.xyz;vN=mat3(m)*normal;vL=lp;vT=tint;gl_Position=projectionMatrix*viewMatrix*w;}`,
   fragmentShader: `varying vec3 vW,vN,vL;varying vec4 vT;uniform samplerCube env;uniform sampler2D uNoise;uniform vec3 fogC;${glsl.look}
     // What stands behind the viewer and shows in the windscreen: open sky, the rim of one big cloud, the crowns of the trees
     // and a pole with its arm. A blurred picture of the real place would only look like dirt on the glass.
@@ -1130,35 +1130,25 @@ const bogie = new Bag(),
 }
 
 // ---------------------------------------------------------------- the copies
-// Every material of every part becomes one instanced mesh. The first four sets belong to the cars.
-const copies = (b, n, o) => {
-  const g = new THREE.Group();
-  b.done(g, o);
-  return [...g.children].map((q) => {
-    const c = new THREE.InstancedMesh(q.geometry, q.material, n);
-    c.layers.mask = q.layers.mask;
-    c.frustumCulled = false;
-    if (q.material === glass) c.renderOrder = 2;
-    if (q.material.transparent) c.layers.disable(3);
-    train.add(c);
-    return c;
-  });
-};
+// Two cars, sixteen leaves, four bogies, eight axles, all in one rig. The far car comes first, so that it is seen through
+// the glass of the near one.
+const rig = new Rig(),
+  places = (n) =>
+    Array.from({ length: n }, () => {
+      const o = new THREE.Object3D();
+      o.parent = train;
+      return o;
+    }),
+  copies = (at, ...bags) => {
+    for (const [b, o] of bags) rig.copy(b, [...at].reverse(), o);
+    return at;
+  };
 export const sets = {
-  car: [
-    ...copies(shell, 2),
-    ...copies(small, 2, { small: 1, cast: false }),
-    ...copies(inside, 2, { small: 1 }),
-    ...copies(below, 2),
-  ],
-  fore: copies(leaf(1), 8),
-  aft: copies(leaf(-1), 8),
-  bogie: copies(bogie, 4),
-  wheels: copies(wheels, 8),
+  car: copies(places(2), [shell], [below], [small, { low: 1, cast: 0 }], [inside, { low: 1, cast: +fine }]),
+  fore: copies(places(8), [leaf(1)]),
+  aft: copies(places(8), [leaf(-1)]),
+  bogie: copies(places(4), [bogie]),
+  wheels: copies(places(8), [wheels]),
 };
-export const setAll = (set, i, m) => {
-  for (const q of set) {
-    q.setMatrixAt(i, m);
-    q.instanceMatrix.needsUpdate = true;
-  }
-};
+for (const q of rig.done(train).get(glass)) if (q) q.renderOrder = 2;
+export const setAll = (set, i, m) => set[i].matrixWorld.copy(m);

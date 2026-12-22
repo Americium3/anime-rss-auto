@@ -2,7 +2,7 @@
 // should fill, and every twig creeps towards the ones nearest to it. The blossom is modelled petal by petal, gathered
 // into clusters, and photographed once into an atlas that the thousands of clusters on the trees then share.
 import * as M from './main.js';
-import { surf, geo } from './kit.js';
+import { surf, geo, Bag } from './kit.js';
 import { caster } from './light.js';
 import { WIND, blowing } from './wind.js';
 const { THREE, scene, renderer, rnd, rr, ss, SUN, QL } = M;
@@ -556,37 +556,34 @@ const shM = caster({
   head: 'uniform sampler2D m;varying vec2 q;',
   frag: 'if(texture2D(m,q).a<.4)discard;',
 });
-for (const T of kinds) {
-  const few = T.list.filter((_, i) => i % 3 === 0),
-    g = new THREE.PlaneGeometry(1, 1),
-    o = new THREE.Object3D(),
-    toSun = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), SUN);
-  g.setAttribute('cell', new THREE.InstancedBufferAttribute(new Float32Array(few.map((l) => l.k)), 1));
-  T.shade = () => {
-    const im = new THREE.InstancedMesh(g, shM, few.length);
-    few.forEach((l, i) => {
-      o.position.copy(l.p);
-      o.scale.setScalar(l.s * 1.35);
-      o.quaternion.copy(toSun);
-      o.rotateZ(l.r);
-      o.updateMatrix();
-      im.setMatrixAt(i, o.matrix);
-    });
-    im.frustumCulled = false;
-    im.layers.set(3);
-    return im;
-  };
-}
+// Trees are planted one by one and drawn all together: one mesh of wood, one of blossom, one of shade.
+const grove = { wood: new Bag(), bloom: [], shade: [] };
 export const plant = (k, x, y, z, ry, s = 1) => {
   const T = kinds[k],
-    g = new THREE.Group();
-  g.position.set(x, y, z);
-  g.rotation.y = ry;
-  g.scale.setScalar(s);
-  scene.add(g);
-  const w = new THREE.Mesh(T.wood, M.part(barkM));
-  w.layers.enable(3);
-  w.layers.enable(5);
-  g.add(w, quads(T.sunned(ry, z < -33 || !fine ? T.lite : T.list), blossom), T.shade());
-  return g;
+    m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), ry), V(s, s, s)),
+    put = (l) => ({ ...l, p: l.p.clone().applyMatrix4(m), s: l.s * s });
+  grove.wood.base = m;
+  grove.wood.add(barkM, T.wood, undefined, { still: 1 });
+  for (const l of T.sunned(ry, z < -33 || !fine ? T.lite : T.list)) grove.bloom.push({ ...put(l), n: l.n.clone().transformDirection(m) });
+  grove.shade.push(...T.list.filter((_, i) => i % 3 === 0).map(put));
+};
+export const planted = () => {
+  grove.wood.done(scene);
+  scene.add(quads(grove.bloom, blossom));
+  const g = new THREE.PlaneGeometry(1, 1),
+    o = new THREE.Object3D(),
+    im = new THREE.InstancedMesh(g, shM, grove.shade.length),
+    toSun = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), SUN);
+  g.setAttribute('cell', new THREE.InstancedBufferAttribute(new Float32Array(grove.shade.map((l) => l.k)), 1));
+  grove.shade.forEach((l, i) => {
+    o.position.copy(l.p);
+    o.scale.setScalar(l.s * 1.35);
+    o.quaternion.copy(toSun);
+    o.rotateZ(l.r);
+    o.updateMatrix();
+    im.setMatrixAt(i, o.matrix);
+  });
+  im.frustumCulled = false;
+  im.layers.set(3);
+  scene.add(im);
 };

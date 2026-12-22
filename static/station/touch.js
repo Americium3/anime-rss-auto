@@ -16,7 +16,7 @@ let over = null,
   down = null,
   // the finger that is on the glass: where it came down and what it turned out to be doing
   drag = null;
-ray.layers.enable(1);
+ray.layers.set(6);
 for (const h of hot) {
   h.lift = h.push = h.pick = 0;
   h.z0 = h.position.z;
@@ -159,7 +159,7 @@ tick.push(() => {
     h.position.z = h.z0 + h.lift * 0.05 + h.pick * 0.05;
     if (h.key === 'show') {
       h.position.y = h.y0 + h.pick * 0.05;
-      h.rim.color.setRGB(0.92, 0.94, 0.98).lerp(PINK, h.pick);
+      h.tint.setRGB(0.92, 0.94, 0.98).lerp(PINK, h.pick);
     }
   }
   const A = window.__anims;

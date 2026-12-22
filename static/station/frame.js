@@ -8,11 +8,13 @@ import './line.js';
 import './nature.js';
 import './stop.js';
 import './train.js';
-import { update, printed } from './signs.js';
+import { update, printed, sheet } from './signs.js';
+import { RIGS, weld } from './rig.js';
 import { point } from './touch.js';
 import { approach } from './arrive.js';
 const { scene, cam, renderer, DPR, time, STILL, L, Q, QL } = M;
 
+weld();
 let pr = DPR;
 const lens = new Lens(renderer, QL),
   fit = () => {
@@ -28,6 +30,8 @@ scene.matrixWorldAutoUpdate = false;
 const paint = () => {
   const all = STILL && !window.__one;
   scene.updateMatrixWorld();
+  sheet.flush();
+  for (const r of RIGS) r.sync();
   lens.time('sun', () => drawSun(renderer, scene, all || window.__train.moving));
   lens.time('sea', flow);
   lens.time('under', () => under(all));

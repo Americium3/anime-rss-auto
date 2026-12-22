@@ -245,7 +245,7 @@ for (const s of [-1, 1]) handrail(bag, m.inox, s * (W / 2 + 0.068), -8.72, LV[1]
         small.add(m.zinc, lathe([[0, 0], [0.015, 0], [0.015, 0.01], [0.009, 0.015], [0, 0.0155]], 6), [x + s * 0.104, -0.06 + k * 0.27, Z1 + 0.035], { r: [Math.PI / 2, 0, 0], tint: '#a98f7c' });
     }
   }
-  for (const [x, y] of [[lx - 0.2, 0.56], [lx + 0.2, 0.56]]) stain(small, [x, y - 0.12, Z1 + 0.004], 0.12, 0.34, { k: Math.round(x * 9) & 3, parent: scene });
+  for (const [x, y] of [[lx - 0.2, 0.56], [lx + 0.2, 0.56]]) stain(small, [x, y - 0.12, Z1 + 0.004], 0.12, 0.34, { k: Math.round(x * 9) & 3 });
   // barnacles, in patches where the tide turns
   if (fine) {
     const shell = lathe([[0.010, 0], [0.0085, 0.004], [0.0045, 0.009], [0.0035, 0.0085], [0.002, 0.004]], 7);

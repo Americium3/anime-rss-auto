@@ -219,6 +219,10 @@ export const setup = (renderer, ql) => {
 };
 // how many metres of sea the moving wave texture covers before it repeats
 export const WA = 6.4;
+// Where a part of a rig stands (rig.js): three rows of its matrix, read from a small table.
+export const RIG = `attribute float pi;uniform highp sampler2D rigT;
+  mat4 rig(float k){int i=int(k+.5);vec4 a=texelFetch(rigT,ivec2(0,i),0),b=texelFetch(rigT,ivec2(1,i),0),c=texelFetch(rigT,ivec2(2,i),0);
+    return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}`;
 const VARY = 'varying vec3 vLp;varying vec3 vLn;varying vec3 vWp;varying vec4 vTint;';
 const cache = new Map();
 /* surf('concrete', { tint, rough, bump, metal, wear, wet, ... })
@@ -277,10 +281,27 @@ export const dress = (m, own = {}, more = {}) => {
         #ifdef PART
         attribute vec3 lp;attribute vec3 ln;attribute vec4 tint;
         #endif
+        #ifdef RIG
+        ${RIG}
+        #endif
         ${VARY}${more.vars || ''}${more.vhead || ''}`,
       )
-      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${more.vnormal || ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${more.vert || ''}`)
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        #ifdef RIG
+        mat4 rigM=rig(pi);objectNormal=normalize(mat3(rigM)*(objectNormal/max(vec3(1e-9),vec3(dot(rigM[0],rigM[0]),dot(rigM[1],rigM[1]),dot(rigM[2],rigM[2])))));
+        #endif
+        ${more.vnormal || ''}`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef RIG
+        transformed=(rigM*vec4(transformed,1.)).xyz;
+        #endif
+        ${more.vert || ''}`,
+      )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
@@ -295,6 +316,9 @@ export const dress = (m, own = {}, more = {}) => {
         vLn=objectNormal;
         #ifdef PART
           vLp=lp;vLn=ln;vTint=tint;
+        #endif
+        #ifdef RIG
+          vTint.rgb*=texelFetch(rigT,ivec2(3,int(pi)),0).rgb;
         #endif
         vWp=(modelMatrix*wq).xyz;}`,
       );
@@ -653,6 +677,93 @@ const M4 = new THREE.Matrix4(),
   COL = new THREE.Color();
 let seed = 5;
 const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+// one geometry out of many; with `pi` every vertex also knows which part it came with, and `uv` is moved into the part's
+// own corner of a shared picture
+export const fuse = (L) => {
+  let nv = 0,
+    ni = 0;
+  for (const { g } of L) {
+    nv += g.attributes.position.count;
+    ni += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const P = new Float32Array(nv * 3),
+    N = new Float32Array(nv * 3),
+    A = new Float32Array(nv * 3),
+    B = new Int8Array(nv * 4),
+    T = new Uint8Array(nv * 4),
+    I = new Uint32Array(ni),
+    nm = new THREE.Matrix3(),
+    v = new V3(),
+    w = new V3(),
+    sc = new V3();
+  const K = L[0].pi === undefined ? null : new Uint16Array(nv),
+    UV = L[0].cell ? new Float32Array(nv * 2) : null;
+  let a = 0,
+    i = 0;
+  for (const { g, m, tint, worn, grain, still, pi, cell } of L) {
+    const p = g.attributes.position,
+      n = g.attributes.normal,
+      lp = g.attributes.lp,
+      ln = g.attributes.ln,
+      own = g.attributes.tint,
+      off = still ? [0, 0, 0] : [rnd() * 9, rnd() * 9, rnd() * 9],
+      flip = m.determinant() < 0;
+    sc.setFromMatrixScale(m);
+    COL.set(tint ?? '#fff');
+    const c = [COL.r, COL.g, COL.b].map((q) => Math.round(Math.min(1, q) * 255));
+    nm.getNormalMatrix(m);
+    for (let k = 0; k < p.count; k++) {
+      const j = a + k;
+      v.fromBufferAttribute(p, k);
+      w.fromBufferAttribute(n, k);
+      let q = [v.x * sc.x, v.y * sc.y, v.z * sc.z],
+        e = [w.x, w.y, w.z];
+      if (grain === 'x') {
+        q = [q[1], q[0], q[2]];
+        e = [e[1], e[0], e[2]];
+      } else if (grain === 'z') {
+        q = [q[0], q[2], q[1]];
+        e = [e[0], e[2], e[1]];
+      }
+      if (lp) {
+        q = [lp.getX(k), lp.getY(k), lp.getZ(k)];
+        e = [ln.getX(k), ln.getY(k), ln.getZ(k)];
+      }
+      v.applyMatrix4(m).toArray(P, j * 3);
+      w.applyMatrix3(nm).normalize().toArray(N, j * 3);
+      for (let d = 0; d < 3; d++) {
+        A[j * 3 + d] = q[d] + off[d];
+        B[j * 4 + d] = e[d] * 127;
+        T[j * 4 + d] = own ? c[d] * own.getComponent(k, d) : c[d];
+      }
+      T[j * 4 + 3] = worn * 255;
+      if (K) K[j] = pi;
+      if (UV) {
+        UV[j * 2] = cell.u + g.attributes.uv.getX(k) * cell.du;
+        UV[j * 2 + 1] = cell.v + g.attributes.uv.getY(k) * cell.dv;
+      }
+    }
+    const x = g.index?.array,
+      nn = x ? x.length : p.count;
+    for (let k = 0; k < nn; k += 3) {
+      const q = (d) => a + (x ? x[k + d] : k + d);
+      I[i++] = q(0);
+      I[i++] = q(flip ? 2 : 1);
+      I[i++] = q(flip ? 1 : 2);
+    }
+    a += p.count;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('lp', new THREE.BufferAttribute(A, 3));
+  g.setAttribute('ln', new THREE.BufferAttribute(B, 4, true));
+  g.setAttribute('tint', new THREE.BufferAttribute(T, 4, true));
+  if (K) g.setAttribute('pi', new THREE.BufferAttribute(K, 1));
+  if (UV) g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+  g.setIndex(new THREE.BufferAttribute(I, 1));
+  return g;
+};
 export class Bag {
   constructor() {
     this.by = new Map();
@@ -669,90 +780,23 @@ export class Bag {
       Array.isArray(s) ? new V3(...s) : new V3(s, s, s),
     );
     if (this.base) M4.premultiply(this.base);
-    l.push({ g, m: M4.clone(), tint: o.tint, worn: o.worn ?? 1, grain: o.grain, still: o.still });
+    l.push({ g, m: M4.clone(), tint: o.tint, worn: o.worn ?? 1, grain: o.grain, still: o.still, pi: o.pi, cell: o.cell });
     return this;
   }
   /* done(parent, { cast, under, small }) */
   done(parent, o = {}) {
     const out = [];
     for (const [mat, L] of this.by) {
-      let nv = 0,
-        ni = 0;
-      for (const { g } of L) {
-        nv += g.attributes.position.count;
-        ni += g.index ? g.index.count : g.attributes.position.count;
-      }
-      const P = new Float32Array(nv * 3),
-        N = new Float32Array(nv * 3),
-        A = new Float32Array(nv * 3),
-        B = new Int8Array(nv * 4),
-        T = new Uint8Array(nv * 4),
-        I = new Uint32Array(ni),
-        nm = new THREE.Matrix3(),
-        v = new V3(),
-        w = new V3(),
-        sc = new V3();
-      let a = 0,
-        i = 0;
-      for (const { g, m, tint, worn, grain, still } of L) {
-        const p = g.attributes.position,
-          n = g.attributes.normal,
-          lp = g.attributes.lp,
-          ln = g.attributes.ln,
-          off = still ? [0, 0, 0] : [rnd() * 9, rnd() * 9, rnd() * 9],
-          flip = m.determinant() < 0;
-        sc.setFromMatrixScale(m);
-        COL.set(tint ?? '#fff');
-        const c = [COL.r, COL.g, COL.b].map((q) => Math.round(Math.min(1, q) * 255));
-        nm.getNormalMatrix(m);
-        for (let k = 0; k < p.count; k++) {
-          const j = a + k;
-          v.fromBufferAttribute(p, k);
-          w.fromBufferAttribute(n, k);
-          let q = [v.x * sc.x, v.y * sc.y, v.z * sc.z],
-            e = [w.x, w.y, w.z];
-          if (grain === 'x') {
-            q = [q[1], q[0], q[2]];
-            e = [e[1], e[0], e[2]];
-          } else if (grain === 'z') {
-            q = [q[0], q[2], q[1]];
-            e = [e[0], e[2], e[1]];
-          }
-          if (lp) {
-            q = [lp.getX(k), lp.getY(k), lp.getZ(k)];
-            e = [ln.getX(k), ln.getY(k), ln.getZ(k)];
-          }
-          v.applyMatrix4(m).toArray(P, j * 3);
-          w.applyMatrix3(nm).normalize().toArray(N, j * 3);
-          for (let d = 0; d < 3; d++) {
-            A[j * 3 + d] = q[d] + off[d];
-            B[j * 4 + d] = e[d] * 127;
-            T[j * 4 + d] = c[d];
-          }
-          T[j * 4 + 3] = worn * 255;
-        }
-        const x = g.index?.array,
-          nn = x ? x.length : p.count;
-        for (let k = 0; k < nn; k += 3) {
-          const q = (d) => a + (x ? x[k + d] : k + d);
-          I[i++] = q(0);
-          I[i++] = q(flip ? 2 : 1);
-          I[i++] = q(flip ? 1 : 2);
-        }
-        a += p.count;
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-      g.setAttribute('lp', new THREE.BufferAttribute(A, 3));
-      g.setAttribute('ln', new THREE.BufferAttribute(B, 4, true));
-      g.setAttribute('tint', new THREE.BufferAttribute(T, 4, true));
-      g.setIndex(new THREE.BufferAttribute(I, 1));
+      const g = fuse(L);
       const q = new THREE.Mesh(g, part(mat));
       if (o.small) q.layers.set(2);
       if (o.cast !== false) q.layers.enable(3);
       if (o.under) q.layers.enable(4);
       if (!mat.transparent) q.layers.enable(5);
+      if (mat === rust) {
+        q.renderOrder = 1;
+        q.layers.set(2);
+      }
       parent.add(q);
       out.push(q);
     }
@@ -761,6 +805,7 @@ export class Bag {
   }
 }
 // the same material for merged parts: it reads the part's own space from attributes
+let rust = null;
 const parts = new Map();
 export const part = (m) => {
   if (m.defines?.PART === '' || m.isShaderMaterial) return m;
@@ -777,7 +822,6 @@ export const part = (m) => {
 
 // Rust that has run down from a bolt or a band: a thin sheet laid over the surface, bent to radius r where that is a
 // post. Four streaks are baked side by side; k picks one.
-let rust = null;
 const rusty = () => {
   if (rust) return rust;
   const t = new THREE.WebGLRenderTarget(1024, 512, { depthBuffer: false, generateMipmaps: true });
@@ -794,23 +838,15 @@ const rusty = () => {
     new THREE.MeshStandardMaterial({ map: t.texture, roughness: 0.92, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   ));
 };
-export const stain = (at, [x, y, z], w, h, { r = 0, k = 0, parent } = {}) => {
+export const stain = (at, q, w, h, { r = 0, k = 0 } = {}) => {
   const g = new THREE.PlaneGeometry(w, h, r ? 10 : 1, 1),
     p = g.attributes.position,
-    n = g.attributes.normal,
-    uv = g.attributes.uv;
+    n = g.attributes.normal;
   for (let i = 0; i < p.count; i++) {
-    uv.setX(i, (uv.getX(i) + (k % 4)) / 4);
     if (!r) continue;
     const a = p.getX(i) / r;
     p.setXYZ(i, Math.sin(a) * r, p.getY(i), Math.cos(a) * r - r);
     n.setXYZ(i, Math.sin(a), 0, Math.cos(a));
   }
-  const q = new THREE.Mesh(g, rusty());
-  q.position.set(x, y, z);
-  if (at.base) q.applyMatrix4(at.base);
-  q.renderOrder = 1;
-  q.layers.set(2);
-  (parent || at.parent).add(q);
-  return q;
+  at.add(rusty(), g, q, { still: 1, cell: { u: (k % 4) / 4, v: 0, du: 0.25, dv: 1 } });
 };

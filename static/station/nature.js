@@ -1,7 +1,7 @@
 // What grows round the station: where the trees stand, the grass and the wild flowers.
 import * as M from './main.js';
 import { WIND, blowing } from './wind.js';
-import { quads, plant } from './trees.js';
+import { quads, plant, planted } from './trees.js';
 import './bough.js';
 import './petals.js';
 const {
@@ -49,6 +49,7 @@ plant(0, 16, L2, -36, 2.4, 1.3);
 plant(2, 14, L2 - 0.1, -20, 5, 1.2);
 plant(1, IX - 1.6, 0.6, -17.4, 2.7, 0.95);
 plant(2, IX + 1.2, 0.6, -20.6, 0.6, 0.8);
+planted();
 
 // ---- grass and wild flowers
 const verge = (n) =>

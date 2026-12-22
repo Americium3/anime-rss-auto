@@ -5,8 +5,8 @@ import * as M from './main.js';
 import { text, title, lettersFor, HAND } from './type.js';
 import { gust } from './wind.js';
 import { surf, Bag, log, lathe, stain, GLN } from './kit.js';
-const { THREE, scene, lam, mesh, box, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, concrete, STILL } =
-  M;
+import { Rig, Sheet } from './rig.js';
+const { THREE, scene, lam, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, STILL } = M;
 
 const tick = (window.__tick = window.__tick || []),
   hot = (window.__hot = []),
@@ -19,10 +19,16 @@ const NAVY = '#17305e',
   PAPER = '#fdfdfb',
   MUTE = '#7f93b3';
 const RES = Math.min(4, Math.max(2, S * DPR * 1.35));
-const white = lam('#f6f8fc'),
-  steel = lam('#e3e9f2'),
-  foot = lam('#e9e5e0', { map: concrete }),
-  grey = lam('#aab6c8');
+// everything here is made of four things; what colour a part has goes with the part
+const rig = new Rig(),
+  sheet = new Sheet(M.renderer, M.QL.name === 'phone' ? 4096 : 8192),
+  metal = lam('#fff', { roughness: 0.55 }),
+  stone = surf('cast', { tint: '#e9e5e0' });
+const mesh = (g, m, col, x, y, z, on = scene, r) => rig.add(m, g, [x, y, z], { on, tint: col, r }),
+  box = (w, h, d, m, col, x, y, z, on) => mesh(new THREE.BoxGeometry(w, h, d), m, col, x, y, z, on);
+const STEEL = '#e3e9f2',
+  GREY = '#aab6c8',
+  FOOT = '#fff';
 const sfx = (name, o) => window.__sfx?.(name, o);
 const now = () => time.value;
 
@@ -189,15 +195,16 @@ const ticketShape = (w, h, r) => {
 };
 // What is printed has to stay readable: a shadow that falls on a board darkens it by a sixth at most, and the board marks
 // the pixels it covers, so that petals pass behind it and never through a letter.
-const signed = (m) => {
-  if (m.stencilWrite) return m;
-  M.dress(m, {}, { id: 'sign', light: 'gSun=.84+.16*gSun;' });
+const signed = (m, map = '') => {
+  M.dress(m, {}, { id: 'sign' + map.length, light: 'gSun=.84+.16*gSun;', map });
   return Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilZPass: GLN.REPLACE });
 };
 const CURVE = M.QL.name === 'phone' ? 10 : 24;
-const enamel = signed(lam('#f6f8fc'));
+const enamel = signed(lam('#fff')),
+  // the face glows a little by itself, each board as much as it needs to stay white in the shade
+  printed1 = signed(lam('#fff', { emissive: '#fff' }), 'totalEmissiveRadiance*=vTint.a;');
 // An enamelled board: a bevelled edge, and a printed face that can be reprinted.
-const board = (shape, w, h, t, rim = enamel, glow = 0.1) => {
+const board = (shape, w, h, t, pw, ph, res = RES, rim = '#f6f8fc', glow = 0.1) => {
   const g = new THREE.Group();
   mesh(
     new THREE.ExtrudeGeometry(shape, {
@@ -208,7 +215,8 @@ const board = (shape, w, h, t, rim = enamel, glow = 0.1) => {
       bevelSegments: 5,
       curveSegments: CURVE,
     }),
-    signed(rim),
+    enamel,
+    rim,
     0,
     0,
     -t,
@@ -216,18 +224,21 @@ const board = (shape, w, h, t, rim = enamel, glow = 0.1) => {
   );
   const fg = new THREE.ShapeGeometry(shape, CURVE),
     p = fg.attributes.position,
-    u = fg.attributes.uv;
+    u = fg.attributes.uv,
+    z = t * 0.16 + 0.002;
   for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h + 0.5);
-  g.face = mesh(fg, signed(lam('#fff', { emissive: '#fff', emissiveIntensity: glow })), 0, 0, t * 0.16 + 0.002, g, 0);
-  g.rim = rim;
+  g.cell = sheet.cell(pw, ph, res);
+  rig.add(printed1, fg, [0, 0, z], { on: g, cell: g.cell, worn: glow });
+  // what a finger or the mouse can hit; it is never drawn
+  g.face = new THREE.Mesh(fg, enamel);
+  g.face.position.z = z;
+  g.face.layers.set(6);
+  g.add(g.face);
   return g;
 };
-const print = (g, map) => {
-  const m = g.face.material,
-    old = m.map;
-  m.map = m.emissiveMap = map;
-  if (!old) m.needsUpdate = true;
-  else old.dispose();
+const print = (g, a) => {
+  sheet.print(g.cell, a);
+  g.inked = 1;
 };
 // A board turning over. Only the newest turn of a board counts: an older one still under way is dropped, and the board
 // always ends at the angle it was built with.
@@ -237,10 +248,7 @@ const turn = (g, map, delay = 0, axis = 'y') => {
     id = (g.turning = (g.turning || 0) + 1);
   let done = 0;
   anims.push((t) => {
-    if (g.turning !== id) {
-      if (!done) map.dispose();
-      return 1;
-    }
+    if (g.turning !== id) return 1;
     const u = (t - t0) / 0.62;
     if (u < 0) return 0;
     const e = u < 1 ? 1 - Math.pow(1 - u, 3) : 1;
@@ -261,7 +269,7 @@ const say = async (g, d, o = {}) => {
   const first = g.key0 === undefined || o.quiet;
   g.key0 = key;
   g.data = d;
-  const art1 = (img) => art(g.w, g.h, (x, w, h) => g.paint(x, w, h, d, img), g.res);
+  const art1 = (img) => sheet.paint(g.cell, (x, w, h) => g.paint(x, w, h, d, img));
   const words = lettersFor([d.title, d.text, ...(d.words || [])].filter(Boolean).join(''));
   const pic = d.img ? picture(d.img) : null;
   const img = pic ? await soon(pic, STILL ? 6000 : 700) : null;
@@ -286,19 +294,19 @@ const press = (g, key, arg) => {
   hot.push(g);
   return g;
 };
-const setup = (g, w, h, paint, o = {}) => Object.assign(g, { w, h, paint, res: o.res || RES });
+const setup = (g, w, h, paint) => Object.assign(g, { w, h, paint });
 // a plate given in screen units at distance d; x, y are its centre
 const plate = (px, py, d, w, h, paint, o = {}) => {
   const U = d / F,
-    g = board(round(w * U, h * U, (o.r ?? 10) * U), w * U, h * U, (o.t ?? 7) * U, o.rim, o.glow);
+    g = board(round(w * U, h * U, (o.r ?? 10) * U), w * U, h * U, (o.t ?? 7) * U, w, h, o.res, o.rim, o.glow);
   g.position.copy(at(px, py, d));
   g.rotation.y = o.yaw || 0;
   (o.on || scene).add(g);
   g.U = U;
-  return setup(g, w, h, paint, o);
+  return setup(g, w, h, paint);
 };
-const leg = (x, y0, y1, z, r, m = steel, p = scene) =>
-  mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 28), m, x, (y0 + y1) / 2, z, p);
+const leg = (x, y0, y1, z, r, on = scene) =>
+  mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 28), metal, STEEL, x, (y0 + y1) / 2, z, on);
 const stands = (g, kind, at, dur, o = {}) => {
   const e = { g, kind, at, for: dur, on: () => true, ...o };
   ups.push(e);
@@ -312,7 +320,8 @@ const badge = (d, r, on) => {
     w = R * 2.1,
     g = new THREE.Group();
   on.add(g);
-  const blossom = board(petals(R), w, w, 5 * U, lam('#fff'), 0.34),
+  const px = r * 2.1,
+    blossom = board(petals(R), w, w, 5 * U, px, px, RES, '#fff', 0.34),
     disc = board(
       (() => {
         const s = new THREE.Shape();
@@ -322,7 +331,10 @@ const badge = (d, r, on) => {
       w,
       w,
       5 * U,
-      lam('#fff'),
+      px,
+      px,
+      RES,
+      '#fff',
       0.2,
     );
   g.add(blossom, disc);
@@ -350,7 +362,7 @@ const badge = (d, r, on) => {
         : ['#8c9db8', '#8c9db8'];
     print(
       q,
-      art(r * 2.1, r * 2.1, (x, a) => paint(x, a, c, b.text)),
+      sheet.paint(q.cell, (x, a) => paint(x, a, c, b.text)),
     );
     g.pop = now();
   };
@@ -383,13 +395,13 @@ const focus = {};
   const Y = (py) => (HY - py) * U;
   for (const s of [-1, 1]) {
     const x = s * (W0 / 2 - 10) * U;
-    leg(x, -EYE - 0.5, Y(70), -0.07, 8.5 * U, steel, g);
-    mesh(new THREE.CylinderGeometry(24 * U, 27 * U, 1.4, 36), foot, x, -EYE - 0.57, -0.07, g);
-    mesh(new THREE.SphereGeometry(10 * U, 28, 20), lam(PINK), x, Y(66), -0.07, g);
+    leg(x, -EYE - 0.5, Y(70), -0.07, 8.5 * U, g);
+    mesh(new THREE.CylinderGeometry(24 * U, 27 * U, 1.4, 36), stone, FOOT, x, -EYE - 0.57, -0.07, g);
+    mesh(new THREE.SphereGeometry(10 * U, 28, 20), metal, PINK, x, Y(66), -0.07, g);
   }
-  box((W0 - 18) * U, 9 * U, 9 * U, steel, 0, Y(82), -0.07, g);
+  box((W0 - 18) * U, 9 * U, 9 * U, metal, STEEL, 0, Y(82), -0.07, g);
   const put = (py, w, h, paint, o = {}) => {
-    const q = board(round(w * U, h * U, 12 * U), w * U, h * U, 9 * U, enamel);
+    const q = board(round(w * U, h * U, 12 * U), w * U, h * U, 9 * U, w, h);
     q.position.set(0, Y(py), o.z || 0);
     g.add(q);
     return setup(q, w, h, paint);
@@ -490,7 +502,7 @@ const focus = {};
 
   // three card tickets clipped under the sign: open it, and the show's own page on Bangumi and on Mikan
   const ticket = (px, w, h, c1, c2, ink, rot) => {
-    const q = board(ticketShape(w * U, h * U, 9 * U), w * U, h * U, 4 * U, lam('#fff'), 0.3);
+    const q = board(ticketShape(w * U, h * U, 9 * U), w * U, h * U, 4 * U, w, h, RES, '#fff', 0.3);
     setup(q, w, h, (x, w, h, d) => {
       fill(x, w, h, c1);
       x.strokeStyle = c2;
@@ -515,7 +527,7 @@ const focus = {};
       q.rotation.z = rot + Math.sin(t * 1.3 + ph) * 0.012;
     });
     for (const s of [-1, 1])
-      box(4 * U, 20 * U, 4 * U, grey, (px - 214 + s * w * 0.32) * U, Y(784 - h / 2 - 5), 0.055, g);
+      box(4 * U, 20 * U, 4 * U, metal, GREY, (px - 214 + s * w * 0.32) * U, Y(784 - h / 2 - 5), 0.055, g);
     return q;
   };
   focus.open = press(ticket(103, 158, 82, '#ffd0e0', '#ff9dc0', '#b3204f', -0.012), 'open');
@@ -560,8 +572,8 @@ const slots = [];
       g.position.z += rr(-0.06, 0.06) * r;
       g.rotation.y = (-q / 356) * 0.16;
       scene.add(g);
-      const rim = lam('#f6f8fc'),
-        b = board(round(w * U, h * U, 7 * U), w * U, h * U, 7 * U, rim, 0.08);
+      const b = board(round(w * U, h * U, 7 * U), w * U, h * U, 7 * U, w, h, [RES, RES * 1.1, RES * 1.2][r], '#fff', 0.08);
+      b.tint = new THREE.Color();
       setup(
         b,
         w,
@@ -574,19 +586,18 @@ const slots = [];
           x.fillRect(6, ch[r] + 9, cw[r], 4);
           title(x, d.title, w / 2, ch[r] + 13 + tp[r] / 2, cw[r] - 2, tp[r], fs[r], NAVY, { min: 0.5 });
         },
-        { res: [RES, RES * 1.1, RES * 1.2][r] },
       );
       b.position.y = (rise + h / 2) * U;
       b.weight = [1, 0.7, 0.5][r];
       g.add(b);
       press(b, 'show');
       for (const s of [-1, 1])
-        leg(s * (w / 2 - 12) * U, r ? 0 : -0.35, (rise + h * 0.6) * U, -8 * U, 3.2 * U, steel, g);
-      if (r) box((w - 6) * U, 3 * U, 22 * U, grey, 0, 2 * U, -8 * U, g);
-      else for (const s of [-1, 1]) box(0.17, 0.2, 0.17, foot, s * (w / 2 - 12) * U, 0.02, -8 * U, g);
+        leg(s * (w / 2 - 12) * U, r ? 0 : -0.35, (rise + h * 0.6) * U, -8 * U, 3.2 * U, g);
+      if (r) box((w - 6) * U, 3 * U, 22 * U, metal, GREY, 0, 2 * U, -8 * U, g);
+      else for (const s of [-1, 1]) box(0.17, 0.2, 0.17, stone, FOOT, s * (w / 2 - 12) * U, 0.02, -8 * U, g);
       const e = badge(D * sz, [27, 21, 17][r], g);
       e.position.set((w / 2 - 13) * U, (rise + h - 15) * U, 9 * U);
-      const s = { g, b, badge: e, rim, r, i, on: false, k: 0 };
+      const s = { g, b, badge: e, r, i, on: false, k: 0 };
       s.up = stands(g, 'flat', [2.15, 2.5, 2.9][2 - r] + Math.abs(i - (dx[r].length - 1) / 2) * 0.075, 0.85, {
         ring: r ? 0 : i + 2,
         on: () => s.on,
@@ -700,7 +711,7 @@ const views = (() => {
   );
   for (const s of [-1, 1]) {
     const q = at(VX + s * (w / 2 - 22), 0, D);
-    leg(q.x, LV[2], EYE + (HY - cy + h / 2 + 10) * U, q.z - 8 * U, 6 * U, steel, S);
+    leg(q.x, LV[2], EYE + (HY - cy + h / 2 + 10) * U, q.z - 8 * U, 6 * U, S);
   }
   return press(g, 'views');
 })();
@@ -767,8 +778,8 @@ const sync = {};
   });
   for (const s of [-1, 1]) {
     const q = at(VX + s * 52, 0, D);
-    leg(q.x, -0.4, EYE + (HY - py) * U, q.z - 9 * U, 5 * U, steel, S);
-    box(0.17, 0.2, 0.17, foot, q.x, -0.02, q.z - 9 * U, S);
+    leg(q.x, -0.4, EYE + (HY - py) * U, q.z - 9 * U, 5 * U, S);
+    box(0.17, 0.2, 0.17, stone, FOOT, q.x, -0.02, q.z - 9 * U, S);
   }
   const pg = (sync.page = press(
     plate(
@@ -803,7 +814,6 @@ const pole = { days: [] };
   const wood = new Bag(),
     HP = 6.2,
     foot0 = P.y - 3.4;
-  wood.parent = all;
   wood.base = new THREE.Matrix4().setPosition(P.x, foot0, P.z - 24 * U);
   const RP = 23 * U,
     girth = (y) => RP + (18.5 * U - RP) * ((y - foot0) / HP);
@@ -835,40 +845,38 @@ const pole = { days: [] };
   c.position.copy(at(X0, 64, D));
   c.rotation.y = -0.1;
   all.add(c);
-  mesh(new THREE.CylinderGeometry(R * U, R * U, 12 * U, 48), lam(SKY), 0, 0, -4 * U, c).rotation.x = Math.PI / 2;
-  const dial = new THREE.Mesh(
-    new THREE.CircleGeometry(R * 0.88 * U, 48),
-    lam('#fff', {
-      map: art(84, 84, (x, w) => {
-        fill(x, w, w);
-        x.translate(42, 42);
-        for (let i = 0; i < 12; i++) {
-          x.save();
-          x.rotate((i * Math.PI) / 6);
-          x.fillStyle = i % 3 ? MUTE : NAVY;
-          pane(x, i % 3 ? -1.2 : -2, -37, i % 3 ? 2.4 : 4, i % 3 ? 6 : 10, 1);
-          x.fill();
-          x.restore();
-        }
-      }),
-      emissive: '#fff',
-      emissiveIntensity: 0.12,
-    }),
-  );
-  dial.position.z = 3 * U;
-  c.add(dial);
-  c.face = dial;
+  mesh(new THREE.CylinderGeometry(R * U, R * U, 12 * U, 48), metal, SKY, 0, 0, -4 * U, c, [Math.PI / 2, 0, 0]);
+  const dial = new THREE.CircleGeometry(R * 0.88 * U, 48);
+  c.cell = sheet.cell(84, 84, RES);
+  c.ink = (x, w) => {
+    fill(x, w, w);
+    x.translate(42, 42);
+    for (let i = 0; i < 12; i++) {
+      x.save();
+      x.rotate((i * Math.PI) / 6);
+      x.fillStyle = i % 3 ? MUTE : NAVY;
+      pane(x, i % 3 ? -1.2 : -2, -37, i % 3 ? 2.4 : 4, i % 3 ? 6 : 10, 1);
+      x.fill();
+      x.restore();
+    }
+  };
+  pole.clock = c;
+  rig.add(printed1, dial, [0, 0, 3 * U], { on: c, cell: c.cell, worn: 0.12 });
+  c.face = new THREE.Mesh(dial, enamel);
+  c.face.position.z = 3 * U;
+  c.face.layers.set(6);
+  c.add(c.face);
   press(c, 'desk');
   const hand = (l, w, col, z) => {
       const h = new THREE.Group();
-      box(w * U, l * U, 2 * U, lam(col), 0, l * U * 0.42, z * U, h, 0);
+      box(w * U, l * U, 2 * U, metal, col, 0, l * U * 0.42, z * U, h);
       c.add(h);
       return h;
     },
     hh = hand(24, 5.5, NAVY, 6),
     mh = hand(35, 4, NAVY, 8),
     sh = hand(36, 1.8, DEEP, 10);
-  mesh(new THREE.CylinderGeometry(4 * U, 4 * U, 5 * U, 28), lam(DEEP), 0, 0, 9 * U, c).rotation.x = Math.PI / 2;
+  mesh(new THREE.CylinderGeometry(4 * U, 4 * U, 5 * U, 28), metal, DEEP, 0, 0, 9 * U, c, [Math.PI / 2, 0, 0]);
   tick.push((t) => {
     const d = STILL ? new Date(2026, 3, 7, 12, 8, 20 + (t % 30)) : new Date(),
       s = d.getSeconds() + (STILL ? 0 : d.getMilliseconds() / 1000),
@@ -1014,6 +1022,11 @@ const pole = { days: [] };
   all.position.x = (-M.L.IR / F) * D;
 }
 
+// ---------------------------------------------------------------- all of it, in four draws
+printed1.map = printed1.emissiveMap = sheet.pack();
+rig.done();
+sheet.print(pole.clock.cell, sheet.paint(pole.clock.cell, pole.clock.ink));
+
 // ---------------------------------------------------------------- what the page says
 let shown = '';
 export const update = (m) => {
@@ -1073,5 +1086,5 @@ export const update = (m) => {
 };
 // everything a first look needs has been printed
 export const printed = () =>
-  focus.cover.face.material.map && views.face.material.map && slots.every((s) => !s.on || s.b.face.material.map);
-export { focus, slots, hot };
+  focus.cover.inked && views.inked && slots.every((s) => !s.on || s.b.inked);
+export { focus, slots, hot, sheet };
