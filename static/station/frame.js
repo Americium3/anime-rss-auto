@@ -28,10 +28,11 @@ scene.matrixWorldAutoUpdate = false;
 const paint = () => {
   const all = STILL && !window.__one;
   scene.updateMatrixWorld();
-  lens.time('sun', () => drawSun(renderer, scene, all));
+  lens.time('sun', () => drawSun(renderer, scene, all || window.__train.moving));
   lens.time('sea', flow);
   lens.time('under', () => under(all));
   renderer.autoClear = false;
+  lens.moved = window.__train.moving && window.__train.step;
   lens.time('first', () => lens.first(scene, cam));
   lens.time('ao', () => lens.shade());
   lens.time('shadow', () => lens.shadow());

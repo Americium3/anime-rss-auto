@@ -60,7 +60,7 @@ const JOINTS = [-1.27, -3.64, -5.75, -7.86, -10.24],
     {
       id: 'coat',
       head: `${BUMP}
-      float gH,gR;
+      float gH,gR;vec2 gS;uniform samplerCube env;
       float line(float d,float w){float f=max(w,fwidth(d));return smoothstep(f,f*.3,abs(d))*min(1.,w/f);}
       float dots(vec2 p,float every,float r){vec2 q=vec2(p.x-every*floor(p.x/every+.5),p.y);float f=max(fwidth(p.x),fwidth(p.y));return smoothstep(r,r*.35,length(q))*smoothstep(r*1.6,r*.5,f);}`,
       map: `{vec3 q=vLp;float front=smoothstep(.45,.75,vLn.z),u=q.x-sign(q.x)*min(0.,q.z+.36),dip=.24*max(0.,1.-q.x*q.x/1.85)*step(-1.6,q.z),y=q.y+dip,e=max(fwidth(y),.0006);
@@ -78,7 +78,9 @@ const JOINTS = [-1.27, -3.64, -5.75, -7.86, -10.24],
         s=max(s,line(q.y-1.235,.0022));w=max(w,max(dots(vec2(q.z,q.y-1.212),.055,.0055),dots(vec2(q.z,q.y-2.222),.055,.0055)));
       }
       gH-=s*.0016+w*.0006;
-      gH+=.00085*sin(q.z*11.4+.6*sin(q.y*3.1))*sin(q.y*5.2+q.z*.7+1.)+.0005*sin(u*23.+2.*sin(q.y*7.3))*sin(q.y*15.+u*3.)*(1.-front*.6);
+      {float a=u*11.4+.6*sin(q.y*3.1),b=q.y*5.2+u*.7+1.,g=u*23.+2.*sin(q.y*7.3),d=q.y*15.+u*3.,k=.0005*(1.-front*.6);
+      gS=.00085*vec2(11.4*cos(a)*sin(b)+.7*sin(a)*cos(b),1.86*cos(q.y*3.1)*cos(a)*sin(b)+5.2*sin(a)*cos(b))
+        +k*vec2(23.*cos(g)*sin(d)+3.*sin(g)*cos(d),14.6*cos(q.y*7.3)*cos(g)*sin(d)+15.*sin(g)*cos(d));}
       c*=1.-.55*s;
       // weather: soot and brake dust from below, threads of rain from the gutter and from under the windows, chips low down
       vec4 n=texture2D(uNoise,vec2(u*.31,q.y*.27)+q.x*.05),m=texture2D(uNoise,vec2(u*2.3,q.y*.05+.3)),k=texture2D(uNoise,vec2(u,q.y)*1.9);
@@ -95,8 +97,14 @@ const JOINTS = [-1.27, -3.64, -5.75, -7.86, -10.24],
       c=mix(c,vec3(.20,.19,.19),ch);gH-=ch*.0003;gR=max(gR,ch);
       diffuseColor.rgb=c*vTint.rgb;gR=max(gR,roof*.8);}`,
       rough: 'roughnessFactor=mix(.13,.72,gR);',
-      normal: 'normal=bumped(normal,gH);',
-      out: 'reflectedLight.indirectSpecular*=1.95*(1.-.6*gR);',
+      // how the sheets are drawn in is known as a slope, along the car and up; measured from the height it would come out in ribs
+      normal: `normal=bumped(normal,gH);{vec3 up=(viewMatrix*vec4(0.,1.,0.,0.)).xyz,al=cross(up,normal);normal=normalize(normal-al*gS.x-normalize(cross(normal,al))*gS.y);}`,
+      // Under the clear coat: a sharp picture of the station that takes light away from the paint below it, faint seen straight on
+      // and strong along the curves. Low down it is the ground that shows, darker than the sky.
+      out: `{vec3 Vw=normalize(cameraPosition-vWp),Nw=inverseTransformDirection(normal,viewMatrix);float c=max(dot(Nw,Vw),0.),f=(.075+.62*pow(1.-c,4.))*(1.-.85*gR);
+      vec3 r=reflect(-Vw,Nw),R=textureLod(env,r,1.2).rgb;R*=mix(.55,1.,smoothstep(-.12,.10,r.y));
+      reflectedLight.indirectSpecular=min(R,vec3(2.2))*f*1.15;reflectedLight.directDiffuse*=1.-f*.75;reflectedLight.indirectDiffuse*=1.-f*.75;}`,
+      own: { env: { value: cube.texture } },
     },
   ),
   // everything else that is painted: matt, with dust on whatever faces up
@@ -104,8 +112,19 @@ const JOINTS = [-1.27, -3.64, -5.75, -7.86, -10.24],
     { color: '#fff', roughness: 0.55 },
     {
       id: 'matt',
-      map: 'float du=texture2D(uNoise,vLp.xz*.9+vLp.y*.7).a;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.36,.31),smoothstep(.2,.9,vLn.y)*smoothstep(.40,.62,du)*.35);',
-      rough: 'roughnessFactor*=.8+.5*du;',
+      map: `float du=texture2D(uNoise,vLp.xz*.9+vLp.y*.7).a,bare=0.;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.36,.31),smoothstep(.2,.9,vLn.y)*smoothstep(.40,.62,du)*.35);
+      // The plough takes what lies on the line: long scratches from branches, chips from flying stones with rust round them, and
+      // dust that gets thicker towards the lip.
+      if(vLp.y<.76&&vLp.z>-.4&&vLn.z>.5){vec2 p=vLp.xy;float lo=smoothstep(.66,.18,p.y);
+        vec4 a=texture2D(uNoise,vec2(p.x*.34+p.y*.1,p.y*17.-p.x*1.1)),b=texture2D(uNoise,vec2(p.x*.5-p.y*.2+.4,p.y*24.+p.x*3.4)),k=texture2D(uNoise,p*1.3);
+        float sc=smoothstep(.70,.80,a.r)*.42+smoothstep(.72,.82,b.b)*.38;sc*=smoothstep(.36,.60,k.r)*(.35+.65*lo);
+        float hit=0.,ru=0.;for(float i=0.;i<2.;i++){vec2 q=p*(19.+i*22.)+i*7.3,c=floor(q),f=fract(q)-.5;float r=fract(sin(dot(c,vec2(12.9898,78.233)))*43758.547),s=fract(r*61.7);
+          f+=(vec2(fract(r*17.3),fract(r*91.1))-.5)*.45;float on=step(1.-(.05+.24*lo)*smoothstep(.35,.6,k.g),r),l=length(f*vec2(1.,.75+.5*s))+(texture2D(uNoise,p*9.).a-.5)*.12;
+          hit=max(hit,on*smoothstep(.10+.10*s,.06+.08*s,l));ru=max(ru,on*smoothstep(.34,.10,l));}
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.20,.155),lo*(.25+.55*k.b)*.8);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.095,.045),ru*.75);
+        bare=clamp(sc+hit,0.,1.);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.50,.49,.48),bare*.8);du=mix(du,.9,lo);}`,
+      rough: 'roughnessFactor*=(.8+.5*du)*(1.-.35*bare);',
     },
   ),
   // below the floor: dust, oil, and the rust that brakes throw
@@ -165,18 +184,32 @@ const glass = new THREE.ShaderMaterial({
     #endif
     vec4 w=m*vec4(position,1.);vW=w.xyz;vN=mat3(m)*normal;vL=lp;vT=tint;gl_Position=projectionMatrix*viewMatrix*w;}`,
   fragmentShader: `varying vec3 vW,vN,vL;varying vec4 vT;uniform samplerCube env;uniform sampler2D uNoise;uniform vec3 fogC;${glsl.look}
+    // What stands behind the viewer and shows in the windscreen: open sky, the rim of one big cloud, the crowns of the trees
+    // and a pole with its arm. A blurred picture of the real place would only look like dirt on the glass.
+    vec3 behind(vec3 p,vec3 r){float y=r.y/max(length(r.xz),.05),a=atan(r.x,r.z);
+      vec3 c=mix(vec3(.60,.80,.96),vec3(.10,.36,.84),smoothstep(.05,.85,y));
+      float h=.50+.13*sin(a*2.3+.5)+.075*abs(sin(a*5.3+.4))+.03*abs(sin(a*12.7)),e=.012+fwidth(y);
+      c=mix(c,mix(vec3(.60,.72,.90),vec3(1.12,1.10,1.06),smoothstep(h-.34,h-.03,y)),smoothstep(h+e,h-e,y));
+      h=.17+.055*sin(a*4.1+2.)+.04*abs(sin(a*9.7+1.))+.014*abs(sin(a*31.));
+      c=mix(c,mix(vec3(.36,.20,.27),vec3(.95,.60,.72),smoothstep(h-.20,h,y)),smoothstep(h+e,h-e,y));
+      vec2 q=vec2(${(RX - 6.3).toFixed(2)},-1.6)-p.xz,d=normalize(r.xz);float f=dot(q,d),o=abs(q.x*d.y-q.y*d.x),w=p.y+y*f,k=.02+fwidth(o);
+      if(f>0.){c=mix(c,vec3(.12,.10,.10),smoothstep(.15+k,.15-k,o)*smoothstep(9.4,9.3,w));c=mix(c,vec3(.13,.11,.10),smoothstep(.95+k,.95-k,o)*smoothstep(.09,.05,abs(w-8.5)));}
+      return c;}
     void main(){vec3 n=normalize(vN),v=cameraPosition-vW;float d=length(v);v/=d;if(dot(n,v)<0.)n=-n;
       // rolled glass is never quite flat
       n=normalize(n+.006*vec3(sin(vL.y*7.+vL.x*3.),sin(vL.x*6.+vL.z*5.+vL.y*2.),sin(vL.z*8.+vL.y*4.)));
       float c=max(dot(n,v),0.),f=vT.a*(.10+.90*pow(1.-c,5.));vec3 r=reflect(-v,n);
-      vec3 R=textureLod(env,r,.6).rgb;
+      bool ws=vL.z>-.62&&vL.y>2.1;
+      vec3 R=ws?behind(vW,r):textureLod(env,r,.6).rgb;
       float s=sunlit(vW,n),h=max(dot(normalize(v+SUND),n),0.);
       vec3 col=min(R,vec3(3.))*f+vec3(1.,.95,.86)*pow(h,1800.)*22.*s;
       // the film, with two clean fans where the blades go over the windscreen
       vec2 q=vL.xy;float dust=texture2D(uNoise,vec2(vL.x+vL.z,vL.y)*.9).g,fan=1.;
       if(vL.z>-.45){for(float i=-1.;i<2.;i+=2.){vec2 p=q-vec2(i*.13,2.215);float a=atan(p.y,p.x*i),l=length(p);fan=min(fan,1.-smoothstep(.30,.315,l)*smoothstep(.93,.915,l)*smoothstep(.06,.10,a)*smoothstep(1.80,1.74,a));}}
-      float fl=(.030+.085*smoothstep(.40,.66,dust))*mix(.22,1.,fan)+.10*smoothstep(2.55,2.25,vL.y)*fan;fl*=smoothstep(2.05,2.15,vL.y);
+      float fl=(.016+.050*smoothstep(.40,.66,dust))*mix(.22,1.,fan)+.045*smoothstep(2.55,2.25,vL.y)*fan;fl*=smoothstep(2.05,2.15,vL.y);
       col+=vec3(.82,.80,.76)*fl*(.32+.95*s*max(dot(n,SUND),0.));
+      // the lamps are lit: by day no more than a warm bloom in the cover
+      if(vL.z>-.4&&vL.y<2.1){vec2 a=vec2(abs(vL.x)-1.005,vL.y-1.9);col+=vec3(1.,.70,.36)*(.55*exp(-dot(a,a)/.0011)+.20*exp(-dot(a,a)/.0050));}
       float al=1.-(1.-f)*(1.-fl)*dot(vT.rgb,vec3(.3333));
       float fg=smoothstep(30.,330.,d);col=mix(col,fogC*al,fg);
       gl_FragColor=vec4(col,al);}`,
@@ -679,6 +712,7 @@ const WS = soft([[1.1, 2.2], [0.985, 3.56], [-0.985, 3.56], [-1.1, 2.2]], [0.11,
       L = Array.from({ length: 13 }, (_, k) => (k / 12 - 0.5) * 1.5).map((x) => front.at(x, y, 0.024));
     shell.add(matt, pipe(L, 0.016, 8, 30), undefined, { tint: '#8b939e' });
     small.add(dusty, pipe(L.map(([x, yy, z]) => [x, yy - 0.02, z - 0.012]), 0.01, 6, 30), undefined, { tint: '#3b3f47' });
+    for (const e of [L[0], L[12]]) shell.add(matt, new THREE.SphereGeometry(0.016, 12, 8), e, { tint: '#8b939e' });
   }
 }
 
@@ -725,12 +759,25 @@ plates.polygonOffsetFactor = -2;
 }
 // the display: rows of amber diodes behind the glass
 {
-  const NX = 160,
-    NY = 32,
+  // The word is set diode by diode: strokes two wide, capitals fourteen high, tails that go four below the line.
+  const WORD = {
+      S: ['..######..', '.########.', '##......##', '##......##', '##........', '###.......', '.#######..', '..#######.', '.......###', '........##', '##......##', '##......##', '.########.', '..######..'],
+      y: ['##.....##', '##.....##', '##.....##', '##.....##', '##.....##', '##.....##', '##.....##', '###...###', '.########', '..####.##', '.......##', '##.....##', '.#######.', '..#####..'],
+      z: ['########', '########', '.....###', '....###.', '...###..', '..###...', '.###....', '###.....', '########', '########'],
+      g: ['..####.##', '.########', '###...###', '##.....##', '##.....##', '##.....##', '###...###', '.########', '..####.##', '.......##', '.......##', '##.....##', '.#######.', '..#####..'],
+    },
+    NX = 96,
+    NY = 20,
     dots = tex(NX, NY, (x, w, h) => {
       x.fillStyle = '#000';
       x.fillRect(0, 0, w, h);
-      text(x, '自动驾驶', w / 2, h / 2, 29, '#fff', { f: HAND, sp: 7 });
+      x.fillStyle = '#fff';
+      const name = [...'Syzygy'];
+      let u = Math.round((w - name.reduce((a, c) => a + WORD[c][0].length, 0) - 3 * (name.length - 1)) / 2);
+      for (const c of name) {
+        WORD[c].forEach((row, j) => [...row].forEach((q, i) => q === '#' && x.fillRect(u + i, (c === 'S' ? 1 : 5) + j, 1, 1)));
+        u += WORD[c][0].length + 3;
+      }
     });
   dots.magFilter = THREE.NearestFilter;
   dots.generateMipmaps = true;
@@ -871,17 +918,82 @@ const below = new Bag();
   below.add(dusty, rbox(2.3, 0.05, LEN - 0.8, 0.004), [0, 1.13, -LEN / 2 - 0.2], { tint: dark });
   // the headstock the coupler hangs from
   below.add(dusty, rbox(2.2, 0.26, 0.1, 0.012), [0, 0.88, -0.42], { tint: iron });
-  // ---- coupler: a square head with its cone and cup, a drawbar, two hoses with coloured cocks, two cables
-  below.add(dusty, rbox(0.25, 0.27, 0.3, 0.02), [0, 0.8, 0.09], { tint: '#57534f' });
-  below.add(metal, rbox(0.285, 0.305, 0.03, 0.006), [0, 0.8, 0.235], { tint: '#8a8784' });
-  below.add(dusty, lathe([[0, 0], [0.062, 0], [0.034, 0.1], [0, 0.11]], 18).rotateX(m), [0.066, 0.8, 0.245], { tint: '#6b6763' });
-  below.add(rubber, rod(0.05, 0.008, 18).rotateX(m), [-0.066, 0.8, 0.25]);
-  below.add(dusty, rod(0.055, 0.5, 14).rotateX(m), [0, 0.8, -0.25], { tint: dark });
-  for (const [x, c] of [[-0.075, '#b3302c'], [0.075, '#2f63a8']]) below.add(metal, rod(0.018, 0.03, 12).rotateX(m), [x, 0.93, 0.25], { tint: c });
+  // the opening in it, framed, and the buffer behind that takes the push
+  for (const [x, y, w, h] of [[0, 0.985, 0.62, 0.035], [0, 0.625, 0.62, 0.035], [-0.292, 0.805, 0.035, 0.33], [0.292, 0.805, 0.035, 0.33]]) below.add(dusty, rbox(w, h, 0.05, 0.008), [x, y, -0.36], { tint: '#5a5754' });
+  below.add(rubber, rbox(0.55, 0.32, 0.01, 0.002), [0, 0.805, -0.365]);
+  below.add(dusty, rbox(0.3, 0.2, 0.1, 0.02), [0, 0.8, -0.33], { tint: '#4c4a48' });
+  // ---- The coupler, cast in one piece: a face that meets another one flat, on its right a tapered tongue, on its left the
+  // pocket for the other car's tongue with the half-round lock in it. It hangs on a drawbar that can swing on an upright pin.
+  {
+    const cast = '#5b5753',
+      bright = '#a29a90',
+      Y = 0.8,
+      wedge = (w0, h0, w1, h1, d) => {
+        const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+          A = c.map(([x, y]) => new V3((x * w0) / 2, (y * h0) / 2, 0)),
+          B = c.map(([x, y]) => new V3((x * w1) / 2, (y * h1) / 2, d)),
+          P = [],
+          N = [],
+          I = [];
+        for (const q of [...c.map((_, i) => [A[i], A[(i + 1) % 4], B[(i + 1) % 4], B[i]]), B]) {
+          const n = q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0])).normalize(),
+            o = P.length / 3;
+          for (const p of q) {
+            P.push(p.x, p.y, p.z);
+            N.push(n.x, n.y, n.z);
+          }
+          I.push(o, o + 1, o + 2, o, o + 2, o + 3);
+        }
+        return geo(P, N, I);
+      };
+    for (const e of [-1, 1]) below.add(dusty, rbox(0.17, 0.034, 0.24, 0.012), [0, Y + e * 0.074, -0.24], { tint: cast });
+    below.add(metal, rod(0.03, 0.26, 16), [0, Y, -0.2], { tint: '#8d8780' });
+    below.add(metal, lathe([[0, 0], [0.05, 0], [0.05, 0.026], [0.032, 0.036], [0, 0.036]], 6), [0, Y + 0.092, -0.2], { tint: '#77716b' });
+    below.add(metal, rod(0.006, 0.09, 8).rotateZ(m), [0, Y + 0.136, -0.2], { tint: '#a9a49c' });
+    below.add(dusty, lathe([[0.056, 0], [0.056, 0.16], [0.075, 0.24], [0.095, 0.27]], 20).rotateX(m), [0, Y, -0.25], { tint: cast });
+    // the head, stepped the way a casting is, with ribs where the load goes through
+    below.add(dusty, plaque(roundRect(0.22, 0.25, 0.04), 0.1, 0.02), [0, Y, 0.0], { tint: cast });
+    below.add(dusty, plaque(roundRect(0.28, 0.31, 0.03), 0.15, 0.016), [0, Y, 0.1], { tint: cast });
+    for (const e of [-1, 1]) {
+      below.add(dusty, rbox(0.014, 0.33, 0.13, 0.005), [e * 0.075, Y, 0.09], { tint: cast });
+      below.add(dusty, rbox(0.3, 0.014, 0.13, 0.005), [0, Y + e * 0.085, 0.09], { tint: cast });
+    }
+    below.add(metal, plaque(roundRect(0.315, 0.345, 0.022), 0.03, 0.006), [0, Y, 0.19], { tint: '#8b847b' });
+    // the tongue, its sides rubbed bright, and the notch the lock turns into
+    below.add(metal, wedge(0.118, 0.2, 0.084, 0.15, 0.15), [0.074, Y, 0.204], { tint: bright });
+    below.add(rubber, rbox(0.05, 0.014, 0.004, 0.001), [0.074, Y, 0.3545]);
+    below.add(dusty, rod(0.03, 0.14, 18), [0.024, Y, 0.268], { tint: '#6f6a64' });
+    // the pocket: a dark hole in a bevelled frame, half closed by the lock
+    below.add(rubber, plaque(roundRect(0.122, 0.206, 0.012), 0.004, 0.001), [-0.074, Y, 0.2065]);
+    for (const [x, y, w, h] of [[-0.074, 0.109, 0.142, 0.012], [-0.074, -0.109, 0.142, 0.012], [-0.141, 0, 0.012, 0.23]]) below.add(metal, rbox(w, h, 0.016, 0.004), [x, Y + y, 0.209], { tint: bright });
+    below.add(metal, rod(0.034, 0.198, 20), [-0.026, Y, 0.196], { tint: '#8f877d' });
+    // the shaft of the lock comes out on top; the lever on it is what a shunter pulls
+    below.add(metal, lathe([[0, 0], [0.036, 0], [0.036, 0.02], [0.022, 0.03], [0.022, 0.05], [0, 0.052]], 6), [-0.026, Y + 0.155, 0.1], { tint: '#8d8780' });
+    below.add(matt, pipe([[-0.026, Y + 0.195, 0.1], [-0.12, Y + 0.2, 0.11], [-0.26, Y + 0.185, 0.1], [-0.37, Y + 0.12, 0.06], [-0.4, Y + 0.09, 0.05]], 0.0105, 8, 30), undefined, { tint: '#b4472f' });
+    below.add(metal, new THREE.SphereGeometry(0.019, 14, 10), [-0.402, Y + 0.086, 0.05], { tint: '#cfc9c0' });
+    // air: two valves in the face with a rubber ring each, piped to the back
+    for (const e of [-1, 1]) {
+      below.add(metal, lathe([[0.03, 0], [0.03, 0.012], [0.022, 0.017], [0.02, 0.006], [0, 0.005]], 24).rotateX(m), [0, Y + e * 0.14, 0.202], { tint: '#c2a05a' });
+      below.add(rubber, lathe([[0.021, 0.008], [0.021, 0.018], [0.015, 0.022], [0.011, 0.016], [0.011, 0.006]], 24).rotateX(m), [0, Y + e * 0.14, 0.202]);
+    }
+    below.add(dusty, pipe([[0.09, Y + 0.13, 0.03], [0.13, Y + 0.2, -0.04], [0.15, Y + 0.2, -0.2], [0.15, Y + 0.12, -0.4]], 0.014, 8, 28), undefined, { tint: '#77736c' });
+    // electricity: a flat box under the head with a hinged lid over its contacts, and two cables that hang in a loop
+    below.add(dusty, rbox(0.05, 0.1, 0.05, 0.008), [-0.11, Y - 0.19, 0.08], { tint: cast });
+    below.add(dusty, rbox(0.05, 0.1, 0.05, 0.008), [0.11, Y - 0.19, 0.08], { tint: cast });
+    below.add(matt, plaque(roundRect(0.36, 0.115, 0.014), 0.16, 0.008), [0, Y - 0.262, 0.09], { tint: '#59626d' });
+    below.add(metal, plaque(roundRect(0.344, 0.1, 0.01), 0.012, 0.004), [0, Y - 0.264, 0.186], { r: [-0.05, 0, 0], tint: '#8f969f' });
+    below.add(metal, rod(0.0085, 0.33, 10).rotateZ(m), [0, Y - 0.208, 0.186], { tint: '#b0b4ba' });
+    for (const e of [-1, 1]) {
+      below.add(metal, rod(0.012, 0.014, 14).rotateX(m), [e * 0.14, Y - 0.29, 0.194], { tint: '#c9ced6' });
+      below.add(rubber, pipe([[e * 0.12, Y - 0.27, 0.02], [e * 0.15, Y - 0.33, -0.05], [e * 0.2, Y - 0.26, -0.2], [e * 0.21, Y - 0.05, -0.42]], 0.017, 8, 30));
+    }
+  }
   for (const s of [-1, 1]) {
-    below.add(rubber, pipe([[s * 0.27, 1.24, 0.05], [s * 0.3, 1.02, 0.12], [s * 0.32, 0.72, 0.13], [s * 0.24, 0.6, 0.1], [s * 0.16, 0.7, 0.04]], 0.019, 8, 40));
-    below.add(rubber, pipe([[s * 0.46, 0.9, -0.3], [s * 0.45, 0.82, -0.08], [s * 0.42, 0.62, 0.0], [s * 0.36, 0.5, 0.03]], 0.021, 8, 28));
-    below.add(metal, rod(0.027, 0.05, 12), [s * 0.355, 0.49, 0.032], { r: [0.4, 0, s * 0.5], tint: s > 0 ? '#c9a227' : '#a9aeb6' });
+    below.add(rubber, pipe([[s * 0.27, 1.24, 0.05], [s * 0.31, 1.02, 0.12], [s * 0.34, 0.78, 0.12], [s * 0.36, 0.7, 0.0], [s * 0.34, 0.86, -0.3]], 0.019, 8, 40));
+    below.add(rubber, pipe([[s * 0.5, 0.92, -0.32], [s * 0.5, 0.84, -0.08], [s * 0.48, 0.62, 0.0], [s * 0.43, 0.5, 0.03]], 0.021, 8, 28));
+    below.add(metal, rod(0.027, 0.05, 12), [s * 0.425, 0.49, 0.032], { r: [0.4, 0, s * 0.5], tint: '#a9aeb6' });
+    below.add(metal, lathe([[0.024, 0], [0.034, 0.004], [0.034, 0.022], [0.024, 0.026]], 14), [s * 0.5, 0.9, -0.3], { r: [0.5, 0, 0], tint: '#8d8780' });
+    below.add(matt, rbox(0.012, 0.085, 0.022, 0.004), [s * 0.535, 0.9, -0.28], { r: [0.3, 0, 0], tint: s > 0 ? '#d3a52a' : '#b4472f' });
   }
   // ---- the plough: one bent plate with a worn lip, stiffeners behind, bolts along the top
   const plough = {

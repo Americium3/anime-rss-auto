@@ -54,6 +54,7 @@ train.away = (on) => {
   if (on) depart();
 };
 train.reflect = lookRound;
+train.step = new THREE.Vector3(); // how far it went since the last frame
 
 // ---- where every copy stands
 const m = new THREE.Matrix4(),
@@ -86,6 +87,7 @@ const stand = (s, t, open) => {
     acc = Math.max(-2.5, Math.min(2.5, (v - speed) / dt));
   was = t;
   speed = v;
+  if (last !== null) train.step.copy(at(s, P)).sub(at(last, Q));
   last = s;
   // The body rides on air: it nods when the brakes bite, rolls outwards in the bend and shivers a little at speed.
   const k = Math.min(1, dt * 2.4),
@@ -145,8 +147,11 @@ tick.push((t) => {
   const now = s + open * 1e4;
   if (now === shown && Math.abs(nod) < 1e-5) {
     was = t;
+    train.moving = false;
     return;
   }
+  // its shadow has to keep up with it, so the maps of the sun are drawn on every frame meanwhile
+  train.moving = train.visible;
   shown = now;
   stand(s, t, open);
 });

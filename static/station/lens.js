@@ -1,6 +1,7 @@
 // What happens to the picture between the scene and the screen: contact shade, bloom, a soft shoulder, a little sharpening.
 import * as THREE from './vendor/three.js';
 import { pass, raw, shared, glsl, GLN } from './kit.js';
+import { RX } from './main.js';
 
 const target = (o = {}) =>
   new THREE.WebGLRenderTarget(4, 4, {
@@ -9,6 +10,10 @@ const target = (o = {}) =>
     minFilter: THREE.LinearFilter,
     ...o,
   });
+// Where a point was on screen in the frame before, and how far away. Only one thing here moves fast enough to need more than
+// the camera's own movement: the train. A point inside the space over the rails is taken back by the train's last step.
+const WAS = `uniform mat4 cw;uniform vec4 mv;
+  vec3 was(vec3 p){if(mv.w>.5){vec3 w=(cw*vec4(p,1.)).xyz;if(abs(w.x-(${RX.toFixed(2)}))<1.62&&w.y>1.27&&w.y<5.9&&w.z>-44.)p-=mv.xyz;}vec4 q=pv*vec4(p,1.);return vec3(q.xy/q.w*.5+.5,p.z);}`;
 export class Lens {
   constructor(renderer, ql) {
     this.r = renderer;
@@ -37,6 +42,7 @@ export class Lens {
       a: { value: null },
       pv: { value: new THREE.Matrix4() },
       cw: { value: new THREE.Matrix4() },
+      mv: { value: new THREE.Vector4() },
     });
     this.last = new THREE.Matrix4();
     this.solid = new THREE.MeshBasicMaterial({ colorWrite: false, fog: false });
@@ -46,9 +52,10 @@ export class Lens {
       this.aoFull = target({ format: THREE.RedFormat, type: THREE.UnsignedByteType });
       shared.uAO.value = this.aoFull.texture;
       const POS = `uniform highp sampler2D z;uniform mat4 ip,pv;uniform vec4 px;
-        vec3 at(vec2 u){float d=textureLod(z,u,0.).r;vec4 p=ip*vec4(vec3(u,d)*2.-1.,1.);return p.xyz/p.w;}
-        // where this point was on screen in the frame before
-        vec2 was(vec3 p){vec4 q=pv*vec4(p,1.);return q.xy/q.w*.5+.5;}`;
+        // The middle of a half-size pixel is the corner where four full ones meet, and which of them it gets there is chance:
+        // so one is picked, and the point is worked out for the place that one really has. Slanted walls got ribs otherwise.
+        vec3 at(vec2 u){vec2 s=vec2(textureSize(z,0));ivec2 i=ivec2(clamp(u*s+.25,vec2(0.),s-1.));float d=texelFetch(z,i,0).r;vec4 p=ip*vec4(vec3((vec2(i)+.5)/s,d)*2.-1.,1.);return p.xyz/p.w;}
+        ${WAS}`;
       // Ground-truth ambient occlusion: for a few directions, how high the horizon rises on either side. The view stands
       // still, so a few directions a frame add up to many within a tenth of a second.
       this.mAO = raw(
@@ -80,10 +87,10 @@ export class Lens {
             s+=pl*((cn+2.*h0*sin(nn)-cos(2.*h0-nn))+(cn+2.*h1*sin(nn)-cos(2.*h1-nn)))*.25;
           }
           s=clamp(s*.5,0.,1.);
-          vec2 g=textureLod(h,was(p),0.).rg;float same=step(abs(g.g+p.z),.04-p.z*.012);
+          vec3 w=was(p);vec2 g=textureLod(h,w.xy,0.).rg;float same=step(abs(g.g+w.z),.04-p.z*.012);
           o=vec4(mix(s,g.r,same*(k<1.?0.:k<24.?1.-1./(k+1.):.955)),-p.z,0.,1.);
         }`,
-        { z: U.z, ip: U.ip, pr: U.pr, px: U.px, h: U.h, k: U.k, pv: U.pv },
+        { z: U.z, ip: U.ip, pr: U.pr, px: U.px, h: U.h, k: U.k, pv: U.pv, cw: U.cw, mv: U.mv },
       );
       // to full size, taking only neighbours that lie at the same distance
       this.mUp = raw(
@@ -100,18 +107,18 @@ export class Lens {
       const sm = {};
       for (const k of ['shA', 'shB', 'szA', 'szB', 'shMA', 'shMB', 'shK']) sm[k] = shared[k];
       this.mSun = raw(
-        `precision highp float;precision highp sampler2DShadow;uniform highp sampler2D z,h;uniform mat4 ip,pv,cw;in vec2 u;out vec4 o;
-        ${glsl.pcss}
+        `precision highp float;precision highp sampler2DShadow;uniform highp sampler2D z,h;uniform mat4 ip,pv;in vec2 u;out vec4 o;
+        ${glsl.pcss}${WAS}
         vec3 at(ivec2 i){float d=texelFetch(z,i,0).r;vec4 p=ip*vec4(vec3((vec2(i)+.5)/vec2(textureSize(z,0)),d)*2.-1.,1.);return p.xyz/p.w;}
         void main(){
           ivec2 i=ivec2(gl_FragCoord.xy);vec3 p=at(i);if(p.z<-140.){o=vec4(1.,-p.z,0.,1.);return;}
           vec3 l=at(i-ivec2(1,0)),r=at(i+ivec2(1,0)),d=at(i-ivec2(0,1)),t=at(i+ivec2(0,1));
           vec3 dx=abs(l.z-p.z)<abs(r.z-p.z)?p-l:r-p,dy=abs(d.z-p.z)<abs(t.z-p.z)?p-d:t-p,n=mat3(cw)*normalize(cross(dx,dy));
           float s=sunlit((cw*vec4(p,1.)).xyz,n);
-          vec4 q=pv*vec4(p,1.);vec2 g=textureLod(h,q.xy/q.w*.5+.5,0.).rg;float same=step(abs(g.g+p.z),.02-p.z*.008);
+          vec3 q=was(p);vec2 g=textureLod(h,q.xy,0.).rg;float same=step(abs(g.g+q.z),.02-p.z*.008);
           o=vec4(mix(s,g.r,same*(k<1.?0.:k<24.?1.-1./(k+1.):.96)),-p.z,0.,1.);
         }`,
-        { z: U.z, ip: U.ip, pv: U.pv, cw: U.cw, k: U.k, h: { value: null }, ...sm },
+        { z: U.z, ip: U.ip, pv: U.pv, cw: U.cw, mv: U.mv, k: U.k, h: { value: null }, ...sm },
       );
     }
     this.mips = Array.from({ length: 6 }, () => target());
@@ -197,6 +204,9 @@ export class Lens {
     u.ip.value.copy(cam.projectionMatrixInverse);
     u.pr.value.copy(cam.projectionMatrix);
     u.cw.value.copy(cam.matrixWorld);
+    const go = this.moved;
+    if (go) u.mv.value.set(go.x, go.y, go.z, 0).applyMatrix4(cam.matrixWorldInverse).setW(1);
+    else u.mv.value.w = 0;
     u.k.value = this.k;
     if (!this.k) this.last.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     u.pv.value.multiplyMatrices(this.last, cam.matrixWorld);
