@@ -65,13 +65,14 @@ export const sunSetup = (ql) => {
     c=(shMB*vec4(p+n*shK.w*(.6+2.2*sl)+SUND*${bias}*2.,1.)).xyz;e=abs(c-.5);
     if(max(e.x,max(e.y,e.z))<.495)return ${call('B', 'y', 'w')};
     return 1.;`;
-  // Two ways to ask. sunlit() looks into the map itself, a few taps: for the mirror, the bed of the bay, and whatever is
-  // too thin to be in the first pass. sunAt() reads the finished shade that lens.js has gathered for this pixel, if the
+  // Two ways to ask. sunlit() looks into the map itself, a few taps: for the mirror, the bed of the bay, whatever is too thin
+  // to be in the first pass, and blossom, which asks once for each cluster. sunAt() reads the finished shade that lens.js has gathered for this pixel, if the
   // surface it was gathered for is this one.
-  glsl.sun = `${HEAD}uniform vec4 uAOk;uniform highp sampler2D uSM;
+  glsl.look = `${HEAD}
   float soft(highp sampler2DShadow s,vec3 c,float k){
     float o=0.;for(int i=0;i<6;i++){float r=sqrt((float(i)+.5)/6.),t=float(i)*2.3999632+.4;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*k*1.5,c.z));}return o/6.;}
-  float sunlit(vec3 p,vec3 n){if(dot(n,SUND)<-.02)return 0.;${WALK((m, k, t) => `soft(sh${m},c,shK.${k}*shK.${t})`, '.006')}}
+  float sunlit(vec3 p,vec3 n){if(dot(n,SUND)<-.02)return 0.;${WALK((m, k, t) => `soft(sh${m},c,shK.${k}*shK.${t})`, '.006')}}`;
+  glsl.sun = `${glsl.look}uniform vec4 uAOk;uniform highp sampler2D uSM;
   float sunAt(vec3 p,vec3 n){
     float z=1./gl_FragCoord.w,tol=.012+z*.0015+1.5*fwidth(z);
     if(uAOk.w<.5)return sunlit(p,n);

@@ -1,7 +1,7 @@
 // A seaside stop at midday. Everything on screen is geometry, light and wind; the sky and the far hills are baked strips.
 import * as THREE from './vendor/three.js';
 import { fonts } from './type.js';
-import { Q, quality, setup, surf, dress, shared } from './kit.js';
+import { Q, quality, setup, surf, dress, shared, part } from './kit.js';
 import { SUN, NOISE, sunSetup, skySetup } from './light.js';
 const { file } = window.__load;
 await fonts;
@@ -218,6 +218,8 @@ export {
   tex,
   lam,
   dress,
+  part,
+  shared,
   mesh,
   box,
   rep,

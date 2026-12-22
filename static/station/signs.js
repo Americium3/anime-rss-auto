@@ -3,7 +3,7 @@
 // should say, and a sign whose words changed turns over and comes round with the new ones.
 import * as M from './main.js';
 import { text, title, lettersFor, HAND } from './type.js';
-import { gust } from './nature.js';
+import { gust } from './wind.js';
 import { surf, Bag, log, lathe, stain, GLN } from './kit.js';
 const { THREE, scene, lam, mesh, box, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, concrete, STILL } =
   M;
