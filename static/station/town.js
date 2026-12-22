@@ -187,7 +187,7 @@ const metal = lam('#f4f7fb'),
     o.updateMatrix();
     im.setMatrixAt(i, o.matrix);
   }
-  im.castShadow = true;
+  im.layers.enable(3);
   scene.add(im);
   for (const y of [0.55, 0.95]) box(0.05, 0.06, 40, metal, 4.9, P2 + y, -40, scene);
 }
@@ -236,7 +236,7 @@ const pole = (x, y, z, h, ry) => {
   for (let i = 0; i < sets.length - 1; i++) sets[i].forEach((p, k) => seg(p, sets[i + 1][k], 0.55 + (k % 3) * 0.1));
   sets[0].forEach((p, k) => seg(p, V(p.x - 1.2, p.y + 1.2, 8), 0.5));
   const m = new THREE.Mesh(THREE.mergeGeometries(wires), lam('#3b4a78'));
-  m.castShadow = false;
+  m.layers.disable(3);
   scene.add(m);
 }
 // ---- the train

@@ -1,5 +1,6 @@
 // Sakura, grass, flowers and every petal in the air or on the water.
 import * as M from './main.js';
+import { caster } from './light.js';
 const {
   THREE,
   scene,
@@ -291,12 +292,12 @@ function tree(h, spread, dens) {
   return { wood: THREE.mergeGeometries(wood), list };
 }
 const kinds = [tree(8.2, 1.15, 13), tree(7.2, 1.25, 12), tree(6.4, 1.0, 12)];
-const shM = new THREE.MeshBasicMaterial({
-  map: shadowT,
-  alphaTest: 0.4,
-  colorWrite: false,
-  depthWrite: false,
-  side: THREE.DoubleSide,
+const shM = caster({
+  uniforms: { m: { value: shadowT } },
+  vhead: 'varying vec2 q;',
+  vert: 'q=uv;',
+  head: 'uniform sampler2D m;varying vec2 q;',
+  frag: 'if(texture2D(m,q).a<.4)discard;',
 });
 const plant = (k, x, y, z, ry, s = 1) => {
   const T = kinds[k],
@@ -306,7 +307,7 @@ const plant = (k, x, y, z, ry, s = 1) => {
   g.scale.setScalar(s);
   scene.add(g);
   const w = new THREE.Mesh(T.wood, barkM);
-  w.castShadow = w.receiveShadow = true;
+  w.layers.enable(3);
   g.add(w, quads(T.list, blossomMat));
   const few = T.list.filter((_, i) => i % 5 === 0),
     im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), shM, few.length),
@@ -318,7 +319,7 @@ const plant = (k, x, y, z, ry, s = 1) => {
     o.updateMatrix();
     im.setMatrixAt(i, o.matrix);
   });
-  im.castShadow = true;
+  im.layers.set(3);
   g.add(im);
 };
 const L2 = LV[2];
@@ -414,7 +415,6 @@ const spots = (n, x0, x1, z0, z1, lo) => {
     o.updateMatrix();
     im.setMatrixAt(i, o.matrix);
   });
-  im.receiveShadow = true;
   im.frustumCulled = false;
   scene.add(im);
 }
@@ -595,7 +595,6 @@ const pet = tex(256, 256, (x) => {
     o.updateMatrix();
     im.setMatrixAt(i, o.matrix);
   });
-  im.receiveShadow = true;
   scene.add(im);
 }
 {

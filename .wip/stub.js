@@ -34,6 +34,7 @@ http.createServer((r,w)=>{const u=decodeURIComponent(r.url.split('?')[0]);const 
  if(u==='/')return send(fs.readFileSync(R+'/index.html'),T['.html']);
  if(u==='/__die')return process.exit();
  if(process.env.DEAD&&u.startsWith('/api/')){w.writeHead(503);return w.end('no')}
+ if(u.startsWith('/__shot/')){const n=u.slice(8).replace(/[^\w.-]/g,'_'),b=[];r.on('data',c=>b.push(c));return r.on('end',()=>{const d=process.env.SHOTS||p.join(__dirname,'shots');fs.mkdirSync(d,{recursive:true});fs.writeFileSync(p.join(d,n),Buffer.concat(b));send('{"ok":true}')})}
  if(r.method==='POST'){if(u==='/api/sync'){sync=Date.now()+(+process.env.SYNC||6000);return send('{"started":true}')}console.log('POST',u);return send('{"ok":true,"code":"switched","group":"ANi","keyword":""}')}
  if(u.startsWith('/api/subgroups/'))return send(JSON.stringify({subgroups:[{id:583,name:'ANi'},{id:370,name:'LoliHouse'},{id:615,name:'Sakurato'},{id:202,name:null}]}));
  if(api[u])return send(JSON.stringify(api[u]()));

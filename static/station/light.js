@@ -1,0 +1,178 @@
+// Midday: one warm sun over the left shoulder with two shadow maps of its own, a painted sky, and the light that sky
+// gives back to the shade.
+import * as THREE from './vendor/three.js';
+import { shared, glsl } from './kit.js';
+
+export const SUN = new THREE.Vector3(-0.6, 0.74, 0.36).normalize();
+export const NOISE = `float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}`;
+
+// ---------------------------------------------------------------- shadows
+// The near map covers the steps and the signs, the far one the platform, the trees and the line. Both are drawn here
+// rather than by three, so that every shader on the station can ask the same question: sunlit(where, which way it faces).
+// In colour they keep the plain depth, which is what tells how far away the thing is that casts the shadow: a shadow is
+// crisp where it touches its caster and goes soft with distance.
+const FARZ = 110;
+let casc = [];
+export const sunSetup = (ql) => {
+  const soft = ql.pcss;
+  casc = [
+    { c: [0.4, 1.2, -9.6], h: 11.6 },
+    { c: [-2, 2, -25], h: 25 },
+  ].map(({ c, h }) => {
+    const cam = new THREE.OrthographicCamera(-h, h, h, -h, 5, FARZ);
+    cam.up.set(0, 1, 0);
+    cam.position.set(...c).addScaledVector(SUN, 58);
+    cam.lookAt(...c);
+    // whole texels, or the shadows crawl when the map is moved
+    cam.updateMatrixWorld();
+    cam.layers.set(3);
+    const depth = new THREE.DepthTexture(ql.shadow, ql.shadow, THREE.UnsignedIntType);
+    depth.compareFunction = THREE.LessEqualCompare;
+    depth.minFilter = depth.magFilter = THREE.LinearFilter;
+    const t = new THREE.WebGLRenderTarget(ql.shadow, ql.shadow, {
+      depthTexture: depth,
+      format: THREE.RedFormat,
+      type: soft ? THREE.FloatType : THREE.UnsignedByteType,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+    });
+    const m = new THREE.Matrix4()
+      .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
+      .multiply(cam.projectionMatrix)
+      .multiply(cam.matrixWorldInverse);
+    return { cam, t, m, depth, h, texel: (h * 2) / ql.shadow };
+  });
+  const [a, b] = casc;
+  Object.assign(shared, {
+    shA: { value: a.depth },
+    shB: { value: b.depth },
+    szA: { value: a.t.texture },
+    szB: { value: b.t.texture },
+    shMA: { value: a.m },
+    shMB: { value: b.m },
+    shK: { value: new THREE.Vector4(1 / (a.h * 2), 1 / (b.h * 2), a.texel, b.texel) },
+    shR: { value: 0 },
+  });
+  glsl.sun = `uniform highp sampler2DShadow shA,shB;uniform highp sampler2D szA,szB;uniform mat4 shMA,shMB;uniform vec4 shK;uniform float shR;
+  const vec3 SUND=vec3(${SUN.toArray()
+    .map((v) => v.toFixed(5))
+    .join()});
+  float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+  vec2 vog(int i,float n,float a){float r=sqrt((float(i)+.5)/n),t=float(i)*2.3999632+a;return vec2(cos(t),sin(t))*r;}
+  ${
+    soft
+      ? `float soft(highp sampler2DShadow s,highp sampler2D z,vec3 c,float k,float tx){
+    float a=6.2831853*fract(ign(gl_FragCoord.xy)+shR),R=.34*k,d=0.,n=0.;
+    for(int i=0;i<10;i++){float b=textureLod(z,c.xy+vog(i,10.,a)*R,0.).r;if(b<c.z-.0004){d+=b;n++;}}
+    if(n<.5)return 1.;
+    float p=clamp((c.z-d/n)*${(FARZ - 5).toFixed(1)}*.040*k,tx*k*1.1,R),o=0.;
+    for(int i=0;i<18;i++)o+=texture(s,vec3(c.xy+vog(i,18.,a+1.7)*p,c.z));
+    return o/18.;}`
+      : `float soft(highp sampler2DShadow s,highp sampler2D z,vec3 c,float k,float tx){
+    float o=0.,p=tx*k*1.5;for(int i=0;i<6;i++)o+=texture(s,vec3(c.xy+vog(i,6.,.4)*p,c.z));return o/6.;}`
+  }
+  float sunlit(vec3 p,vec3 n){
+    float nl=dot(n,SUND);if(nl<-.02)return 0.;
+    float sl=clamp(1.-nl,.0,1.);
+    vec3 c=(shMA*vec4(p+n*shK.z*(.6+2.2*sl)+SUND*.006,1.)).xyz,e=abs(c-.5);
+    if(max(e.x,e.y)<.49)return soft(shA,szA,c,shK.x,shK.z);
+    c=(shMB*vec4(p+n*shK.w*(.6+2.2*sl)+SUND*.012,1.)).xyz;e=abs(c-.5);
+    if(max(e.x,max(e.y,e.z))<.495)return soft(shB,szB,c,shK.y,shK.w);
+    return 1.;}`;
+};
+// what draws a thing into the shadow maps; `more` may bend the vertices or cut holes (alpha)
+export const caster = (more = {}) =>
+  Object.assign(
+    new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: more.uniforms || {},
+      vertexShader: `varying float vZ;${more.vhead || ''}void main(){vec3 transformed=position;mat4 im=mat4(1.);
+        #ifdef USE_INSTANCING
+        im=instanceMatrix;
+        #endif
+        ${more.vert || ''}
+        vec4 w=modelMatrix*im*vec4(transformed,1.);${more.world || ''}
+        gl_Position=projectionMatrix*viewMatrix*w;vZ=gl_Position.z*.5+.5;}`,
+      fragmentShader: `varying float vZ;${more.head || ''}void main(){${more.frag || ''}gl_FragColor=vec4(vZ,0.,0.,1.);}`,
+    }),
+    { allowOverride: !more.frag && !more.vert && !more.world },
+  );
+const plain = caster();
+let turn = 0;
+export const drawSun = (renderer, scene, all) => {
+  const was = scene.overrideMaterial,
+    col = renderer.getClearColor(new THREE.Color()).clone(),
+    al = renderer.getClearAlpha();
+  scene.overrideMaterial = plain;
+  renderer.setClearColor('#fff', 1);
+  casc.forEach((c, i) => {
+    if (!all && turn % 2 !== i) return;
+    renderer.setRenderTarget(c.t);
+    renderer.clear();
+    renderer.render(scene, c.cam);
+  });
+  turn++;
+  if (!all) shared.shR.value = (turn * 0.61803399) % 1;
+  renderer.setClearColor(col, al);
+  renderer.setRenderTarget(null);
+  scene.overrideMaterial = was;
+};
+
+// ---------------------------------------------------------------- sky
+const SKYV = 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
+const skyF = (
+  env,
+) => `precision highp float;varying vec3 d;uniform float t;uniform sampler2D c0,c1,hl;${NOISE}
+ vec3 L(vec3 c){return pow(c,vec3(2.2));}
+ float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
+ vec4 tap(sampler2D s,vec2 u,float k,float ph){vec2 f=vec2(vn(u*vec2(38.,16.)+7.)-.5,vn(u*vec2(38.,16.)+31.)-.5)*k;float a=fract(ph),b=fract(ph+.5);vec4 A=textureGrad(s,u+f*(a-.5),dFdx(u),dFdy(u)),B=textureGrad(s,u+f*(b-.5),dFdx(u),dFdy(u));float w=abs(1.-2.*a);A=mix(A,B,w);float l=dot(A.rgb,vec3(.3,.5,.2));A.rgb=mix(vec3(.36,.60,.92),mix(vec3(.66,.82,.99),vec3(1.05,1.03,1.02),smoothstep(.56,.98,l)),smoothstep(.10,.62,l));A.rgb*=A.a;return A;}
+ void main(){vec3 n=normalize(d);float th=atan(n.x,-n.z),v=n.y/max(length(n.xz),.001);float e=clamp(v,0.,2.);vec3 c=mix(L(vec3(.80,.95,1.)),L(vec3(.47,.80,1.)),smoothstep(0.,.17,e));c=mix(c,L(vec3(.20,.60,.98)),smoothstep(.10,.46,e));c=mix(c,L(vec3(.09,.42,.90)),smoothstep(.38,1.15,e));
+  float x=th/6.2831853+.5;
+  vec2 q=n.xz/max(n.y+.12,.05);float ci=fb(q*vec2(.55,1.5)+vec2(t*.006,0.));ci=smoothstep(.52,.86,ci)*smoothstep(.10,.34,e);c=mix(c,vec3(1.),ci*.42);
+  vec2 u=vec2(x+.0,v/1.18);u.y=clamp(u.y,.0015,.9985);
+  vec4 A=tap(c0,vec2(u.x-t*.00030,u.y),.0032,t*.018);c=c*(1.-A.a)+A.rgb;vec4 B=tap(c1,vec2(u.x-t*.0010,u.y),.0040,t*.03);c=c*(1.-B.a)+B.rgb;
+  float hx=x,hy=(v+.012)/.312;vec2 hg=vec2(hx,hy),hX=dFdx(hg),hY=dFdy(hg);if(hy<.97){vec4 h=textureGrad(hl,vec2(hx,hy<.088?.176-max(hy,.0):hy),hX,hY);h.rgb*=1.-.26*smoothstep(.48,.70,vn(vec2(hx*16.-t*.045,hy*2.4+t*.004)));float l=dot(h.rgb,vec3(.3,.6,.1));vec3 k=mix(vec3(l),h.rgb,1.28);k=mix(k*vec3(.62,.80,.86),k*vec3(1.16,1.12,.92),smoothstep(.10,.55,l));k=mix(L(vec3(.62,.86,.98)),k,mix(.62,1.,smoothstep(.04,.30,hy)));c=mix(c,k,h.a);}
+  ${
+    env
+      ? `// for the light in the shade: a paler sky than the one you see, bright cloud behind the viewer, and the quay, the
+  // blossom and the sea giving some of it back from below
+  float lu=dot(c,vec3(.3,.5,.2));c=mix(c,vec3(lu)*vec3(.94,.98,1.12),.46)*1.05+.04;
+  float bk=smoothstep(-.25,.9,n.z)*smoothstep(-.05,.35,n.y)*smoothstep(1.,.55,n.y);c=mix(c,vec3(1.62,1.58,1.56),bk*(.45+.55*smoothstep(.35,.7,fb(n.xy*3.+4.))));
+  vec3 gd=mix(vec3(.62,.56,.60),vec3(.30,.56,.64),smoothstep(.05,.5,abs(n.x)+.2*n.y));c=mix(c,gd,smoothstep(.03,-.10,n.y));`
+      : ''
+  }
+  gl_FragColor=vec4(c,1.);}`;
+export const skySetup = (renderer, scene, maps, time, eyeY) => {
+  const uni = { t: time, c0: { value: maps[0] }, c1: { value: maps[1] }, hl: { value: maps[2] } },
+    ball = (env) => {
+      const s = new THREE.Mesh(
+        new THREE.SphereGeometry(900, 96, 64),
+        new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          depthWrite: false,
+          depthTest: false,
+          uniforms: uni,
+          vertexShader: SKYV,
+          fragmentShader: skyF(env),
+        }),
+      );
+      s.renderOrder = -10;
+      s.frustumCulled = false;
+      return s;
+    };
+  const sky = ball(0);
+  sky.position.y = eyeY;
+  scene.add(sky);
+  const room = new THREE.Scene(),
+    pm = new THREE.PMREMGenerator(renderer);
+  room.add(ball(1));
+  scene.environment = pm.fromScene(room, 0, 0.1, 2000).texture;
+  pm.dispose();
+  scene.environmentIntensity = 1.12;
+  const sun = new THREE.DirectionalLight('#fff1da', 3.05);
+  sun.position.copy(SUN).multiplyScalar(60);
+  // the camera that looks at the bed of the bay sees only layer 4, and it needs the sun as well
+  sun.layers.enable(4);
+  scene.add(sun, sun.target);
+  return { sky, sun };
+};

@@ -1,0 +1,669 @@
+// The workshop: quality steps, surfaces baked on the graphics card, the one material they all share, and the shapes that
+// everything on the station is built from.
+import * as THREE from './vendor/three.js';
+
+export const Q = new URLSearchParams(location.search);
+
+// ---------------------------------------------------------------- how much this machine gets
+const PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820;
+const STEPS = {
+  phone: { tex: 512, shadow: 1536, pcss: 0, ao: 0, msaa: 4, mirror: 0.4, wave: 128, blades: 0.22, rays: 0, dpr: 2 },
+  mid: { tex: 1024, shadow: 2048, pcss: 0, ao: 1, msaa: 4, mirror: 0.5, wave: 256, blades: 0.5, rays: 0, dpr: 1.5 },
+  high: { tex: 1024, shadow: 3072, pcss: 1, ao: 1, msaa: 4, mirror: 0.6, wave: 256, blades: 0.8, rays: 1, dpr: 2 },
+  ultra: { tex: 2048, shadow: 4096, pcss: 1, ao: 1, msaa: 4, mirror: 0.75, wave: 256, blades: 1, rays: 1, dpr: 2 },
+};
+const guess = (gl) => {
+  if (PHONE) return 'phone';
+  const x = gl.getExtension('WEBGL_debug_renderer_info'),
+    n = String((x && gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER));
+  if (/SwiftShader|llvmpipe|Basic Render/i.test(n)) return 'phone';
+  if (/RTX ?(30[89]0|40[789]0|50[789]0)|RX ?(6[89]\d0|7[89]\d0|90\d0)|Apple M\d+ (Pro|Max|Ultra)/i.test(n)) return 'ultra';
+  if (/RTX|RX ?[5-9]\d{3}|GTX ?(10[78]0|16\d0)|Apple M\d|Arc/i.test(n)) return 'high';
+  return 'mid';
+};
+export const quality = (renderer) => {
+  const name = STEPS[Q.get('q')] ? Q.get('q') : guess(renderer.getContext());
+  return { name, ...STEPS[name] };
+};
+
+// ---------------------------------------------------------------- noise that repeats without a seam
+export const LIB = `precision highp float;precision highp int;
+uint hu(uvec3 p){uint h=p.x*1597334677u^p.y*3812015801u^p.z*2798796415u;h^=h>>15;h*=2246822519u;h^=h>>13;h*=3266489917u;h^=h>>16;return h;}
+float hs(vec2 i,vec2 per,int s){i=mod(i,per);return float(hu(uvec3(uint(i.x),uint(i.y),uint(s))))/4294967295.;}
+vec2 hs2(vec2 i,vec2 per,int s){return vec2(hs(i,per,s),hs(i,per,s+101));}
+float vn(vec2 p,vec2 per,int s){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(hs(i,per,s),hs(i+vec2(1,0),per,s),f.x),mix(hs(i+vec2(0,1),per,s),hs(i+1.,per,s),f.x),f.y);}
+float g1(vec2 i,vec2 per,int s,vec2 d){float a=hs(i,per,s)*6.2831853;return dot(vec2(cos(a),sin(a)),d);}
+float gn(vec2 p,vec2 per,int s){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);return 1.5*mix(mix(g1(i,per,s,f),g1(i+vec2(1,0),per,s,f-vec2(1,0)),u.x),mix(g1(i+vec2(0,1),per,s,f-vec2(0,1)),g1(i+1.,per,s,f-1.),u.x),u.y);}
+float fb(vec2 u,vec2 n,int s,int o){float a=.5,r=0.;for(int i=0;i<o;i++){r+=a*gn(u*n+float(i)*.37,n,s+i);n*=2.;a*=.5;}return r;}
+// nearest and second nearest point of a jittered grid, the number of the nearest one, and the way to it
+vec3 wo(vec2 p,vec2 per,int s,out vec2 way){vec2 i=floor(p),f=fract(p);float a=9.,b=9.,id=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),o=g+.08+.84*hs2(i+g,per,s)-f;float d=dot(o,o);if(d<a){b=a;a=d;id=hs(i+g,per,s+57);way=o;}else b=min(b,d);}return vec3(sqrt(a),sqrt(b),id);}
+vec3 wo(vec2 p,vec2 per,int s){vec2 w;return wo(p,per,s,w);}
+float sat(float x){return clamp(x,0.,1.);}
+`;
+// Each surface: how many metres one tile covers, and two functions of u (0 to 1 over the tile).
+// H is its relief in millimetres. C gives colour, roughness and how deep a pit the point lies in (1 = open).
+const SURF = {
+  concrete: {
+    m: 3.2,
+    H: `float crack(vec2 u){vec2 q=u+vec2(fb(u,vec2(9.),41,4),fb(u,vec2(9.),47,4))*.045;float r=abs(gn(q*3.,vec2(3.),43));return smoothstep(.010,.001,r)*smoothstep(.66,.80,vn(u*5.,vec2(5.),44));}
+     float pore(vec2 u){vec3 a=wo(u*84.,vec2(84.),3),b=wo(u*210.,vec2(210.),5);return max(step(.962,a.z)*smoothstep(.28,.08,a.x),step(.93,b.z)*smoothstep(.36,.12,b.x)*.5);}
+     float H(vec2 u){return fb(u,vec2(5.),1,4)*1.6+fb(u,vec2(70.),9,4)*.55-pore(u)*1.1-crack(u)*1.3;}`,
+    C: `float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u);a=vec3(.815,.795,.785)*(1.+b*.14+f*.08);a=mix(a,a*vec3(.93,.95,1.05),sat(vn(u*4.,vec2(4.),31)*1.6-.6)*.7);vec3 g=wo(u*320.,vec2(320.),33);a*=1.+(g.z-.5)*.09;a*=1.-.36*k;a*=1.-.42*c;r=.86+f*.1;c0=(1.-.7*k)*(1.-.6*c);`,
+  },
+  granite: {
+    m: 1.6,
+    H: `float pit(vec2 u){vec3 k=wo(u*60.,vec2(60.),8);return step(.93,k.z)*smoothstep(.3,.1,k.x);}
+     float H(vec2 u){vec3 a=wo(u*170.,vec2(170.),2);return fb(u,vec2(6.),1,3)*.8+a.z*.26+fb(u,vec2(120.),7,3)*.5-pit(u)*.8;}`,
+    C: `vec3 A=wo(u*170.,vec2(170.),2),B=wo(u*260.+3.,vec2(260.),12);float b=fb(u,vec2(4.),21,5);a=mix(vec3(.86,.84,.835),vec3(.70,.69,.73),step(.62,A.z));a=mix(a,vec3(.90,.85,.82),step(.86,A.z));a=mix(a,vec3(.40,.39,.47),step(.90,B.z)*smoothstep(.55,.25,B.x));a*=1.+b*.14;r=.62+.2*A.z;c0=1.-pit(u)*.4;`,
+  },
+  // squared by hand: the face keeps its hollows and the marks of the chisel
+  rock: {
+    m: 2.6,
+    H: `float H(vec2 u){float a=fb(u,vec2(4.),1,6),r=1.-abs(gn(u*9.+vec2(a),vec2(9.),5))*1.6;vec2 q=u*vec2(34.,34.)+a*1.4;float ch=pow(.5+.5*sin((q.x+q.y)*6.2831853),3.)*sat(vn(u*7.,vec2(7.),8)*2.2-1.);return a*13.+r*4.+ch*1.5+fb(u,vec2(64.),15,4)*2.6;}`,
+    C: `float b=fb(u,vec2(3.),21,5),f=fb(u,vec2(60.),25,4);a=vec3(.66,.635,.63)*(1.+b*.26+f*.22);vec3 A=wo(u*220.,vec2(220.),2);a*=1.+(A.z-.5)*.2;a=mix(a,a*vec3(1.05,.98,.88),sat(vn(u*5.,vec2(5.),31)*2.-.9)*.8);r=.88;c0=sat(.75+h*.03);`,
+  },
+  // grain runs along v; every plank is cut from another place of the tile
+  plank: {
+    m: 1.5,
+    H: `float G(vec2 u,out float knot){vec2 w;vec3 k=wo(u*vec2(4.,2.),vec2(4.,2.),71,w);vec2 d=w*vec2(1.,3.2);float K=step(.55,k.z)*exp(-dot(d,d)*26.);knot=K;float x=u.x+K*.045*sign(w.x)+gn(u*vec2(3.,2.),vec2(3.,2.),5)*.016;return fb(vec2(x,u.y),vec2(46.,2.),9,4)+.4*sin(x*6.2831853*34.+gn(u*vec2(5.,3.),vec2(5.,3.),6)*5.);}
+     float H(vec2 u){float k,g=G(u,k);return g*.55+vn(u*vec2(620.,18.),vec2(620.,18.),13)*.42-k*.4-step(.93,vn(u*vec2(130.,5.),vec2(130.,5.),17))*.9;}`,
+    C: `float k,g=G(u,k);a=mix(vec3(.60,.45,.33),vec3(.86,.72,.56),sat(.5+g*.75));a*=.9+.2*vn(u*vec2(620.,18.),vec2(620.,18.),13);a=mix(a,vec3(.36,.22,.15),sat(k*1.1));a*=1.+fb(u,vec2(3.,2.),23,3)*.2;float cr=step(.93,vn(u*vec2(130.,5.),vec2(130.,5.),17));a*=1.-.5*cr;r=.72+.12*g;c0=1.-.6*cr;`,
+  },
+  // cherry bark: satin bands round the trunk, dotted with long pores that lie across it
+  bark: {
+    m: 0.9,
+    H: `float len(vec2 u){vec2 w,p=u*vec2(7.,46.);vec3 k=wo(p,vec2(7.,46.),4,w);return step(.42,k.z)*smoothstep(1.,.25,length(w*vec2(1.3/(.25+k.z*.5),3.2)));}
+     float H(vec2 u){float b=fb(u,vec2(3.,9.),1,5),f=abs(gn(u*vec2(9.,2.)+b*.8,vec2(9.,2.),6));return b*9.+len(u)*3.2-smoothstep(.10,.0,f)*7.+fb(u,vec2(22.,60.),9,4)*3.;}`,
+    C: `float b=fb(u,vec2(3.,9.),1,5),l=len(u),f=abs(gn(u*vec2(9.,2.)+b*.8,vec2(9.,2.),6)),s=fb(u,vec2(16.,70.),19,4);a=mix(vec3(.235,.155,.155),vec3(.46,.345,.335),sat(.45+b*1.3+s*.7));a=mix(a,vec3(.56,.43,.38),l*.6);a*=1.-.62*smoothstep(.12,.0,f);r=.72+s*.2;c0=1.-.7*smoothstep(.14,.0,f);`,
+  },
+  paint: {
+    m: 0.7,
+    H: `float H(vec2 u){return fb(u,vec2(9.),1,3)*.10+fb(u,vec2(64.),4,2)*.035;}`,
+    C: `float b=fb(u,vec2(4.),21,5);a=vec3(.985)*(1.+b*.035);r=.34+b*.10+.05*vn(u*90.,vec2(90.),5);c0=1.;`,
+  },
+  // galvanised steel: the zinc sets in flat crystals, each one a little brighter or duller than the next
+  zinc: {
+    m: 0.6,
+    H: `float H(vec2 u){vec2 q=u+vec2(gn(u*30.,vec2(30.),2),gn(u*30.,vec2(30.),3))*.008;return wo(q*26.,vec2(26.),1).z*.06+fb(u,vec2(8.),6,3)*.14;}`,
+    C: `vec2 q=u+vec2(gn(u*30.,vec2(30.),2),gn(u*30.,vec2(30.),3))*.008;vec3 k=wo(q*26.,vec2(26.),1);float b=fb(u,vec2(5.),21,5);a=vec3(.70,.725,.76)*(.90+.20*k.z+b*.12);r=.36+.20*k.z+b*.1;c0=1.;`,
+  },
+  // stones packed in two sizes, for wherever they are too far to be stones of their own
+  gravel: {
+    m: 1.8,
+    H: `float st(vec2 u,float n,int s,out float id){vec2 w;vec3 k=wo(u*n,vec2(n),s,w);id=k.z;float e=k.y-k.x;return smoothstep(.02,.38,e)*(.72+.28*k.z)+dot(w,vec2(fract(k.z*91.)-.5,k.z-.5))*.5;}
+     float P(vec2 u,out float id){float a,b,x=st(u,17.,1,a),y=st(u+.3,31.,2,b)*.62;if(x>y){id=a;return x;}id=b;return y;}
+     float H(vec2 u){float i;return P(u,i)*24.+fb(u,vec2(70.),7,3)*2.4;}`,
+    C: `float i,p=P(u,i);a=mix(vec3(.46,.44,.46),vec3(.74,.70,.67),i);a=mix(a,vec3(.60,.50,.46),step(.8,fract(i*7.3)));a*=1.+fb(u,vec2(60.),25,3)*.3;a*=mix(.34,1.,smoothstep(.10,.55,p));r=.86;c0=smoothstep(.0,.6,p);`,
+  },
+  // the bed of the bay: worn pebbles half sunk in sand
+  pebble: {
+    m: 2.4,
+    H: `float rd(vec2 u,float n,int s,float keep,out float id){vec2 w;vec3 k=wo(u*n,vec2(n),s,w);id=k.z;float r=.34+.16*fract(k.z*13.);float a=k.z*31.;vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*w*vec2(1.,1.28);return step(keep,fract(k.z*5.7))*sqrt(sat(1.-dot(q,q)/(r*r)));}
+     float P(vec2 u,out float id){float a,b,c,x=rd(u,11.,1,.30,a),y=rd(u+.21,21.,2,.35,b)*.6,z=rd(u+.63,40.,3,.4,c)*.34;id=a;float m=x;if(y>m){m=y;id=b;}if(z>m){m=z;id=c;}return m;}
+     float H(vec2 u){float i;return P(u,i)*26.+fb(u,vec2(9.),7,5)*7.;}`,
+    C: `float i,p=P(u,i);vec3 sd=vec3(.74,.68,.58)*(1.+fb(u,vec2(50.),21,4)*.4),s=mix(vec3(.40,.42,.47),vec3(.80,.76,.72),fract(i*3.1));s=mix(s,vec3(.62,.46,.40),step(.82,fract(i*9.7)));s*=1.+fb(u,vec2(70.),25,3)*.22;a=mix(sd,s,smoothstep(.02,.12,p));r=.8;c0=mix(.62,1.,smoothstep(.0,.3,p+.12));`,
+  },
+  // earth and short turf under the standing grass
+  turf: {
+    m: 2.2,
+    H: `float H(vec2 u){return fb(u,vec2(20.),1,6)*22.+vn(u*vec2(240.),vec2(240.),9)*5.;}`,
+    C: `float b=fb(u,vec2(8.),21,6),n=vn(u*230.,vec2(230.),9);a=mix(vec3(.13,.25,.06),vec3(.38,.52,.14),sat(.5+b+(n-.5)*.7));a=mix(a,vec3(.34,.25,.17),sat(vn(u*9.,vec2(9.),33)*3.-2.2)*.7);r=.95;c0=.6+.4*n;`,
+  },
+};
+const VS = 'in vec3 position;out vec2 u;void main(){u=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
+let R = null,
+  QL = null,
+  quad = null;
+export const pass = (target, material) => {
+  quad = quad || new THREE.FullScreenQuad();
+  quad.material = material;
+  const was = R.getRenderTarget();
+  R.setRenderTarget(target);
+  quad.render(R);
+  R.setRenderTarget(was);
+};
+export const raw = (fragmentShader, uniforms = {}, o = {}) =>
+  new THREE.RawShaderMaterial({
+    glslVersion: '300 es',
+    vertexShader: VS,
+    fragmentShader,
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+    ...o,
+  });
+const baked = {};
+const bake = (name) => {
+  if (baked[name]) return baked[name];
+  const s = SURF[name],
+    n = ['paint', 'zinc', 'bark', 'plank', 'turf'].includes(name) ? Math.min(1024, QL.tex) : QL.tex,
+    t = new THREE.WebGLRenderTarget(n, n, { count: 2, depthBuffer: false, generateMipmaps: true });
+  t.textures.forEach((x, i) => {
+    x.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    x.wrapS = x.wrapT = THREE.RepeatWrapping;
+    x.minFilter = THREE.LinearMipmapLinearFilter;
+    x.anisotropy = QL.name === 'phone' ? 4 : 16;
+  });
+  const m = raw(`${LIB}${s.H}
+   in vec2 u;layout(location=0) out vec4 A;layout(location=1) out vec4 B;
+   void main(){float e=1./${n.toFixed(1)},h=H(u),x=H(u+vec2(e,0.)),y=H(u+vec2(0.,e));vec2 g=vec2(x-h,y-h)*.001/(e*${s.m.toFixed(2)});vec3 n=normalize(vec3(-g,1.));vec3 a;float r,c0;{${s.C}}A=vec4(clamp(a,0.,1.),sat(.5+h*.03));B=vec4(n.xy*.5+.5,clamp(r,.03,1.),sat(c0));}`);
+  pass(t, m);
+  m.dispose();
+  return (baked[name] = { a: t.textures[0], b: t.textures[1], m: s.m });
+};
+// soft noise in four channels for whatever has to vary over metres
+const noise = () => {
+  const t = new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false, generateMipmaps: true });
+  t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping;
+  t.texture.minFilter = THREE.LinearMipmapLinearFilter;
+  const m = raw(
+    `${LIB}in vec2 u;out vec4 o;void main(){o=.5+.9*vec4(fb(u,vec2(4.),1,5),fb(u,vec2(8.),11,5),fb(u,vec2(5.),21,4),fb(u,vec2(16.),31,3));}`,
+  );
+  pass(t, m);
+  m.dispose();
+  return t.texture;
+};
+
+// ---------------------------------------------------------------- the material everything shares
+// Every material of the station reads these same objects; light.js, water.js and frame.js fill them in.
+export const shared = {
+  uNoise: { value: null },
+  uAO: { value: null },
+  uAOk: { value: new THREE.Vector4(1, 1, 0, 0) }, // 1/width, 1/height, on
+  uCaus: { value: null },
+  uTime: { value: 0 },
+};
+// light.js puts the GLSL of the sun's shadow here before the first material is made
+export const glsl = { sun: 'float sunlit(vec3 p,vec3 n){return 1.;}' };
+export const setup = (renderer, ql) => {
+  R = renderer;
+  QL = ql;
+  shared.uNoise.value = noise();
+};
+// how many metres of sea the moving wave texture covers before it repeats
+export const WA = 6.4;
+const VARY = 'varying vec3 vLp;varying vec3 vLn;varying vec3 vWp;varying vec4 vTint;';
+const cache = new Map();
+/* surf('concrete', { tint, rough, bump, metal, wear, wet, ... })
+   Texture comes from the part's own space, along the axis its face looks to: no seams, and no two parts alike.
+   wear: how pale the bevels are rubbed. wet: the tide reaches it (algae, a damp band, caustics). */
+export const surf = (name, o = {}) => {
+  const key = name + JSON.stringify(o, (k, v) => (v && v.isTexture ? v.uuid : v));
+  if (cache.has(key)) return cache.get(key);
+  const {
+      tint = '#fff',
+      rough = 1,
+      bump = 1,
+      metal = 0,
+      wear = 0,
+      wet = 0,
+      scale = 1,
+      coat = 0,
+      coatRough = 0.06,
+      env = 1,
+      dirt = 0.5,
+      ...rest
+    } = o,
+    t = bake(name),
+    P = { color: tint, roughness: rough, metalness: metal, envMapIntensity: env, ...rest },
+    m = coat
+      ? new THREE.MeshPhysicalMaterial({ ...P, clearcoat: coat, clearcoatRoughness: coatRough })
+      : new THREE.MeshStandardMaterial(P);
+  if (wet) m.defines = { ...m.defines, WET: '' };
+  dress(m, {
+    tA: { value: t.a },
+    tB: { value: t.b },
+    sK: { value: new THREE.Vector4(1 / (t.m * scale), bump, wear, dirt) },
+  });
+  cache.set(key, m);
+  return m;
+};
+// Put the station's light on any standard material. `more` adds pieces of GLSL: vars, vhead, vnormal, vert for the vertex
+// side, head, map, rough, normal, light, out for the fragment side; give it an `id` so that programs are not mixed up.
+export const dress = (m, own = {}, more = {}) => {
+  m.customProgramCacheKey = () => 'st' + (own.tA ? 't' : 'p') + (m.defines?.WET === '' ? 'w' : '') + (more.id || '');
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, own, shared);
+    s.vertexShader = s.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        #ifdef PART
+        attribute vec3 lp;attribute vec3 ln;attribute vec4 tint;
+        #endif
+        ${VARY}${more.vars || ''}${more.vhead || ''}`,
+      )
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${more.vnormal || ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${more.vert || ''}`)
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        {vec4 wq=vec4(transformed,1.);vTint=vec4(1.);
+        #ifdef USE_INSTANCING
+          wq=instanceMatrix*wq;
+          vec3 is=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+          vLp=position*is+fract(instanceMatrix[3].xyz*vec3(17.31,9.77,23.11))*7.;
+        #else
+          vLp=position;
+        #endif
+        vLn=objectNormal;
+        #ifdef PART
+          vLp=lp;vLn=ln;vTint=tint;
+        #endif
+        vWp=(modelMatrix*wq).xyz;}`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        ${VARY}${more.vars || ''}
+        uniform sampler2D uNoise,uAO,uCaus;uniform vec4 uAOk;uniform float uTime;
+        #define WA ${WA.toFixed(3)}
+        ${own.tA ? 'uniform sampler2D tA,tB;uniform vec4 sK;' : ''}
+        float gSun=1.,gCav=1.;vec4 gMac;${glsl.sun}${more.head || ''}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        gMac=texture2D(uNoise,vWp.xz*.061+vWp.y*vec2(.043,.071));
+        ${
+          own.tA
+            ? `vec3 aLn=abs(vLn),ldx=dFdx(vLp),ldy=dFdy(vLp);vec2 suv,sdx,sdy;
+        if(aLn.y>aLn.x&&aLn.y>aLn.z){suv=vLp.xz;sdx=ldx.xz;sdy=ldy.xz;}else if(aLn.x>aLn.z){suv=vLp.zy;sdx=ldx.zy;sdy=ldy.zy;}else{suv=vLp.xy;sdx=ldx.xy;sdy=ldy.xy;}
+        suv*=sK.x;sdx*=sK.x;sdy*=sK.x;
+        vec4 sA=textureGrad(tA,suv,sdx,sdy),sB=textureGrad(tB,suv,sdx,sdy);gCav=sB.a;
+        diffuseColor.rgb*=sA.rgb*vTint.rgb*(.93+.14*gMac.r);
+        float edge=smoothstep(.02,.34,1.-max(aLn.x,max(aLn.y,aLn.z)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,min(vec3(1.),diffuseColor.rgb*1.5+.06),edge*sK.z*vTint.a*smoothstep(.30,.75,sA.a+gMac.g*.5-.2));
+        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.60,.58,.66),vec3(1.),smoothstep(.18,.62,gMac.b*.7+sA.a*.5)),sK.w);`
+            : 'diffuseColor.rgb*=vTint.rgb;'
+        }
+        #ifdef WET
+        float tideY=vWp.y+(gMac.g-.5)*.34,algae=smoothstep(.46,.02,tideY)*(vWp.y<0.?.42-.34*vLn.y:1.),damp=smoothstep(.20,.06,tideY);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.31,.19)*(.45+${own.tA ? 'sA.a' : '.5'}),algae*(.35+.45*gMac.a));
+        diffuseColor.rgb*=mix(1.,vWp.y<-.02?.92:.66,damp);
+        #endif
+        ${more.map || ''}`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        ${own.tA ? 'roughnessFactor=clamp(roughnessFactor*sB.b*1.35,.04,1.);' : ''}
+        #ifdef WET
+        roughnessFactor=mix(roughnessFactor,.16,damp*step(.0,vWp.y));
+        #endif
+        ${more.rough || ''}`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        vec3 geoN=normal;
+        ${
+          own.tA
+            ? `{vec2 nm=(sB.xy*2.-1.)*sK.y;vec3 q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition),q1p=cross(q1,normal),q0p=cross(normal,q0);vec3 T=q1p*sdx.x+q0p*sdy.x,B=q1p*sdx.y+q0p*sdy.y;float dt=max(dot(T,T),dot(B,B));float sc=dt==0.?0.:inversesqrt(dt);normal=normalize(T*(nm.x*sc)+B*(nm.y*sc)+normal*sqrt(max(.05,1.-dot(nm,nm))));}`
+            : ''
+        }
+        ${more.normal || ''}`,
+      )
+      .replace(
+        '#include <lights_fragment_begin>',
+        `gSun=sunlit(vWp,inverseTransformDirection(geoN,viewMatrix));
+        #ifdef WET
+        // under water the sun arrives gathered into lines by the waves above
+        if(vWp.y<.02)gSun*=mix(1.,.12+1.25*texture2D(uCaus,(vWp.xz-vWp.y*vec2(.8,-.5))/WA).r,smoothstep(.02,-.09,vWp.y));
+        #endif
+        ${more.light || ''}\n` +
+          THREE.ShaderChunk.lights_fragment_begin.replace(
+            'getDirectionalLightInfo( directionalLight, directLight );',
+            'getDirectionalLightInfo( directionalLight, directLight );directLight.color*=gSun;',
+          ),
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `{float ao=uAOk.z>.5?texture2D(uAO,gl_FragCoord.xy*uAOk.xy).r:1.;ao*=mix(1.,gCav,.75);
+        // what the sky cannot reach goes violet before it goes dark
+        reflectedLight.indirectDiffuse*=pow(vec3(ao),vec3(1.12,1.22,.86));
+        float so=clamp(pow(saturate(dot(normal,normalize(vViewPosition)))+ao,exp2(-16.*material.roughness-1.))-1.+ao,0.,1.);reflectedLight.indirectSpecular*=so;
+        #ifdef USE_CLEARCOAT
+        clearcoatSpecularIndirect*=ao;
+        #endif
+        #ifdef WET
+        // light thrown back up by the waves, moving on whatever stands over them
+        if(vWp.y>.0&&vWp.y<1.9){vec3 Nw=inverseTransformDirection(geoN,viewMatrix);vec2 cu=vec2(vWp.x+vWp.z*.7,vWp.y*1.7)*.8/WA;float c=.25*(texture2D(uCaus,cu,1.5).r+texture2D(uCaus,cu+vec2(.004,.002),1.5).r+texture2D(uCaus,cu+vec2(-.002,.004),1.5).r+texture2D(uCaus,cu-vec2(.002,.006),1.5).r);reflectedLight.directDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(.80,.92,.92)*max(0.,c-.6)*smoothstep(1.9,.1,vWp.y)*(1.-abs(Nw.y))*step(-.2,Nw.z);}
+        #endif
+        ${more.out || ''}}`,
+      );
+  };
+  return m;
+};
+
+// ---------------------------------------------------------------- shapes
+const V3 = THREE.Vector3;
+export const geo = (P, N, I) => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setIndex(I);
+  return g;
+};
+// A box with its edges taken off. Each corner is three points that keep the normals of their own faces, so the light
+// rolls over the edge as if it were round: 44 triangles.
+export const rbox = (w, h, d, r = 0.01) => {
+  r = Math.min(r, w * 0.49, h * 0.49, d * 0.49);
+  const H = [w / 2, h / 2, d / 2],
+    P = [],
+    N = [],
+    I = [],
+    // the point of corner s that belongs to the face across axis a
+    at = (s, a) => (((s[0] > 0) << 2) | ((s[1] > 0) << 1) | (s[2] > 0)) * 3 + a;
+  for (let k = 0; k < 8; k++) {
+    const s = [k & 4 ? 1 : -1, k & 2 ? 1 : -1, k & 1 ? 1 : -1];
+    for (let a = 0; a < 3; a++)
+      for (let i = 0; i < 3; i++) {
+        P.push(s[i] * (H[i] - (i === a ? 0 : r)));
+        N.push(i === a ? s[i] : 0);
+      }
+  }
+  const p = (i) => new V3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]),
+    // wind a polygon so that it looks along n
+    face = (L, n) => {
+      const f = p(L[1]).sub(p(L[0])).cross(p(L[2]).sub(p(L[0]))),
+        q = f.dot(n) > 0 ? L : [...L].reverse();
+      for (let i = 2; i < q.length; i++) I.push(q[0], q[i - 1], q[i]);
+    },
+    corner = (a, sa, b, sb, c, sc) => {
+      const t = [0, 0, 0];
+      t[a] = sa;
+      t[b] = sb;
+      t[c] = sc;
+      return t;
+    };
+  for (let a = 0; a < 3; a++) {
+    const b = (a + 1) % 3,
+      c = (a + 2) % 3;
+    for (const s of [-1, 1]) {
+      const n = new V3(...corner(a, s, b, 0, c, 0));
+      face(
+        [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ].map(([u, v]) => at(corner(a, s, b, u, c, v), a)),
+        n,
+      );
+      // the edge this face shares with its neighbour across b
+      for (const u of [-1, 1]) {
+        const lo = corner(a, s, b, u, c, -1),
+          hi = corner(a, s, b, u, c, 1);
+        face([at(lo, a), at(hi, a), at(hi, b), at(lo, b)], new V3(...corner(a, s, b, u, c, 0)));
+      }
+    }
+  }
+  for (let k = 0; k < 8; k++)
+    face([k * 3, k * 3 + 1, k * 3 + 2], new V3(k & 4 ? 1 : -1, k & 2 ? 1 : -1, k & 1 ? 1 : -1));
+  return geo(P, N, I);
+};
+// a closed outline (list of [x, y], anticlockwise) with its outward normals
+export const outline = (pts) => {
+  const n = pts.length;
+  return pts.map(([x, y], i) => {
+    const [ax, ay] = pts[(i + n - 1) % n],
+      [bx, by] = pts[(i + 1) % n],
+      l1 = Math.hypot(x - ax, y - ay) || 1,
+      l2 = Math.hypot(bx - x, by - y) || 1,
+      nx = (y - ay) / l1 + (by - y) / l2,
+      ny = -(x - ax) / l1 - (bx - x) / l2,
+      l = Math.hypot(nx, ny) || 1;
+    return { x, y, nx: nx / l, ny: ny / l };
+  });
+};
+export const roundRect = (w, h, r, k = 8) => {
+  const P = [];
+  for (const [cx, cy, a0] of [
+    [w / 2 - r, h / 2 - r, 0],
+    [-w / 2 + r, h / 2 - r, 1],
+    [-w / 2 + r, -h / 2 + r, 2],
+    [w / 2 - r, -h / 2 + r, 3],
+  ])
+    for (let i = 0; i <= k; i++) {
+      const a = ((a0 + i / k) * Math.PI) / 2;
+      P.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+  return P;
+};
+export const circle = (r, k = 40) =>
+  Array.from({ length: k }, (_, i) => [Math.cos((i / k) * 6.28318531) * r, Math.sin((i / k) * 6.28318531) * r]);
+// An outline carried through a profile: rows of [how far out, z, and the normal's (out, z)], closed by flat caps.
+export const loft = (pts, prof, o = {}) => {
+  const L = outline(pts),
+    n = L.length,
+    P = [],
+    N = [],
+    I = [];
+  prof.forEach(([out, z, no, nz], j) => {
+    for (const p of L) {
+      P.push(p.x + p.nx * out, p.y + p.ny * out, z);
+      N.push(p.nx * no, p.ny * no, nz);
+    }
+    if (!j) return;
+    for (let i = 0; i < n; i++) {
+      const a = (j - 1) * n + i,
+        b = (j - 1) * n + ((i + 1) % n);
+      I.push(a, b, b + n, a, b + n, a + n);
+    }
+  });
+  const cap = (j, s) => {
+    const [out, z] = prof[j],
+      g = new THREE.ShapeGeometry(
+        new THREE.Shape(L.map((p) => new THREE.Vector2(p.x + p.nx * out, p.y + p.ny * out))),
+      ),
+      q = g.attributes.position,
+      f = g.index.array,
+      at = P.length / 3;
+    for (let i = 0; i < q.count; i++) {
+      P.push(q.getX(i), q.getY(i), z);
+      N.push(0, 0, s);
+    }
+    for (let i = 0; i < f.length; i += 3) I.push(at + f[i], at + f[i + (s > 0 ? 1 : 2)], at + f[i + (s > 0 ? 2 : 1)]);
+  };
+  if (o.back !== false) cap(0, -1);
+  if (o.front !== false) cap(prof.length - 1, 1);
+  return geo(P, N, I);
+};
+// a slab with a round edge front and back
+export const plaque = (pts, t, r, k = 4, o) => {
+  const prof = [];
+  for (const s of [-1, 1])
+    for (let i = 0; i <= k; i++) {
+      const a = ((s < 0 ? i / k - 1 : i / k) * Math.PI) / 2;
+      prof.push([-r + Math.cos(a) * r, s * (t / 2 - r) + Math.sin(a) * r, Math.cos(a), Math.sin(a)]);
+    }
+  return loft(pts, prof, o);
+};
+// turned on a lathe: rows of [radius, height] from the bottom up; edges sharper than 40 degrees stay sharp
+export const lathe = (rows, k = 24) => {
+  const P = [],
+    N = [],
+    I = [],
+    n = (a, b) => {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+    };
+  for (let j = 0; j < rows.length - 1; j++) {
+    const [r0, y0] = rows[j],
+      [r1, y1] = rows[j + 1],
+      m = n(rows[j], rows[j + 1]),
+      soft = (q) => {
+        if (!q || m[0] * q[0] + m[1] * q[1] < 0.766) return m;
+        const l = Math.hypot(m[0] + q[0], m[1] + q[1]);
+        return [(m[0] + q[0]) / l, (m[1] + q[1]) / l];
+      },
+      na = soft(j ? n(rows[j - 1], rows[j]) : null),
+      nb = soft(rows[j + 2] ? n(rows[j + 1], rows[j + 2]) : null),
+      at = P.length / 3;
+    for (let i = 0; i <= k; i++) {
+      const a = (i / k) * 6.28318531,
+        c = Math.cos(a),
+        s = Math.sin(a);
+      P.push(r0 * c, y0, r0 * s, r1 * c, y1, r1 * s);
+      N.push(na[0] * c, na[1], na[0] * s, nb[0] * c, nb[1], nb[0] * s);
+      if (i) {
+        const b = at + (i - 1) * 2;
+        I.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
+      }
+    }
+  }
+  return geo(P, N, I);
+};
+export const rod = (r, h, k = 16, e = Math.min(0.004, r * 0.3)) =>
+  lathe(
+    [
+      [0, -h / 2],
+      [r - e, -h / 2],
+      [r, -h / 2 + e],
+      [r, h / 2 - e],
+      [r - e, h / 2],
+      [0, h / 2],
+    ],
+    k,
+  );
+export const ball = (r, k = 16) => new THREE.SphereGeometry(r, k, Math.max(6, k >> 1));
+export const pipe = (pts, r, k = 10, n) =>
+  new THREE.TubeGeometry(
+    new THREE.CatmullRomCurve3(
+      pts.map((p) => (p.isVector3 ? p : new V3(...p))),
+      false,
+      'centripetal',
+    ),
+    n || pts.length * 6,
+    r,
+    k,
+  );
+
+// ---------------------------------------------------------------- parts, merged by material
+// Every part keeps its own local position and normal, so that texture and worn edges stay with it after the merge.
+const M4 = new THREE.Matrix4(),
+  QU = new THREE.Quaternion(),
+  EU = new THREE.Euler(),
+  COL = new THREE.Color();
+let seed = 5;
+const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+export class Bag {
+  constructor() {
+    this.by = new Map();
+  }
+  /* add(material, geometry, [x, y, z], { r: [rx, ry, rz], s: scale, tint, worn, grain: 'x' | 'z', still }) */
+  add(mat, g, p = [0, 0, 0], o = {}) {
+    let l = this.by.get(mat);
+    if (!l) this.by.set(mat, (l = []));
+    const s = o.s ?? 1;
+    M4.compose(
+      new V3(...p),
+      o.q || QU.setFromEuler(EU.set(...(o.r || [0, 0, 0]))),
+      Array.isArray(s) ? new V3(...s) : new V3(s, s, s),
+    );
+    l.push({ g, m: M4.clone(), tint: o.tint, worn: o.worn ?? 1, grain: o.grain, still: o.still });
+    return this;
+  }
+  /* done(parent, { cast, under, small }) */
+  done(parent, o = {}) {
+    const out = [];
+    for (const [mat, L] of this.by) {
+      let nv = 0,
+        ni = 0;
+      for (const { g } of L) {
+        nv += g.attributes.position.count;
+        ni += g.index ? g.index.count : g.attributes.position.count;
+      }
+      const P = new Float32Array(nv * 3),
+        N = new Float32Array(nv * 3),
+        A = new Float32Array(nv * 3),
+        B = new Int8Array(nv * 4),
+        T = new Uint8Array(nv * 4),
+        I = new Uint32Array(ni),
+        nm = new THREE.Matrix3(),
+        v = new V3(),
+        w = new V3(),
+        sc = new V3();
+      let a = 0,
+        i = 0;
+      for (const { g, m, tint, worn, grain, still } of L) {
+        const p = g.attributes.position,
+          n = g.attributes.normal,
+          lp = g.attributes.lp,
+          ln = g.attributes.ln,
+          off = still ? [0, 0, 0] : [rnd() * 9, rnd() * 9, rnd() * 9],
+          flip = m.determinant() < 0;
+        sc.setFromMatrixScale(m);
+        COL.set(tint ?? '#fff');
+        const c = [COL.r, COL.g, COL.b].map((q) => Math.round(Math.min(1, q) * 255));
+        nm.getNormalMatrix(m);
+        for (let k = 0; k < p.count; k++) {
+          const j = a + k;
+          v.fromBufferAttribute(p, k);
+          w.fromBufferAttribute(n, k);
+          let q = [v.x * sc.x, v.y * sc.y, v.z * sc.z],
+            e = [w.x, w.y, w.z];
+          if (grain === 'x') {
+            q = [q[1], q[0], q[2]];
+            e = [e[1], e[0], e[2]];
+          } else if (grain === 'z') {
+            q = [q[0], q[2], q[1]];
+            e = [e[0], e[2], e[1]];
+          }
+          if (lp) {
+            q = [lp.getX(k), lp.getY(k), lp.getZ(k)];
+            e = [ln.getX(k), ln.getY(k), ln.getZ(k)];
+          }
+          v.applyMatrix4(m).toArray(P, j * 3);
+          w.applyMatrix3(nm).normalize().toArray(N, j * 3);
+          for (let d = 0; d < 3; d++) {
+            A[j * 3 + d] = q[d] + off[d];
+            B[j * 4 + d] = e[d] * 127;
+            T[j * 4 + d] = c[d];
+          }
+          T[j * 4 + 3] = worn * 255;
+        }
+        const x = g.index?.array,
+          nn = x ? x.length : p.count;
+        for (let k = 0; k < nn; k += 3) {
+          const q = (d) => a + (x ? x[k + d] : k + d);
+          I[i++] = q(0);
+          I[i++] = q(flip ? 2 : 1);
+          I[i++] = q(flip ? 1 : 2);
+        }
+        a += p.count;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      g.setAttribute('lp', new THREE.BufferAttribute(A, 3));
+      g.setAttribute('ln', new THREE.BufferAttribute(B, 4, true));
+      g.setAttribute('tint', new THREE.BufferAttribute(T, 4, true));
+      g.setIndex(new THREE.BufferAttribute(I, 1));
+      const q = new THREE.Mesh(g, part(mat));
+      if (o.small) q.layers.set(2);
+      if (o.cast !== false) q.layers.enable(3);
+      if (o.under) q.layers.enable(4);
+      parent.add(q);
+      out.push(q);
+    }
+    this.by.clear();
+    return out;
+  }
+}
+// the same material for merged parts: it reads the part's own space from attributes
+const parts = new Map();
+export const part = (m) => {
+  if (m.defines?.PART === '' || m.isShaderMaterial) return m;
+  let p = parts.get(m);
+  if (!p) {
+    p = m.clone();
+    p.defines = { ...m.defines, PART: '' };
+    p.onBeforeCompile = m.onBeforeCompile;
+    p.customProgramCacheKey = m.customProgramCacheKey;
+    parts.set(m, p);
+  }
+  return p;
+};
