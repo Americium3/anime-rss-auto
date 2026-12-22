@@ -939,7 +939,8 @@ const pole = { days: [] };
         small(x, d.title, w / 2, h - 10, 15, '#fff', { max: w - 8 });
       },
       'panel',
-      { arg: k, dx: i % 2 ? 32 : -32 },
+      // the page's names for its panels; the search one is called `find` (`search` is the box inside it)
+      { arg: k === 'search' ? 'find' : k, dx: i % 2 ? 32 : -32 },
     );
   });
   // only up when there is something on it

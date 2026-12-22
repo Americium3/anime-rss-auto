@@ -35,5 +35,21 @@ class StylesheetCase(unittest.TestCase):
         self.assertEqual(m.group(1).strip(), ".drawer-open .scrim")
 
 
+class StationSignsCase(unittest.TestCase):
+    def test_every_sign_on_the_pole_opens_a_panel_that_exists(self):
+        """The search sign asked for "search", the panel is `find`: the page
+        blurred and nothing came up (2026-12-21)."""
+        html = INDEX.read_text(encoding="utf-8")
+        js = (INDEX.parent / "station" / "signs.js").read_text(encoding="utf-8")
+        panels = set(re.findall(r'"(\w+)"', re.search(r"const PANELS = \[(.*?)\]", html).group(1)))
+        for p in panels:
+            self.assertIn(f'id="{p}" data-open="0"', html)
+        icons = re.findall(r"^    (\w+): \(x\) =>", js[js.index("const icons = {"):js.index("Object.keys(icons)")], re.M)
+        sign, panel = re.search(r"arg: k === '(\w+)' \? '(\w+)' : k", js).groups()
+        asked = [panel if k == sign else k for k in icons] + re.findall(r"\{ arg: '(\w+)' \}", js)
+        self.assertEqual(sorted(asked), ["board", "desk", "find", "notices", "settings", "sort"])
+        self.assertLessEqual(set(asked), panels)
+
+
 if __name__ == "__main__":
     unittest.main()

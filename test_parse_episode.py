@@ -21,6 +21,17 @@ class ParseEpisode(unittest.TestCase):
             "【10月】与暗黑召唤师秘密恋爱中 01【完全无修版】.mp4": 1,
             "【10月】与暗黑召唤师秘密恋爱中 12【TV版】.mp4": 12,
             "某番 第03集.mp4": 3,
+            # the last episode says so behind its number (2026-12-20: this very
+            # file read as "aired, not on disk" and never got its 看过)
+            "【10月】与暗黑召唤师秘密恋爱中 12（完结）【完全无修版】.mkv": 12,
+            "[完全无修版] 与暗黑召唤师秘密恋爱中 - 12 END [简／繁] (1080p H.264 AAC2.0) {x}": 12,
+            "[Nekomoe] Show [12 END][1080p].mkv": 12,
+            "[Nekomoe] Show [12END][1080p].mkv": 12,
+            "[Nekomoe] Show [12_Fin][1080p].mkv": 12,
+            "[X] Show - 12v2 END [1080p].mkv": 12,
+            "[X] Show 2 - 12 (完) [1080p].mkv": 12,
+            "[X] The Final - 05 [1080p].mkv": 5,
+            "[X] Season 2 Final [03][1080p].mkv": 3,
             "某番 第3话 [1080P].mkv": 3,
         }
         for name, ep in cases.items():
@@ -32,6 +43,8 @@ class ParseEpisode(unittest.TestCase):
             "缎带骑士.The.Ribbon.Hero.2026.1080p.NF.WEB-DL.x264.DDP5.1-CoolFansSub.mkv",
             "【10月】标题【简体】.mp4",          # the cour prefix is not an episode
             "Show 1080【简繁】.mp4",            # a resolution is not an episode
+            "[NEST] Fool Night [01-12Fin][NF WEB-DL 1080p][简繁日内封]",   # a pack is not its last episode
+            "[X] Show - 01-12 END [1080p]",
         ):
             with self.subTest(name=name):
                 self.assertIsNone(core.parse_episode(name))
