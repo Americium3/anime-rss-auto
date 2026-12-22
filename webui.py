@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Local web control panel for anime-rss-auto.
 
-Serves a single-page dashboard (static/index.html) plus a small JSON API that
-aggregates state from bangumi.tv, mikan, qBittorrent and Jellyfin by reusing
+Serves a single-page dashboard (static/index.html, with its scene in
+static/station) plus a small JSON API that aggregates state from bangumi.tv, mikan, qBittorrent and Jellyfin by reusing
 anime_rss.py directly. Read-mostly; the only mutating actions are:
 
   POST /api/sync            run one sync pass in a background thread
@@ -20,6 +20,7 @@ import datetime
 import html
 import io
 import json
+import mimetypes
 import os
 import re
 import threading
@@ -31,7 +32,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -41,6 +42,13 @@ ROOT = Path(__file__).parent
 HOST = str(core.CONFIG.get("webui_host", "127.0.0.1"))
 PORT = int(os.environ.get("PORT") or core.CONFIG.get("webui_port", 8767))
 WATCH_LOG = ROOT / "watch.log"
+
+# The station's scene is made of ES modules, and a browser refuses to run a module
+# that is not served as JavaScript. On Windows the type comes from the registry,
+# where other programs have been known to set .js to text/plain.
+for _type, _ext in (("text/javascript", ".js"), ("font/woff2", ".woff2"),
+                    ("image/webp", ".webp"), ("application/manifest+json", ".webmanifest")):
+    mimetypes.add_type(_type, _ext)
 
 app = FastAPI(title="anime-rss-auto control panel", docs_url=None, redoc_url=None)
 
@@ -1722,6 +1730,7 @@ def api_rule_switch(body: RuleSwitch):
 # instead of quietly running last week's script against this week's API.
 _STATIC_REF = re.compile(r'(?<=["\'(])(/static/[A-Za-z0-9._/\-]+)')
 _INDEX = ROOT / "static" / "index.html"
+_STATION = ROOT / "static" / "station"
 _shell_cache: dict = {"stamp": None, "html": ""}
 
 
@@ -1733,10 +1742,9 @@ def _mtime(path: Path) -> int:
 
 
 def build_stamp() -> int:
-    """Version of the served shell. The shell is the only thing that carries
-    application code (there are no separate .js/.css files — everything is inline
-    in the one document), so its mtime is the whole build."""
-    return _mtime(_INDEX)
+    """Version of the served panel: the newest of the shell and the scene's
+    modules, which are the only files that carry its code."""
+    return max(map(_mtime, (_INDEX, *_STATION.glob("*.js"))))
 
 
 def render_shell() -> str:
@@ -1751,7 +1759,10 @@ def render_shell() -> str:
 
     def stamp_ref(m: re.Match) -> str:
         ref = m.group(1)
-        v = _mtime(ROOT / ref.lstrip("/"))
+        # A folder is only the first half of an address the script finishes, so
+        # it must stay as it is.
+        path = ROOT / ref.lstrip("/")
+        v = _mtime(path) if path.is_file() else 0
         return f"{ref}?v={v}" if v else ref
 
     html_txt = _STATIC_REF.sub(stamp_ref, html_txt)
@@ -1799,8 +1810,54 @@ def api_version():
     return {"build": build_stamp()}
 
 
-# Brand assets (the favicon family + the web manifest) live on disk instead of
-# inline, so the browser tab, a pinned taskbar tile and an installed PWA all
+# --------------------------------------------------------------------------- #
+# Cover art
+# --------------------------------------------------------------------------- #
+# The signs of the station are textures, and a browser will not read a picture
+# from another site into one. So bangumi's covers come through here. The route
+# can only ever ask for a cover: the host is fixed, the size is one of two, and
+# the rest of the path has to look like bangumi's own. A cover's name changes
+# when the picture does, so a copy on disk never goes stale; the folder is
+# trimmed to its newest files now and then so it cannot grow for ever.
+COVER_DIR = ROOT / "cover_cache"
+COVER_KEEP = 1500
+_COVER_PATH = re.compile(r"[0-9a-f]{2}/[0-9a-f]{2}/[0-9]+_[A-Za-z0-9_]+\.(?:jpg|jpeg|png|webp)")
+_cover_lock = threading.Lock()
+
+
+def _trim_covers() -> None:
+    files = sorted(COVER_DIR.glob("*"), key=_mtime, reverse=True)
+    for f in files[COVER_KEEP:]:
+        with contextlib.suppress(OSError):
+            f.unlink()
+
+
+@app.get("/cover/{size}/{path:path}")
+def cover(size: int, path: str):
+    if size not in (400, 800) or not _COVER_PATH.fullmatch(path):
+        raise HTTPException(404, {"code": "not_a_cover"})
+    local = COVER_DIR / f"{size}_{path.replace('/', '_')}"
+    if not local.is_file():
+        req = urllib.request.Request(f"https://lain.bgm.tv/r/{size}/pic/cover/l/{path}",
+                                     headers={"User-Agent": core.UA})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                kind = r.headers.get_content_type()
+                data = r.read(8 << 20)
+        except (OSError, urllib.error.URLError) as ex:
+            raise HTTPException(502, {"code": "cover_unreachable", "message": str(ex)})
+        if not kind.startswith("image/") or not data:
+            raise HTTPException(502, {"code": "cover_unreachable", "message": kind})
+        with _cover_lock:
+            COVER_DIR.mkdir(exist_ok=True)
+            tmp = local.with_suffix(f".{threading.get_ident()}.part")
+            tmp.write_bytes(data)
+            tmp.replace(local)
+            _trim_covers()
+    return FileResponse(local, headers={"Cache-Control": "public, max-age=2592000"})
+
+
+# Brand assets (the favicon family + the web manifest) live on disk, so the browser tab, a pinned taskbar tile and an installed PWA all
 # resolve the one canonical mark. Mounted last — a mount shadows every route
 # that would otherwise match beneath its prefix.
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")

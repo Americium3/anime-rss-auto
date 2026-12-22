@@ -31,3 +31,4 @@ mikan_queue.tmp
 llm_verdicts.json
 llm_queue.json
 held_deletions.json
+cover_cache/
