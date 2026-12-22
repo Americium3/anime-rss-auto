@@ -108,9 +108,11 @@ dispatchEvent(new Event('station'));
 // ---------------------------------------------------------------- the loop
 if (!STILL) {
   // A machine that cannot keep up gets fewer pixels, not fewer frames. The best time to find out is the ride, while
-  // only a little of the station is to be seen; the ride costs something itself, so one step is given back after it.
+  // only a little of the station is to be seen; the ride costs something itself, so one step is given back after it. A
+  // quick machine that only stumbled while it was loading gets everything back.
   let slow = 0,
     n0 = 0,
+    was = 0,
     since = 0;
   // On a wide screen even half the pixels are plenty, and a graphics chip that is built in needs that.
   const full = pr,
@@ -121,9 +123,9 @@ if (!STILL) {
       fit();
       slow = 0;
     };
-  addEventListener('arrived', () => pr < full && sharp(1.25), { once: true });
+  addEventListener('arrived', () => pr < full && sharp(was > 50 ? full / pr : 1.25), { once: true });
   setInterval(() => {
-    const fps = n0;
+    const fps = (was = n0);
     n0 = 0;
     // no picture at all in a second is a page that nobody sees, not a slow one
     if (document.hidden || !fps || !told || ++since < 2) return;
