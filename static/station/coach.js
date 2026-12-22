@@ -37,6 +37,7 @@ export const lookRound = () => {
   train.visible = false;
   shared.uAOk.value.z = shared.uAOk.value.w = 0;
   eyes.update(renderer, scene);
+  shared.uRound.value = cube.texture;
   near = pm.fromCubemap(cube.texture, near);
   Object.assign(shared.uAOk.value, { z, w });
   train.visible = was;

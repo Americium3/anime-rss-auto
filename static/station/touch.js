@@ -19,6 +19,8 @@ let over = null,
 ray.layers.set(6);
 for (const h of hot) {
   h.lift = h.push = h.pick = 0;
+  // a case on its stand: how far it leans, how fast, and how long ago it was touched
+  h.lean = h.rate = 0;
   h.z0 = h.position.z;
   h.y0 = h.position.y;
 }
@@ -34,6 +36,28 @@ const pick = (e) => {
     false,
   )[0];
   return r ? [hot.find((h) => h.face === r.object), r] : [null];
+};
+const nudge = (h, v) => {
+  if (h.key !== 'show') return;
+  h.rate += v;
+  if (!(h.leaf.sheen > 0)) h.leaf.sheen = 0.001;
+  if (h.petal && !h.petal.off) h.petal.off = time.value;
+};
+// a petal that was lying on a case slides off, falls and is gone; much later another one has come down
+const slip = (p) => {
+  const u = time.value - p.off;
+  if (u > 40) {
+    p.off = 0;
+    p.position.set(...p.at);
+    p.rotation.set(0, 0, 0);
+    p.scale.setScalar(1);
+    return;
+  }
+  const v = Math.max(0, u - 0.12),
+    s = Math.sin(v * 5.2);
+  p.position.set(p.at[0] + 0.05 * v + 0.05 * s * Math.min(1, v), p.at[1] - 0.32 * v * v * Math.min(1, 1.4 / (v + 0.4)) - 0.1 * v, p.at[2] + 0.12 * Math.min(1, v * 4) + 0.06 * v);
+  p.rotation.set(v * 2.3, v * 1.7, 0.7 * s);
+  p.scale.setScalar(Math.max(0.001, Math.min(1, (2.2 - v) * 2)));
 };
 const ring = (x, z, k) => {
   rings[slot].set(x, z, time.value, k);
@@ -62,7 +86,10 @@ el.addEventListener('pointermove', (e) => {
     if (drag.way) return;
   }
   const [h] = pick(e);
-  if (h && h !== over) window.__sfx?.('tick', { x: (e.clientX / M.L.W - 0.5) * 8 });
+  if (h && h !== over) {
+    window.__sfx?.('tick', { x: (e.clientX / M.L.W - 0.5) * 8 });
+    nudge(h, -0.34);
+  }
   over = h;
   el.style.cursor = h ? 'pointer' : 'default';
   if (!h && last.distanceTo(P) > 0.05) {
@@ -91,6 +118,7 @@ el.addEventListener('pointerdown', (e) => {
   down = h;
   if (h) {
     h.push = 1;
+    nudge(h, -0.8);
     return;
   }
   if (!water()) return;
@@ -146,7 +174,10 @@ export const point = (id) => {
   const h = id != null && M.L.WALK && hot.find((q) => q.key === 'show' && q.show === id);
   if (h) walk.to(h.parent.position.x < 0 ? 'left' : 'right');
 };
-tick.push(() => {
+let was = 0;
+tick.push((t) => {
+  const dt = Math.min(0.05, Math.max(0, t - was));
+  was = t;
   pose();
   for (const h of hot) {
     const on = h === over || (named != null && h.key === 'show' && h.show === named);
@@ -158,7 +189,15 @@ tick.push(() => {
     else h.scale.setScalar(h.scale.x + (1 - h.scale.x) * 0.12);
     h.position.z = h.z0 + h.lift * 0.05 + h.pick * 0.05;
     if (h.key === 'show') {
+      // a spring with little to slow it: it comes back past the middle three or four times
+      for (let i = 0; i < 4; i++) {
+        h.rate -= (210 * h.lean + 4.6 * h.rate) * (dt / 4);
+        h.lean += h.rate * (dt / 4);
+      }
+      if (h.rotation.x !== h.lean) h.rotation.x = Math.abs(h.lean) + Math.abs(h.rate) < 1e-4 ? 0 : h.lean;
       h.position.y = h.y0 + h.pick * 0.05;
+      if (h.leaf.sheen > 0) h.leaf.sheen = h.leaf.sheen + dt / 0.75 < 1 ? h.leaf.sheen + dt / 0.75 : 0;
+      if (h.petal?.off) slip(h.petal);
       h.tint.setRGB(0.92, 0.94, 0.98).lerp(PINK, h.pick);
     }
   }

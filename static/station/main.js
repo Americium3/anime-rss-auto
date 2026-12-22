@@ -15,6 +15,7 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
 const STILL = Q.has('t'),
   CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const CROP = Q.get('crop')?.split(',').map(Number);
+export const ZOOM = CROP ? innerWidth / CROP[2] : 1;
 const HY = 330,
   EYE = 3.6,
   F = 450 / Math.tan((27.5 * Math.PI) / 180);

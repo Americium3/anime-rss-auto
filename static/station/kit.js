@@ -289,6 +289,7 @@ export const shared = {
   uAOk: { value: new THREE.Vector4(1, 1, 0, 0) }, // 1/width, 1/height, contact shade is ready, sun shade is ready
   uSM: { value: null },
   uCaus: { value: null },
+  uRound: { value: null }, // the finished station all round, a cube that coach.js draws
   uTime: { value: 0 },
 };
 // light.js puts the GLSL of the sun's shadow here before the first material is made

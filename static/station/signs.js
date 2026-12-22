@@ -4,8 +4,9 @@
 import * as M from './main.js';
 import { text, title, lettersFor, HAND } from './type.js';
 import { gust } from './wind.js';
-import { surf, Bag, log, lathe, stain, GLN } from './kit.js';
+import { surf, Bag, log, lathe, stain } from './kit.js';
 import { Rig, Sheet } from './rig.js';
+import { KIND, build, stand, pin, ringOf, petal, flesh, signed, enamelled as printed1, paper, trim, tube } from './case.js';
 const { THREE, scene, lam, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, STILL } = M;
 
 const tick = (window.__tick = window.__tick || []),
@@ -18,7 +19,7 @@ const NAVY = '#17305e',
   DEEP = '#e8437c',
   PAPER = '#fdfdfb',
   MUTE = '#7f93b3';
-const RES = Math.min(4, Math.max(2, S * DPR * 1.35));
+const RES = Math.min(M.ZOOM > 1 ? 6 : 4, Math.max(2, S * DPR * 1.35 * M.ZOOM));
 // everything here is made of four things; what colour a part has goes with the part
 const rig = new Rig(),
   sheet = new Sheet(M.renderer, M.QL.name === 'phone' ? 4096 : 8192),
@@ -132,12 +133,6 @@ const drawCover = (x, img, d, a, b, w, h, r) => {
       sakura(x, a + q() * w, b + h * (0.45 + q() * 0.55), w * (0.05 + q() * 0.09), i % 3 ? '#ffb3cd' : '#fff', q() * 6);
     x.globalAlpha = 1;
   }
-  const g = x.createLinearGradient(a, b, a + w, b + h);
-  g.addColorStop(0.3, 'rgba(255,255,255,0)');
-  g.addColorStop(0.42, 'rgba(255,255,255,.14)');
-  g.addColorStop(0.5, 'rgba(255,255,255,0)');
-  x.fillStyle = g;
-  x.fillRect(a, b, w, h);
   x.restore();
 };
 
@@ -193,16 +188,8 @@ const ticketShape = (w, h, r) => {
   s.lineTo(-a, -b);
   return s;
 };
-// What is printed has to stay readable: a shadow that falls on a board darkens it by a sixth at most, and the board marks
-// the pixels it covers, so that petals pass behind it and never through a letter.
-const signed = (m, map = '') => {
-  M.dress(m, {}, { id: 'sign' + map.length, light: 'gSun=.84+.16*gSun;', map });
-  return Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilZPass: GLN.REPLACE });
-};
 const CURVE = M.QL.name === 'phone' ? 10 : 24;
-const enamel = signed(lam('#fff')),
-  // the face glows a little by itself, each board as much as it needs to stay white in the shade
-  printed1 = signed(lam('#fff', { emissive: '#fff' }), 'totalEmissiveRadiance*=vTint.a;');
+const enamel = signed(lam('#fff'), { id: 'sign', light: 'gSun=.84+.16*gSun;' });
 // An enamelled board: a bevelled edge, and a printed face that can be reprinted.
 const board = (shape, w, h, t, pw, ph, res = RES, rim = '#f6f8fc', glow = 0.1) => {
   const g = new THREE.Group();
@@ -237,7 +224,7 @@ const board = (shape, w, h, t, pw, ph, res = RES, rim = '#f6f8fc', glow = 0.1) =
   return g;
 };
 const print = (g, a) => {
-  sheet.print(g.cell, a);
+  a.forEach((c, i) => sheet.print(g.inks[i].cell, c));
   g.inked = 1;
 };
 // A board turning over. Only the newest turn of a board counts: an older one still under way is dropped, and the board
@@ -269,7 +256,7 @@ const say = async (g, d, o = {}) => {
   const first = g.key0 === undefined || o.quiet;
   g.key0 = key;
   g.data = d;
-  const art1 = (img) => sheet.paint(g.cell, (x, w, h) => g.paint(x, w, h, d, img));
+  const art1 = (img) => g.inks.map((k) => sheet.paint(k.cell, (x, w, h) => k.paint(x, w, h, d, img)));
   const words = lettersFor([d.title, d.text, ...(d.words || [])].filter(Boolean).join(''));
   const pic = d.img ? picture(d.img) : null;
   const img = pic ? await soon(pic, STILL ? 6000 : 700) : null;
@@ -294,7 +281,7 @@ const press = (g, key, arg) => {
   hot.push(g);
   return g;
 };
-const setup = (g, w, h, paint) => Object.assign(g, { w, h, paint });
+const setup = (g, w, h, paint) => Object.assign(g, { w, h, inks: [{ cell: g.cell, paint }] });
 // a plate given in screen units at distance d; x, y are its centre
 const plate = (px, py, d, w, h, paint, o = {}) => {
   const U = d / F,
@@ -313,37 +300,23 @@ const stands = (g, kind, at, dur, o = {}) => {
   return e;
 };
 
-// The count of episodes waiting, as a cherry blossom; anything that is not good news is a plain round tag.
+// The count of episodes waiting, as a cherry blossom of enamel; anything that is not good news is a plain round pin.
 const badge = (d, r, on) => {
   const U = d / F,
-    R = r * U,
-    w = R * 2.1,
-    g = new THREE.Group();
+    g = new THREE.Group(),
+    blossom = new THREE.Group(),
+    disc = new THREE.Group();
   on.add(g);
-  const px = r * 2.1,
-    blossom = board(petals(R), w, w, 5 * U, px, px, RES, '#fff', 0.34),
-    disc = board(
-      (() => {
-        const s = new THREE.Shape();
-        s.absarc(0, 0, R * 0.8, 0, Math.PI * 2);
-        return s;
-      })(),
-      w,
-      w,
-      5 * U,
-      px,
-      px,
-      RES,
-      '#fff',
-      0.2,
-    );
   g.add(blossom, disc);
+  blossom.cell = pin(rig, sheet, petals(r * U).getPoints().slice(0, -1).map((p) => [p.x, p.y]).reverse(), r, U, blossom, RES, { walls: 5, glow: 0.22 });
+  disc.cell = pin(rig, sheet, ringOf(r * 0.8 * U), r, U, disc, RES, { glow: 0.16 });
   const paint = (x, a, c, s) => {
     const q = x.createRadialGradient(a / 2, a / 2, 0, a / 2, a / 2, a / 2);
     c.forEach((k, i) => q.addColorStop(i / (c.length - 1), k));
     x.fillStyle = q;
     x.fillRect(0, 0, a, a);
-    small(x, s, a / 2, a / 2, r * (s.length > 1 ? 0.92 : 1.08), '#fff', { max: r * 1.3 });
+    if (c.length > 2) dot(x, a / 2, a / 2, r * 0.55, '#ea4c84');
+    small(x, s, a / 2, a / 2, r * (s.length > 1 ? 0.92 : 1.08), '#fff', { max: r * (c.length > 2 ? 0.98 : 1.3) });
   };
   g.set = (b) => {
     const key = JSON.stringify(b || 0);
@@ -356,12 +329,12 @@ const badge = (d, r, on) => {
     blossom.visible = ready;
     disc.visible = !ready;
     const c = ready
-      ? ['#ff6f9f', '#ff86b0', '#ffb7d0']
+      ? ['#ff6f9f', '#ff7eab', '#ffa9c8']
       : b.kind === 'wait'
-        ? ['#3aa6ea', '#3aa6ea']
-        : ['#8c9db8', '#8c9db8'];
-    print(
-      q,
+        ? ['#3aa6ea', '#2f97dd']
+        : ['#8c9db8', '#8293ae'];
+    sheet.print(
+      q.cell,
       sheet.paint(q.cell, (x, a) => paint(x, a, c, b.text)),
     );
     g.pop = now();
@@ -369,12 +342,10 @@ const badge = (d, r, on) => {
   const ph = rnd() * 6;
   tick.push((t) => {
     if (!g.visible) return;
-    g.rotation.z = Math.sin(t * 1.1 + ph) * 0.1;
+    // it hangs on one pin and swings a little on it
+    g.rotation.z = Math.sin(t * 1.1 + ph) * 0.05;
     const p = t - (g.pop ?? -9);
-    g.scale.setScalar(
-      (1 + 0.05 * Math.pow(Math.max(0, Math.sin(t * 1.7 + ph)), 6)) *
-        (p < 0.5 ? 0.4 + 0.6 * (1 - Math.pow(1 - p / 0.5, 3)) + 0.35 * Math.sin((p / 0.5) * Math.PI) : 1),
-    );
+    g.scale.setScalar(p < 0.5 ? 0.4 + 0.6 * (1 - Math.pow(1 - p / 0.5, 3)) + 0.35 * Math.sin((p / 0.5) * Math.PI) : 1);
   });
   g.visible = false;
   return g;
@@ -547,56 +518,85 @@ const focus = {};
 const slots = [];
 {
   const far = [5.8, 8.6, 11.6],
+    // the lowest row stands on the step under the water
     base = [-0.045, LV[1], LV[2]],
+    ground = [-0.1, LV[1], LV[2]],
     dx = [
       [-352, -176, 180, 356],
       [-370, -244, -118, 118, 244, 370],
       [-306, -198, -90, 90, 198, 306],
     ],
-    cw = [142, 103, 86],
-    ch = [193, 139, 109],
-    tp = [43, 35, 31],
-    fs = [27, 21, 18],
     sz = Math.min(1, ROW + 0.02);
   far.forEach((D, r) =>
     dx[r].forEach((q0, i) => {
       const U = (D / F) * sz,
-        w = cw[r] + 12,
-        h = ch[r] + tp[r] + 12,
+        K = KIND[r],
         by = HY + (EYE - base[r]) / (D / F),
-        rise = [22, 16, 28][r],
+        rise = [19, 14, 25][r],
         // on the narrow platform the upper rows make room for the handrails of the stairs
         q = q0 + Math.sign(q0) * [0, 12, 15][r] * (1 - WIDE),
-        g = new THREE.Group();
+        g = new THREE.Group(),
+        b = new THREE.Group(),
+        leaf = new THREE.Group();
       g.position.copy(at(VX + q * ROW, by, D));
       g.position.z += rr(-0.06, 0.06) * r;
       g.rotation.y = (-q / 356) * 0.16;
       scene.add(g);
-      const b = board(round(w * U, h * U, 7 * U), w * U, h * U, 7 * U, w, h, [RES, RES * 1.1, RES * 1.2][r], '#fff', 0.08);
-      b.tint = new THREE.Color();
-      setup(
-        b,
-        w,
-        h,
-        (x, w, h, d, img) => {
-          fill(x, w, h);
-          drawCover(x, img, d, 6, 6, cw[r], ch[r], 4);
-          if (!img) title(x, d.title, w / 2, 6 + ch[r] * 0.38, cw[r] - 16, ch[r] * 0.5, fs[r] * 1.35, '#fff');
-          x.fillStyle = d.good ? PINK : SKY;
-          x.fillRect(6, ch[r] + 9, cw[r], 4);
-          title(x, d.title, w / 2, ch[r] + 13 + tp[r] / 2, cw[r] - 2, tp[r], fs[r], NAVY, { min: 0.5 });
-        },
-      );
-      b.position.y = (rise + h / 2) * U;
-      b.weight = [1, 0.7, 0.5][r];
       g.add(b);
+      b.add(leaf);
+      const c = build(rig, sheet, r, U, b, leaf, [RES, RES * 1.1, RES * 1.2][r]);
+      b.tint = new THREE.Color();
+      b.leaf = leaf;
+      b.inks = [
+        {
+          cell: c.paper,
+          paint: (x, w, h, d, img) => {
+            // the back of the case shows as a dark line round the sheet
+            fill(x, w, h, '#7d838d');
+            x.translate(K.gap, K.gap);
+            fill(x, w - 2 * K.gap, h - 2 * K.gap, '#fcfcfa');
+            drawCover(x, img, d, K.m, K.m, K.cw, K.ch, 0);
+            if (!img) title(x, d.title, K.m + K.cw / 2, K.m + K.ch * 0.38, K.cw - 16, K.ch * 0.5, K.fs * 1.35, '#fff');
+          },
+        },
+        {
+          cell: c.strip,
+          paint: (x, w, h, d) => {
+            fill(x, w, h, '#fbfbf9');
+            const k = K.fs / 27,
+              y = 1.6 + 0.5 * k,
+              t = 4.2 * k;
+            // the band is let into the white: a dark hairline where the two glasses meet
+            x.fillStyle = 'rgba(30,48,88,.42)';
+            x.fillRect(0, y - 0.35, w, t + 0.7);
+            x.fillStyle = d.good ? PINK : SKY;
+            x.fillRect(0, y, w, t);
+            title(x, d.title, w / 2, y + t + 0.6 * k + K.tp / 2, w - 15 * k - 3, K.tp, K.fs, NAVY, { min: 0.5 });
+          },
+        },
+      ];
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(K.w * U, K.h * U), enamel);
+      f.layers.set(6);
+      b.add(f);
+      b.face = f;
+      b.position.y = (rise + K.h / 2) * U;
+      // nobody hangs a case quite level
+      b.rotation.z = rr(-0.006, 0.006);
+      g.rotation.z = rr(-0.004, 0.004);
+      b.weight = [1, 0.7, 0.5][r];
       press(b, 'show');
-      for (const s of [-1, 1])
-        leg(s * (w / 2 - 12) * U, r ? 0 : -0.35, (rise + h * 0.6) * U, -8 * U, 3.2 * U, g);
-      if (r) box((w - 6) * U, 3 * U, 22 * U, metal, GREY, 0, 2 * U, -8 * U, g);
-      else for (const s of [-1, 1]) box(0.17, 0.2, 0.17, stone, FOOT, s * (w / 2 - 12) * U, 0.02, -8 * U, g);
-      const e = badge(D * sz, [27, 21, 17][r], g);
-      e.position.set((w / 2 - 13) * U, (rise + h - 15) * U, 9 * U);
+      stand(rig, r, U, g, rise, ground[r] - base[r]);
+      // here and there a petal has come down on the upper edge
+      if (rnd() < 0.45) {
+        const p = new THREE.Group(),
+          x = rr(-0.36, 0.2) * K.w;
+        p.at = [x * U, (K.h / 2 + 0.4) * U, -K.tk * 0.4 * U];
+        p.position.set(...p.at);
+        b.add((b.petal = p));
+        rig.add(flesh, petal, [0, 0, 0], { on: p, s: 5.2 * U * (1 + r * 0.1), r: [rr(-0.2, 0.1), rr(-1.2, 1.2), rr(-0.15, 0.15)], tint: '#ffc3d6', worn: 0 });
+      }
+      const e = badge(D * sz, [27, 21, 17][r], b);
+      e.position.set((K.w / 2 - 12) * U, (K.h / 2 - 13) * U, 3.2 * U);
       const s = { g, b, badge: e, r, i, on: false, k: 0 };
       s.up = stands(g, 'flat', [2.15, 2.5, 2.9][2 - r] + Math.abs(i - (dx[r].length - 1) / 2) * 0.075, 0.85, {
         ring: r ? 0 : i + 2,
@@ -1023,8 +1023,11 @@ const pole = { days: [] };
 }
 
 // ---------------------------------------------------------------- all of it, in four draws
-printed1.map = printed1.emissiveMap = sheet.pack();
-rig.done();
+const ink = sheet.pack();
+for (const m of [printed1, paper]) m.map = m.emissiveMap = ink;
+const parts = rig.done();
+// the feet of the lowest row are seen through the water
+for (const m of [tube, trim]) parts.get(m)[0].layers.enable(4);
 sheet.print(pole.clock.cell, sheet.paint(pole.clock.cell, pole.clock.ink));
 
 // ---------------------------------------------------------------- what the page says

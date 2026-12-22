@@ -110,6 +110,7 @@ export class Rig extends Bag {
       set(o + 12, t ? Math.fround(t.r) : 1);
       set(o + 13, t ? Math.fround(t.g) : 1);
       set(o + 14, t ? Math.fround(t.b) : 1);
+      set(o + 15, Math.fround(q.sheen || 0));
     });
     if (any) this.table.value.needsUpdate = true;
   }
