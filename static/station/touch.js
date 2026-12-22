@@ -12,6 +12,10 @@ const ray = new THREE.Raycaster(),
   flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
   hit = new THREE.Vector3();
 let over = null,
+  // the button that is held down, on which side, and until when at least: a quick tap goes all the way in too
+  held = null,
+  half = 1,
+  until = 0,
   slot = 6,
   down = null,
   // the finger that is on the glass: where it came down and what it turned out to be doing
@@ -21,6 +25,12 @@ for (const h of hot) {
   h.lift = h.push = h.pick = 0;
   // a case on its stand: how far it leans, how fast, and how long ago it was touched
   h.lean = h.rate = 0;
+  // a card that hangs on its clips swings the same way, only slower
+  h.hangs = h.sway !== undefined;
+  for (const c of h.caps || []) {
+    c.rest = c.position.z;
+    c.in = c.v = 0;
+  }
   h.z0 = h.position.z;
   h.y0 = h.position.y;
 }
@@ -38,9 +48,11 @@ const pick = (e) => {
   return r ? [hot.find((h) => h.face === r.object), r] : [null];
 };
 const nudge = (h, v) => {
+  if (h.hangs) h.rate += v * 2.4;
+  // the light runs over the pane of a case
+  if (h.leaf && !(h.leaf.sheen > 0)) h.leaf.sheen = 0.001;
   if (h.key !== 'show') return;
   h.rate += v;
-  if (!(h.leaf.sheen > 0)) h.leaf.sheen = 0.001;
   if (h.petal && !h.petal.off) h.petal.off = time.value;
 };
 // a petal that was lying on a case slides off, falls and is gone; much later another one has come down
@@ -105,7 +117,7 @@ const lift = (e) => {
   if (drag.way === 'x') walk.drop();
   // the click that follows a sweep is not a press
   if (drag.way) down = null;
-  drag = null;
+  drag = held = null;
   if (e.pointerType !== 'mouse') over = null;
 };
 el.addEventListener('pointerup', lift);
@@ -114,9 +126,12 @@ el.addEventListener('pointerdown', (e) => {
   if (e.button || drag) return;
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   el.setPointerCapture(e.pointerId);
-  const [h] = pick(e);
+  const [h, r] = pick(e);
   down = h;
   if (h) {
+    held = h;
+    half = r.uv.x < 0.5 ? -1 : 1;
+    until = time.value + 0.12;
     h.push = 1;
     nudge(h, -0.8);
     return;
@@ -180,15 +195,43 @@ tick.push((t) => {
   was = t;
   pose();
   for (const h of hot) {
+    if (h.leaf?.sheen > 0) h.leaf.sheen = h.leaf.sheen + dt / 0.75 < 1 ? h.leaf.sheen + dt / 0.75 : 0;
     const on = h === over || (named != null && h.key === 'show' && h.show === named);
     h.lift += ((on ? 1 : 0) - h.lift) * 0.16;
     h.pick += ((h.picked ? 1 : 0) - h.pick) * 0.1;
     h.push *= 0.86;
-    if (!h.turning || h.key !== 'panel' || h.scale.x > 0.5)
-      h.scale.setScalar(1 + h.lift * 0.045 + h.pick * 0.03 - h.push * 0.06);
-    else h.scale.setScalar(h.scale.x + (1 - h.scale.x) * 0.12);
+    if (h.caps) {
+      for (const c of h.caps) {
+        const own = !c.side || c.side === half,
+          to = own && (h === held || (h === down && time.value < until)) ? 1 : c.latched ? 0.5 : on && own ? 0.1 : 0;
+        // a stiff spring; it stops hard at the bottom and comes back with a small bounce
+        for (let i = 0; i < 4; i++) {
+          c.v += ((to - c.in) * 1500 - c.v * 46) * (dt / 4);
+          c.in += c.v * (dt / 4);
+          if (c.in > 1) {
+            c.in = 1;
+            c.v *= -0.2;
+          }
+        }
+        c.position.z = c.rest - c.in * c.travel;
+      }
+      if (h.caps[0] === h) continue;
+    }
+    if (h.key !== 'show') {
+      // a sign gives a little on its bolts, a card swings on its clips
+      h.position.z = h.z0 + h.lift * 0.012 - h.push * 0.014;
+      if (h.hangs) {
+        for (let i = 0; i < 4; i++) {
+          h.rate -= (62 * h.lean + 2.4 * h.rate) * (dt / 4);
+          h.lean += h.rate * (dt / 4);
+        }
+        h.rotation.x = Math.abs(h.lean) + Math.abs(h.rate) < 1e-4 ? 0 : h.lean;
+      }
+      continue;
+    }
+    h.scale.setScalar(1 + h.lift * 0.045 + h.pick * 0.03 - h.push * 0.06);
     h.position.z = h.z0 + h.lift * 0.05 + h.pick * 0.05;
-    if (h.key === 'show') {
+    {
       // a spring with little to slow it: it comes back past the middle three or four times
       for (let i = 0; i < 4; i++) {
         h.rate -= (210 * h.lean + 4.6 * h.rate) * (dt / 4);
@@ -196,7 +239,6 @@ tick.push((t) => {
       }
       if (h.rotation.x !== h.lean) h.rotation.x = Math.abs(h.lean) + Math.abs(h.rate) < 1e-4 ? 0 : h.lean;
       h.position.y = h.y0 + h.pick * 0.05;
-      if (h.leaf.sheen > 0) h.leaf.sheen = h.leaf.sheen + dt / 0.75 < 1 ? h.leaf.sheen + dt / 0.75 : 0;
       if (h.petal?.off) slip(h.petal);
       h.tint.setRGB(0.92, 0.94, 0.98).lerp(PINK, h.pick);
     }

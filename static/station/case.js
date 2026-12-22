@@ -14,6 +14,8 @@ const KIND = [
   { e: 6.6, gap: 0.8, m: 3.2, cw: 134, ch: 182, tp: 41, tk: 12, sink: 3.3, fs: 27 },
   { e: 5, gap: 0.6, m: 2.3, cw: 97, ch: 131, tp: 34, tk: 9.5, sink: 2.5, fs: 21 },
   { e: 4.2, gap: 0.5, m: 1.9, cw: 83, ch: 105, tp: 31, tk: 8, sink: 2.1, fs: 18 },
+  // the big one, for the show that is chosen; its title hangs on a sign of its own
+  { e: 11, gap: 1.2, m: 4.6, cw: 302, ch: 350, tp: 0, tk: 17, sink: 5, fs: 70 },
 ].map((k) => {
   const ow = k.cw + 2 * (k.m + k.gap),
     oh = k.ch + 2 * (k.m + k.gap),
@@ -27,7 +29,7 @@ export { KIND };
 // ---------------------------------------------------------------- what they are made of
 // What hangs opposite. A pane shows what is behind the person who looks at it, and there the bay goes on: the same hills,
 // clouds and blossom, taken from the picture that coach.js makes of the finished station.
-const MIRROR = `uniform samplerCube env;
+export const MIRROR = `uniform samplerCube env;
   vec3 facing(vec3 r,float l){r.z=-abs(r.z);r.y=r.y*.7+.26;float a=.05*sin(uTime*.021);r.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*r.xz;return min(textureLod(env,r,l).rgb,vec3(2.));}`,
   HASH = 'float hs1(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.547);}',
   // gloss: light the coat throws back is missing from the colour under it
@@ -36,7 +38,7 @@ const MIRROR = `uniform samplerCube env;
   own = { env: shared.uRound };
 // What is printed has to stay readable: a shadow that falls on a board darkens it by a sixth at most, and the board marks
 // the pixels it covers, so that petals pass behind it and never through a letter.
-const SHADE = 'gSun=.84+.16*gSun;';
+export const SHADE = 'gSun=.84+.16*gSun;';
 export const signed = (m, more) => {
   dress(m, more.own || {}, { rim: 1, ...more });
   return Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilZPass: GLN.REPLACE });
@@ -80,7 +82,7 @@ export const paper = signed(lam('#fff', { emissive: '#fff', roughness: 0.9 }), {
     vGl=texelFetch(rigT,ivec2(3,int(pi)),0).a;
     #endif
     `,
-  head: `const vec4 SZ[3]=vec4[3](${KIND.map((k) => `vec4(${[k.ow, k.oh, k.sink, k.gap].map((v) => v.toFixed(2)).join()})`).join()});
+  head: `const vec4 SZ[4]=vec4[4](${KIND.map((k) => `vec4(${[k.ow, k.oh, k.sink, k.gap].map((v) => v.toFixed(2)).join()})`).join()});
     vec2 gP,gZ,gSl;float gFr,gEd,gSd,gFw;vec3 gT,gB,gW;${HASH}${MIRROR}`,
   map: `{vec4 z=SZ[int(vLp.z)];gSd=fract(vLp.z)*1.25;gZ=z.xy;gP=vec2(vLp.x,1.-vLp.y)*z.xy;gFw=fwidth(gP.x);
     gW=normalize(cross(dFdx(vWp),dFdy(vWp)));gW*=sign(dot(gW,cameraPosition-vWp));gT=normalize(cross(vec3(0.,1.,0.),gW));gB=cross(gW,gT);
@@ -105,9 +107,11 @@ export const paper = signed(lam('#fff', { emissive: '#fff', roughness: 0.9 }), {
     // What a visitor sees in the pane: the bay behind them, sky and cloud at the top, blossom under it, gone before the
     // middle. Every case stands at an angle of its own and so shows another piece of it.
     vec2 u=gP/gZ;float ya=(gSd-.6)*2.3+gW.x*2.6+.03*sin(uTime*.05+gSd*9.);
-    vec3 R=min(textureLod(env,normalize(vec3((u.x-.5)*.66+ya+Np.x*2.,.60-1.05*u.y+Np.y*2.,-1.)),.8).rgb,vec3(1.05));
+    vec3 R=min(textureLod(env,normalize(vec3((u.x-.5)*.66+ya+Np.x*2.,.60-1.05*u.y+Np.y*2.,-1.)),vLp.z<3.?1.:2.3).rgb,vec3(1.05));
+    // the blossom over there is lit from this side: it must not lie on a dark sheet like a stain
+    R=mix(R,vec3(.62,.66,.74),.22);
     float hush=(1.-smoothstep(.10,.60,u.y))*(1.-.55*exp(-dot((u-vec2(.5,.42))*vec2(2.6,3.4),(u-vec2(.5,.42))*vec2(2.6,3.4))));
-    vec3 up=R*(.012+.092*hush);
+    vec3 up=R*(.012+.080*hush);
     // the cut edge of the sheet gathers the light and lets it out again as a thin line
     up+=vec3(.50,.60,.62)*(1.-smoothstep(.10,.24+gFw*.5,abs(gEd-.42)))*min(1.,.5/gFw)*(gP.y<gP.x&&gP.y<gZ.y*.5||gP.x<gP.y&&gP.x<gZ.x*.5?1.:.45);
     // petals that fall past on the other side
@@ -133,13 +137,19 @@ export const enamelled = signed(lam('#fff', { emissive: '#fff', roughness: 0.16 
   head: `float gR=0.;${MIRROR}`,
   map: 'totalEmissiveRadiance*=vTint.a;',
   // the glass has run before it set: the skin of an orange
-  normal: `{vec4 a=texture2D(uNoise,vLp.xy*2.3),b=texture2D(uNoise,vLp.xy*7.+.3);vec2 s=(a.rg-.5)*.022+(b.ba-.5)*.012;
-    vec3 y=(viewMatrix*vec4(0.,1.,0.,0.)).xyz,al=normalize(cross(y,normal));normal=normalize(normal+al*s.x+cross(normal,al)*s.y);}`,
+  normal: `{vec4 a=texture2D(uNoise,vLp.xy*2.3),b=texture2D(uNoise,vLp.xy*7.+.3);vec2 s=(a.rg-.5)*.012+(b.ba-.5)*.008;
+    vec3 y=(viewMatrix*vec4(0.,1.,0.,0.)).xyz,al=normalize(cross(y,normal));
+    // every colour is a layer of its own, and the darker one was fired last: its edge stands up by the thickness of a hair
+    #ifdef USE_MAP
+    vec2 px=1./vec2(textureSize(map,0)),fw=fwidth(vMapUv),st=max(px*.8,fw*.55);vec3 L=vec3(.3,.5,.2);
+    s+=vec2(dot(texture2D(map,vMapUv+vec2(st.x,0.)).rgb-texture2D(map,vMapUv-vec2(st.x,0.)).rgb,L),dot(texture2D(map,vMapUv+vec2(0.,st.y)).rgb-texture2D(map,vMapUv-vec2(0.,st.y)).rgb,L))*.42/(1.+.5*fw.x/px.x);
+    #endif
+    normal=normalize(normal+al*s.x+cross(normal,al)*s.y);}`,
   light: SHADE,
   // the sky and the trees opposite lie in it, broad and soft, another piece of them in every plate
-  out: `{vec3 Vw=normalize(cameraPosition-vWp),Nw=inverseTransformDirection(normal,viewMatrix);float c=max(dot(Nw,Vw),0.),f=.085+.55*pow(1.-c,4.);
-    vec3 R=facing(normalize(reflect(-Vw,Nw)*vec3(1.,.4,1.)+vec3(vLp.x*1.6+sin(vWp.x*3.1+vWp.y*1.7)*.4,vLp.y*2.4+.10,0.)),2.);
-    reflectedLight.indirectSpecular=R*f;reflectedLight.directDiffuse*=1.-f;reflectedLight.indirectDiffuse*=1.-f;}`,
+  out: `{vec3 Vw=normalize(cameraPosition-vWp),Nw=inverseTransformDirection(normal,viewMatrix);float c=max(dot(Nw,Vw),0.),f=.115+.55*pow(1.-c,4.);
+    vec3 R=facing(normalize(reflect(-Vw,Nw)*vec3(1.,.4,1.)+vec3(vLp.x*1.6+sin(vWp.x*3.1+vWp.y*1.7)*.4,vLp.y*2.4+.10,0.)),1.7);
+    reflectedLight.indirectSpecular=R*f;reflectedLight.directDiffuse*=1.-1.35*f;reflectedLight.indirectDiffuse*=1.-1.35*f;}`,
 });
 // domed glass in a pin: it throws the sun back from one small place
 export const glass = signed(lam('#fff', { emissive: '#fff', roughness: 0.13 }), {
@@ -171,7 +181,7 @@ export const tube = surf('paint', { rough: 1.1, wear: 0.9, bump: 2.5, dirt: 0.35
 
 // ---------------------------------------------------------------- shapes
 // A closed frame round an opening w x h: rows of [out, z, normal out, normal z], out = 0 at the seal and 1 at the outside.
-const mitred = (w, h, e, U, prof, r = 0.5) => {
+export const mitred = (w, h, e, U, prof, r = 0.5) => {
   const k = 6,
     C = roundRect(w, h, r, k),
     L = [];
@@ -227,6 +237,33 @@ export const flat = (pts, w, h) => {
   for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h + 0.5);
   return g;
 };
+// The same for a plate that is not quite flat: the glass draws it hollow in the kiln (lean < 0), or a button is domed. Only
+// the light knows; the outline and the print stay where they are.
+export const pillow = (pts, w, h, lean, k = 7) => {
+  const n = pts.length,
+    P = [0, 0, 0],
+    N = [0, 0, 1],
+    V = [0.5, 0.5],
+    I = [];
+  for (let j = 1; j <= k; j++)
+    pts.forEach(([a, b], i) => {
+      const f = 1 - Math.pow(1 - j / k, 1.6),
+        x = a * f,
+        y = b * f,
+        // steeper towards the edge
+        q = new THREE.Vector3(lean * (x / (w / 2)) * f * f, lean * (y / (h / 2)) * f * f, 1).normalize();
+      P.push(x, y, 0);
+      N.push(q.x, q.y, q.z);
+      V.push(x / w + 0.5, y / h + 0.5);
+      const c = (j - 1) * n + i + 1,
+        d = (j - 1) * n + ((i + 1) % n) + 1;
+      if (j === 1) I.push(0, c, d);
+      else I.push(c - n, c, d, c - n, d, d - n);
+    });
+  const g = geo(P, N, I);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(V, 2));
+  return g;
+};
 // the seam that a welder lays round the end of a tube: a chain of small overlapping scales
 const weld = (r, b, n = 20) => {
   const P = [],
@@ -260,13 +297,12 @@ export const screw = (rig, on, x, y, z, r, U, tint = '#c9ced6') => {
   rig.add(trim, new THREE.BoxGeometry(R * 1.55, R * 0.26, R * 0.1), [x * U, y * U, z * U + R * 0.66], { on, r: [0, 0, a], tint: '#33363c', worn: 0.2 });
 };
 
-/* One case with its strip, on the node `on` (its middle is the origin). `leaf` is a node of its own for what the colour of
-   the frame does not touch. Returns the two places that are printed. */
-export const build = (rig, sheet, kind, U, on, leaf, res) => {
+/* The case itself, its middle at height cy. `leaf` is a node of its own for what the colour of the frame does not touch.
+   Returns the place that is printed. */
+export const casing = (rig, sheet, kind, U, on, leaf, res, cy = 0) => {
   const K = KIND[kind],
     seed = rnd(),
-    top = K.h / 2,
-    cy = top - K.hc / 2,
+    top = cy + K.hc / 2,
     sink = -K.sink,
     e = K.e,
     // pressed from two parts: the base with its groove, and the bar that snaps over it, rolled at the lip and falling to the seal
@@ -311,6 +347,17 @@ export const build = (rig, sheet, kind, U, on, leaf, res) => {
   // the print
   const pc = sheet.cell(K.ow, K.oh, res);
   rig.add(paper, quad(K.ow, K.oh, U, kind + seed * 0.8), [0, cy * U, sink * U], { on: leaf, cell: pc, still: 1 });
+  // the clips that hold the bar shut, on the top edge
+  for (const s of kind > 2 ? [-1.25, -0.42, 0.42, 1.25] : [-1, 1])
+    rig.add(trim, rbox(6.4 * U, 1.3 * U, 5 * U, 0.45 * U), [s * K.w * 0.3 * U, (top + 0.4) * U, -K.tk * 0.42 * U], { on, tint: '#c4cad3', worn: 0.9 });
+  return pc;
+};
+// One case with its strip, on the node `on` (its middle is the origin). Returns the two places that are printed.
+export const build = (rig, sheet, kind, U, on, leaf, res) => {
+  const K = KIND[kind],
+    e = K.e,
+    top = K.h / 2,
+    pc = casing(rig, sheet, kind, U, on, leaf, res, top - K.hc / 2);
 
   // The strip for the title: a pressed plate, enamelled all round its rolled edge. It hangs under the case on two lugs.
   const roll = 1.5,
@@ -324,8 +371,6 @@ export const build = (rig, sheet, kind, U, on, leaf, res) => {
     screw(rig, leaf, s * (K.w / 2 - 1.15 * e), py - K.ph * 0.12, -0.4, 0.3 * e + 0.2, U);
     // a lug, with the end of its bolt
     rig.add(trim, rbox(7 * U, (HANG + 3) * U, 1.4 * U, 0.4 * U), [s * K.w * 0.3 * U, (top - K.hc - HANG / 2) * U, -3.6 * U], { on: leaf, tint: '#aeb5c0', worn: 0.9 });
-    // the two clips that hold the bar shut, on the top edge
-    rig.add(trim, rbox(6.4 * U, 1.3 * U, 5 * U, 0.45 * U), [s * K.w * 0.3 * U, (top + 0.4) * U, -K.tk * 0.42 * U], { on, tint: '#c4cad3', worn: 0.9 });
   }
   return { paper: pc, strip: sc };
 };
@@ -370,7 +415,7 @@ export const stand = (rig, kind, U, on, rise, y0) => {
 // ---------------------------------------------------------------- pins
 /* A pin of hard enamel: a rim and thin walls of polished metal, and glass that stands domed between them. pts: its outline,
    anticlockwise. cells: how many petals it is divided into, 0 for a plain disc. */
-export const pin = (rig, sheet, pts, R, U, on, res, { cells = 0, glow = 0.12 } = {}) => {
+export const pin = (rig, sheet, pts, R, U, on, res, { cells = 0, glow = 0.12, cell = sheet.cell(R * 2.1, R * 2.1, res) } = {}) => {
   const t = 3 * U,
     lip = Math.max(1.1, R * 0.085) * U,
     body = loft(pts, [[-lip, -t, -1, 0], [0, -t, 0, -1], [0, -t, 1, 0], [0, -0.2 * U, 1, 0], [-lip * 0.1, 0.25 * U, 0.85, 0.5], [-lip * 0.32, 0.55 * U, 0.4, 0.92], [-lip * 0.55, 0.6 * U, 0, 1], [-lip * 0.82, 0.4 * U, -0.5, 0.86], [-lip, 0, -0.9, 0.4], [-lip, -0.6 * U, -1, 0]], { back: true, front: false });
@@ -415,7 +460,6 @@ export const pin = (rig, sheet, pts, R, U, on, res, { cells = 0, glow = 0.12 } =
     }
   const g = geo(P, N, I);
   g.setAttribute('uv', new THREE.Float32BufferAttribute(V, 2));
-  const cell = sheet.cell(R * 2.1, R * 2.1, res);
   rig.add(glass, g, [0, 0, 0], { on, cell, worn: glow });
   for (let i = 0; i < cells; i++) {
     const a = ((i + 0.5) / cells) * 6.28318531 + Math.PI / 2,

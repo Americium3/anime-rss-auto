@@ -3,10 +3,12 @@
 import * as M from './main.js';
 const { L, look, time, ROW, WIDE, STILL, CALM } = M;
 
+// how far left of the stairs the boards on that side are looked at
+export const LEFT = 226;
 // where to stand, in units of the layout: the big sign, the boards left of the stairs, those right of them, the days
 export const stops = {
   show: () => 31 - WIDE * 7 + 190 * (0.86 + WIDE * 0.14) + Math.max(0, L.LW - 1440) * 0.11 + L.IL,
-  left: () => L.VX - 208 * ROW,
+  left: () => L.VX - LEFT * ROW,
   right: () => L.VX + 240 * ROW,
   days: () => L.LW - 90 - L.IR,
 };
