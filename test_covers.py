@@ -91,7 +91,12 @@ class ShellCase(unittest.TestCase):
     def test_files_are_stamped_and_folders_are_not(self):
         html = webui.render_shell()
         self.assertRegex(html, r'import\("/static/station/frame\.js\?v=\d+"\)')
-        self.assertIn('"/static/station/art/"', html)
+        self.assertRegex(html, r'url\("/static/station/art/ui/case\.webp\?v=\d+"\)')
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d) / "index.html"
+            page.write_text('const base = "/static/station/art/";', encoding="utf-8")
+            with mock.patch.object(webui, "_INDEX", page), mock.patch.dict(webui._shell_cache, {"stamp": None}):
+                self.assertIn('"/static/station/art/"', webui.render_shell())
 
     def test_a_change_to_the_scene_is_a_new_build(self):
         with tempfile.TemporaryDirectory() as d:

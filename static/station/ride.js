@@ -1,138 +1,137 @@
-// The way in: you are on the train. Drawn at once, before anything heavy has arrived; arrive.js takes over when the station is ready.
+// The way in: you are on the train. This side of it sets the carriage going (carriage.js, in a worker of its own), writes
+// the display over its door, and hands the picture over to the station when arrive.js says so.
 {
   const $ = document.getElementById('ride'),
-    R = (
-      (s) => () =>
-        (s = (s * 16807) % 2147483647) / 2147483647
-    )(77),
-    cv = (w, h, f) => {
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      f(c.getContext('2d'), w, h);
-      return c;
-    };
-  const bloom = (x, r, c, d) => {
+    L = window.__load,
+    here = document.currentScript.src.replace(/ride\.js.*$/, ''),
+    calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let cv = $.querySelector('canvas'),
+    send = () => {},
+    kill = () => {};
+  const hear = (m) => {
+      if (m.got) L.got(m.got);
+      if (m.up) {
+        $.classList.add('up');
+        // the small picture behind it has done its work, and the station has to be seen through the panes later on
+        setTimeout(() => ($.style.background = 'none'), 320);
+      }
+      if (m.error) console.warn('ride:', m.error);
+      dispatchEvent(new CustomEvent('ride', { detail: m }));
+    },
+    size = () => ({ size: [innerWidth, innerHeight, Math.min(2.5, devicePixelRatio || 1), L.fit(innerWidth, innerHeight)] });
+  const inPage = () =>
+    new Promise((ok) => {
+      const s = document.createElement('script');
+      s.src = here + 'carriage.js';
+      s.onload = () => {
+        send = window.Carriage.run(cv, hear, here + 'art/') || send;
+        ok();
+      };
+      document.head.append(s);
+    });
+  // ---- the display: small lamps, 272 by 35 of them
+  const LW = 272,
+    LH = 35,
+    board = document.createElement('canvas'),
+    x = board.getContext('2d');
+  board.width = LW;
+  board.height = LH;
+  const blossom = (cx, cy, r, c) => {
+    x.fillStyle = c;
     for (let i = 0; i < 5; i++) {
-      x.rotate(1.25664);
+      x.save();
+      x.translate(cx, cy);
+      x.rotate(i * 1.25664);
       x.beginPath();
       x.moveTo(0, 0);
-      x.bezierCurveTo(-r * 0.7, -r * 0.3, -r * 0.62, -r * 0.85, -r * 0.16, -r);
-      x.lineTo(0, -r * 0.86);
-      x.lineTo(r * 0.16, -r);
-      x.bezierCurveTo(r * 0.62, -r * 0.85, r * 0.7, -r * 0.3, 0, 0);
-      x.fillStyle = c;
+      x.bezierCurveTo(-r * 0.75, -r * 0.3, -r * 0.65, -r * 0.95, -r * 0.14, -r);
+      x.lineTo(0, -r * 0.8);
+      x.lineTo(r * 0.14, -r);
+      x.bezierCurveTo(r * 0.65, -r * 0.95, r * 0.75, -r * 0.3, 0, 0);
       x.fill();
+      x.restore();
     }
-    x.fillStyle = d;
-    x.beginPath();
-    x.arc(0, 0, r * 0.2, 0, 7);
-    x.fill();
   };
-  const tones = [
-      ['#c98bc4', '#a968ae'],
-      ['#f2a3c6', '#d96f9f'],
-      ['#ffc6dc', '#f07fab'],
-      ['#fff0f6', '#ff9dc0'],
-    ],
-    stamp = tones.map(([a, b]) =>
-      cv(150, 150, (x) => {
-        for (let i = 0; i < 26; i++) {
-          const q = R() * 6.28,
-            d = Math.sqrt(R()) * 56;
-          x.save();
-          x.translate(75 + Math.cos(q) * d, 75 + Math.sin(q) * d);
-          x.rotate(R() * 6);
-          x.scale(1, 0.6 + R() * 0.4);
-          bloom(x, 13 + R() * 6, a, b);
-          x.restore();
-        }
-      }),
-    );
-  const puff = (x, cx, cy, rx, ry, n) => {
-    for (let t = 0; t < 4; t++)
-      for (let i = 0; i < n * [1, 1.1, 1, 0.7][t]; i++) {
-        const a = R() * 6.28,
-          d = Math.sqrt(R()),
-          px = cx + Math.cos(a) * rx * d - t * rx * 0.05,
-          py = cy + Math.sin(a) * ry * d - (t - 1.2) * ry * 0.16,
-          s = 70 + R() * 70;
-        x.drawImage(stamp[t], px - s / 2, py - s / 2, s, s);
-      }
+  const FACE = 'Lcd, Wenkai, sans-serif';
+  // the largest size at which the words fit
+  const words = (s, max, wide) => {
+    let k = max;
+    do x.font = `${k}px ${FACE}`;
+    while (x.measureText(s).width > wide && --k > 9);
+    return x.measureText(s).width;
   };
-  const trees = cv(2600, 900, (x, w) => {
-    for (const [cx, cy, k] of [
-      [330, 300, 1],
-      [1050, 240, 1.2],
-      [1720, 330, 0.9],
-      [2260, 260, 1.05],
-    ]) {
-      x.strokeStyle = '#4b3346';
-      x.lineCap = 'round';
-      for (const [dx, dy, lw] of [
-        [0, 560, 44],
-        [-120, -20, 24],
-        [110, -50, 24],
-        [20, -120, 20],
-      ]) {
-        x.lineWidth = lw * k;
-        x.beginPath();
-        x.moveTo(cx, cy + (dy > 0 ? 160 : 210));
-        x.quadraticCurveTo(cx + dx * 0.2, cy + 90, cx + dx, cy + dy);
-        x.stroke();
+  let told = '';
+  L.board = ({ label, text, name, at }) => {
+    const col = Math.round(at * 78),
+      now = [label, text, name, col].join('|');
+    if (now === told) return;
+    told = now;
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, LW, LH);
+    x.textBaseline = 'middle';
+    if (!name) {
+      const w = words(text, 24, LW - 12);
+      x.fillStyle = '#ffc24a';
+      x.fillText(text, (LW - w) / 2, 18.5);
+    } else {
+      const a = words(label, 15, 60);
+      x.fillStyle = '#58f0a0';
+      x.fillText(label, 6, 19);
+      words(text, 28, 160 - a);
+      x.fillStyle = '#ffc24a';
+      x.fillText(text, 14 + a, 18.5);
+      // the line, how much of it is behind you, and you
+      x.fillStyle = '#1d3f58';
+      x.fillRect(176, 22, 78, 3);
+      x.fillStyle = '#39b4ff';
+      x.fillRect(176, 22, col, 3);
+      for (const k of [0, 26, 52]) {
+        x.fillStyle = k <= col ? '#d9f1ff' : '#3c6079';
+        x.fillRect(175 + k, 21, 5, 5);
       }
-      puff(x, cx, cy, 290 * k, 170 * k, 46);
+      blossom(258, 23, 9, '#ff7fae');
+      x.fillStyle = '#f4fbff';
+      x.fillRect(168 + col, 9, 17, 8);
+      x.fillStyle = '#39b4ff';
+      x.fillRect(168 + col, 14, 17, 2);
+      x.fillStyle = '#18303f';
+      for (const k of [2, 7, 12]) x.fillRect(168 + col + k, 10, 3, 3);
     }
-  });
-  const mass = cv(2000, 1000, (x, w, h) => {
-    x.fillStyle = '#f4b0cd';
-    x.fillRect(260, 0, w - 520, h);
-    for (let t = 0; t < 4; t++)
-      for (let i = 0; i < 330; i++) {
-        const px = R() * w,
-          e = Math.min(px, w - px) / 260;
-        if (R() > e) continue;
-        const s = 120 + R() * 130;
-        x.drawImage(stamp[t], px - s / 2, R() * h - s / 2, s, s);
-      }
-  });
-  const grass = cv(1200, 260, (x, w, h) => {
-    const g = x.createLinearGradient(0, 40, 0, h);
-    g.addColorStop(0, '#a9dc5c');
-    g.addColorStop(1, '#4fa63f');
-    x.fillStyle = g;
-    x.fillRect(0, 60, w, h);
-    for (let i = 0; i < 900; i++) {
-      x.fillStyle = ['#c4ea74', '#7cc24e', '#5fb045'][i % 3];
-      const a = R() * w,
-        b = 40 + R() * 60;
-      x.fillRect(a, b, 26 + R() * 50, 3);
-    }
-    for (let i = 0; i < 120; i++) {
-      x.fillStyle = ['#fff', '#ffd21e', '#ff8ab5'][i % 3];
-      x.fillRect(R() * w, 60 + R() * 150, 16 + R() * 14, 5);
-    }
-  });
-  const url = (c) => `url(${c.toDataURL('image/webp', 0.86)})`;
-  for (const [k, c] of [
-    ['trees', trees],
-    ['grass', grass],
-    ['mass', mass],
-  ])
-    $.querySelector('.' + k).style.backgroundImage = url(c);
-  // straps, seats and the line map
-  const strap = (x) =>
-    `<g class="strap" style="transform-origin:${x}px 60px;animation-delay:${-(Math.abs(x) % 7) / 6}s"><path d="M${x - 5} 58h10l3 74h-16z" fill="#fffdf8" stroke="#d8d2ca" stroke-width="1.5"/><path d="M${x} 128l23 40q3 7-6 7h-34q-9 0-6-7z" fill="none" stroke="#4aa9e6" stroke-width="9" stroke-linejoin="round"/><path d="M${x - 23} 172h46" stroke="#a5d8f7" stroke-width="3"/></g>`;
-  const straps = [];
-  for (let x = 420; x < 1700; x += 96) straps.push(strap(x), strap(-x));
-  $.querySelector('.straps').innerHTML = straps.join('');
-  const seat = (s) => {
-    let o = '';
-    for (let i = 0; i < 9; i++) {
-      const x = s > 0 ? 400 + i * 150 : -550 - i * 150;
-      o += `<rect x="${x}" y="604" width="146" height="190" rx="24" fill="url(#moq)"/><rect x="${x}" y="604" width="146" height="190" rx="24" fill="url(#seatsh)"/><rect x="${x + 20}" y="596" width="106" height="46" rx="12" fill="#fdfcf8"/><rect x="${x - 1}" y="782" width="148" height="62" rx="22" fill="#2b86cf"/><rect x="${x + 6}" y="786" width="134" height="16" rx="8" fill="#5cb3ee"/>`;
-    }
-    return o;
+    createImageBitmap(board).then((led) => send({ led }, [led]));
   };
-  $.querySelector('.seats').innerHTML = seat(1) + seat(-1);
+  if (!document.body.classList.contains('plain')) {
+    const base = here + 'art/',
+      onPage = () => inPage().then(() => (send({ calm, ...size() }), (told = ''), L.show?.()));
+    if (cv.transferControlToOffscreen && window.Worker && !L.inPage) {
+      const w = new Worker(here + 'carriage.js'),
+        off = cv.transferControlToOffscreen();
+      let given = false;
+      w.onmessage = ({ data }) => {
+        if (!data.none) return hear(data);
+        // a browser that lends a worker a canvas but no way to draw on it: the page takes a new one and draws by itself
+        if (given) return;
+        given = true;
+        w.terminate();
+        kill = () => {};
+        cv.replaceWith((cv = cv.cloneNode()));
+        onPage();
+      };
+      w.onerror = (e) => console.warn('ride:', e.message);
+      send = (m, t) => w.postMessage(m, t || []);
+      kill = () => setTimeout(() => w.terminate(), 400);
+      send({ canvas: off, base, calm, ...size() }, [off]);
+    } else onPage();
+    const fit = () => send(size());
+    addEventListener('resize', fit);
+    window.__ride = {
+      send: (m) => send(m),
+      end() {
+        removeEventListener('resize', fit);
+        send({ end: 1 });
+        kill();
+        send = () => {};
+      },
+    };
+    document.fonts.load('20px Lcd', '站').then(() => ((told = ''), L.show?.()));
+  }
 }

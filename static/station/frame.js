@@ -1,56 +1,65 @@
 // The loop, and the one door between the page and the scene.
 import * as M from './main.js';
-import {
-  EffectComposer,
-  RenderPass,
-  UnrealBloomPass,
-  ShaderPass,
-  OutputPass,
-  WebGLRenderTarget,
-  HalfFloatType,
-  Vector2,
-} from './vendor/three.js';
+import { Lens } from './lens.js';
+import { tidy } from './kit.js';
+import { drawSun } from './light.js';
+import { flow, under, size as sizeWater } from './water.js';
+import './quay.js';
+import './line.js';
 import './nature.js';
-import './town.js';
-import { update, printed } from './signs.js';
+import './stop.js';
+import './train.js';
+import { update, printed, sheet, pole } from './signs.js';
+import { RIGS, weld } from './rig.js';
 import { point } from './touch.js';
-import { approach } from './arrive.js';
-const { scene, cam, renderer, DPR, time, STILL, water, L, Q } = M;
+import { to } from './walk.js';
+import { approach, away } from './arrive.js';
+const { scene, cam, renderer, DPR, time, STILL, L, Q, QL } = M;
 
-const comp = new EffectComposer(
-  renderer,
-  new WebGLRenderTarget(L.W * DPR, L.H * DPR, { type: HalfFloatType, samples: 4 }),
-);
-comp.setPixelRatio(DPR);
-comp.setSize(L.W, L.H);
-comp.addPass(new RenderPass(scene, cam));
-comp.addPass(new UnrealBloomPass(new Vector2(L.W / 2, L.H / 2), 0.2, 0.6, 1.22));
-// a little more colour, and a breath of sunlight from the upper left
-comp.addPass(
-  new ShaderPass({
-    uniforms: { tDiffuse: { value: null } },
-    vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D tDiffuse;varying vec2 u;
-      void main(){
-        vec3 c=texture2D(tDiffuse,u).rgb;
-        float l=dot(c,vec3(.2126,.7152,.0722));
-        c=mix(vec3(l),c,1.10);
-        c+=vec3(1.,.96,.86)*.05*smoothstep(1.1,.0,distance(u,vec2(.02,1.05)));
-        gl_FragColor=vec4(c,1.);
-      }`,
-  }),
-);
-comp.addPass(new OutputPass());
-
-let frames = 0;
+weld();
+tidy();
+let pr = DPR;
+const lens = new Lens(renderer, QL),
+  fit = () => {
+    const w = Math.round(L.W * pr),
+      h = Math.round(L.H * pr);
+    lens.size(w, h);
+    sizeWater(w, h);
+  };
+fit();
 const ticks = window.__tick;
-const draw = () => {
-  renderer.shadowMap.needsUpdate = STILL || !(frames++ & 1);
-  water.material.uniforms.t.value = time.value;
-  for (const f of ticks) f(time.value);
-  comp.render();
+// every view of a frame shows the same moment, so where things stand is worked out once
+scene.matrixWorldAutoUpdate = false;
+const paint = () => {
+  const all = STILL && !window.__one;
+  scene.updateMatrixWorld();
+  sheet.flush();
+  for (const r of RIGS) r.sync();
+  lens.time('sun', () => drawSun(renderer, scene, all || window.__train.moving));
+  lens.time('sea', flow);
+  lens.time('under', () => under(all));
+  renderer.autoClear = false;
+  lens.moved = window.__train.moving && window.__train.step;
+  lens.time('first', () => lens.first(scene, cam));
+  lens.time('ao', () => lens.shade());
+  lens.time('shadow', () => lens.shadow());
+  lens.time('main', () => {
+    renderer.setRenderTarget(lens.main);
+    if (lens.ao) renderer.clear(true, false, false);
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(null);
+  });
+  renderer.autoClear = true;
+  lens.time('lens', () => lens.finish());
 };
-renderer.shadowMap.autoUpdate = false;
+const ROUNDS = +(Q.get('rounds') ?? 24);
+const draw = () => {
+  for (const f of ticks) f(time.value);
+  // both shades are gathered a little at a time, so a still picture needs a few rounds
+  if (STILL && QL.ao && !window.__one) for (let i = 0; i < ROUNDS; i++) paint();
+  paint();
+};
+window.__lens = lens;
 
 // ---------------------------------------------------------------- the page's side of the door
 let told = 0;
@@ -65,13 +74,23 @@ const Station = {
     if (told++) return;
     const t0 = performance.now();
     while (!printed() && performance.now() - t0 < 2500) await new Promise((r) => setTimeout(r, 40));
+    // the signs are up: what the train's paint and glass reflect is the finished station
+    window.__train.reflect();
     if (walk) window.__draw(at);
     else draw();
     window.__load.done();
     document.body.dataset.ready = 1;
   },
   point,
+  walk: to,
   approach,
+  // where the cabinets are clamped to the pole of days, in pixels: how far its middle is from the right edge, and how
+  // far down it is bare
+  pole: () => {
+    const p = pole.stands.clone().project(cam),
+      q = pole.gap.clone().project(cam);
+    return { right: (1 - p.x) * 0.5 * innerWidth, bare: (1 - q.y) * 0.5 * innerHeight };
+  },
 };
 // for a bench: with ?t=<seconds> nothing moves by itself, and this walks the station to a moment and draws it
 window.__draw = (t) => {
@@ -87,30 +106,43 @@ window.Station = Station;
 dispatchEvent(new Event('station'));
 
 // ---------------------------------------------------------------- the loop
-let pr = DPR;
 if (!STILL) {
-  // a machine that cannot keep up gets fewer pixels, not fewer frames
+  // A machine that cannot keep up gets fewer pixels, not fewer frames. The best time to find out is the ride, while
+  // only a little of the station is to be seen; the ride costs something itself, so one step is given back after it. A
+  // quick machine that only stumbled while it was loading gets everything back.
   let slow = 0,
-    n0 = 0;
-  setInterval(() => {
-    const fps = n0 / 2;
-    n0 = 0;
-    if (document.hidden || time.value < 4) return;
-    slow = fps < 40 ? slow + 1 : 0;
-    if (slow > 1 && pr > 0.7) {
-      pr = Math.max(0.7, pr * 0.8);
+    n0 = 0,
+    was = 0,
+    since = 0;
+  // On a wide screen even half the pixels are plenty, and a graphics chip that is built in needs that.
+  const full = pr,
+    least = Math.min(full, L.W > 1800 ? 0.5 : 0.7),
+    sharp = (k) => {
+      pr = Math.max(least, Math.min(full, pr * k));
       renderer.setPixelRatio(pr);
-      comp.setPixelRatio(pr);
+      fit();
       slow = 0;
-    }
-  }, 2000);
-  const LAG = +(Q.get('lag') || 0.05);
-  let last = performance.now();
+    };
+  addEventListener('arrived', () => pr < full && sharp(was > 50 ? full / pr : 1.25), { once: true });
+  setInterval(() => {
+    const fps = (was = n0);
+    n0 = 0;
+    // no picture at all in a second is a page that nobody sees, not a slow one
+    if (document.hidden || !fps || !told || ++since < 2) return;
+    slow = fps < 40 ? slow + 1 : 0;
+    if (slow > (window.__settled ? 3 : 1) && pr > least) sharp(fps < 20 ? 0.6 : 0.8);
+  }, 1000);
+  const LAG = +(Q.get('lag') || 0);
+  let last = performance.now(),
+    turn = 0;
   renderer.setAnimationLoop((n) => {
-    time.value += Math.max(0, Math.min(LAG, (n - last) / 1000));
+    // the ride keeps to the clock even where the frames are few
+    time.value += Math.max(0, Math.min(LAG || (window.__settled ? 0.05 : 0.12), (n - last) / 1000));
     last = n;
     n0++;
-    draw();
+    // before the brake nothing of the station can be seen: now and then a picture, so that all is warm when it comes
+    if (away() && ++turn % 5) for (const f of ticks) f(time.value);
+    else draw();
   });
 }
 let wait;
@@ -120,8 +152,7 @@ addEventListener('resize', () => {
     if (!innerWidth || !innerHeight) return;
     M.measure();
     renderer.setSize(L.W, L.H);
-    comp.setSize(L.W, L.H);
-    water.getRenderTarget().setSize(Math.round(L.W * pr * 0.75), Math.round(L.H * pr * 0.75));
+    fit();
     for (const f of M.fits) f(L);
     if (STILL) draw();
   }, 60);

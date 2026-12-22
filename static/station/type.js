@@ -84,12 +84,29 @@ export const title = (x, s, a, b, w, h, size, c, o = {}) => {
   const sp = o.sp && n > 1 && n <= 4 ? o.sp : 0,
     full = x.measureText(s).width + sp * n;
   const k = w / full;
-  if (k >= 0.7 || n < 3) return text(x, s, a, b, size * Math.min(1, k), c, { sp, f });
+  // what hangs below the line (the tail of a j) or rises above it counts: the ink sits in the middle of the box, not the line
+  const mid = (l1, l2, z, gap) => {
+    set(x, z, f);
+    const q = x.measureText('国'),
+      dy = (q.actualBoundingBoxAscent - q.actualBoundingBoxDescent) / 2,
+      up = x.measureText(l1).actualBoundingBoxAscent - dy + gap,
+      down = x.measureText(l2).actualBoundingBoxDescent + dy + gap;
+    return { tall: up + down, off: Math.max(-0.2 * z, Math.min(0.2 * z, (up - down) / 2)) };
+  };
+  if (k >= 0.7 || n < 3) {
+    const z = size * Math.min(1, k);
+    return text(x, s, a, b + mid(s, s, z, 0).off, z, c, { sp, f });
+  }
   const two = halves(x, s),
     min = size * (o.min || 0.36);
   if (!two) return text(x, s, a, b, Math.max(min, size * k), c, { f, max: w });
-  const z = Math.max(min, Math.min(size * 0.8, h * 0.47, (size * w) / two.w));
+  let z = Math.max(min, Math.min(size * 0.8, h * 0.485, (size * w) / two.w));
+  const ink = mid(two.a, two.b, z, z * 0.53);
+  if (ink.tall > h) z *= h / ink.tall;
   set(x, z, f);
-  text(x, clip(x, two.a, w), a, b - z * 0.53, z, c, { f });
-  text(x, clip(x, two.b, w), a, b + z * 0.53, z, c, { f });
+  const la = clip(x, two.a, w),
+    lb = clip(x, two.b, w),
+    y = b + mid(la, lb, z, z * 0.53).off;
+  text(x, la, a, y - z * 0.53, z, c, { f });
+  text(x, lb, a, y + z * 0.53, z, c, { f });
 };

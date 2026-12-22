@@ -3,9 +3,9 @@
 
 Run:  python test_now_line_css.py       (stdlib unittest, reads static/index.html)
 
-The struck rule (.now-line::after, a 1px gradient) is information and has to be
+The struck rule (.now-line::after, a thin pink bar) is information and has to be
 drawn. A later rule once reused the same pseudo-element for the time reading,
-which replaced the gradient with a paper-coloured label in a 1px-high box. The
+which replaced the bar with a paper-coloured label in a 1px-high box. The
 cascade is merged here in source order the way a browser would for plain rules.
 """
 from __future__ import annotations
@@ -54,9 +54,9 @@ def _merged(selector: str) -> dict:
 
 
 class NowLineCase(unittest.TestCase):
-    def test_rule_keeps_its_gradient(self):
+    def test_rule_keeps_its_colour(self):
         after = _merged(".now-line::after")
-        self.assertIn("linear-gradient", after.get("background", ""))
+        self.assertEqual(after.get("background"), "var(--deep)")
         self.assertEqual(after.get("content"), '""')
         self.assertNotIn("position", after)
 
