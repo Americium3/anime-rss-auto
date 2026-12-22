@@ -162,10 +162,12 @@ class HeldDeletion(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def sweep(self):
+    RULES = {"x:/bangumi/2026.10/fool night": {"affectedFeeds": []}}
+
+    def sweep(self, rules=RULES):
         with mock.patch.object(core, "qb_get_json", return_value=[self.RAW]), \
              mock.patch.object(core, "existing_rules", return_value={}), \
-             mock.patch.object(core, "rules_by_savepath", return_value={}), \
+             mock.patch.object(core, "rules_by_savepath", return_value=rules), \
              mock.patch.object(core, "keyword_hits", return_value=({}, set())), \
              mock.patch.object(core, "load_manual_imports", return_value={}), \
              mock.patch.object(core, "_rss_articles_by_feed", return_value={}), \
@@ -212,6 +214,30 @@ class HeldDeletion(unittest.TestCase):
         core.save_held(held)
         n, calls = self.sweep()
         self.assertEqual((n, calls), (0, []))
+
+    def test_a_finished_show_keeps_its_files(self):
+        """战车椅子, 2026-12-21: marked 看过, its raw-bucket rule removed in the same
+        pass, and the eleven raws it had asked for were next in line to be deleted."""
+        put_verdict("release:" + "c" * 40, subs="none", pack="season")
+        for enabled in (True, False):
+            with mock.patch.dict(core.LLM, {"enabled": enabled}):
+                self.assertEqual(self.sweep(rules={}), (0, []))
+        self.assertEqual(core.load_held(), {})
+
+    def test_a_hold_is_undone_once_the_rule_is_gone(self):
+        self.sweep()
+        self.assertIn("c" * 40, core.load_held())
+        n, calls = self.sweep(rules={})
+        self.assertEqual((n, calls), (0, ["/api/v2/torrents/start"]))
+        self.assertEqual(core.load_held(), {})
+
+    def test_the_users_keep_outlives_the_rule(self):
+        self.sweep()
+        held = core.load_held()
+        held["c" * 40]["state"] = "kept"
+        core.save_held(held)
+        self.assertEqual(self.sweep(rules={}), (0, []))
+        self.assertEqual(core.load_held()["c" * 40]["state"], "kept")
 
     def test_with_the_model_off_the_rules_act_alone(self):
         with mock.patch.dict(core.LLM, {"enabled": False}):

@@ -6295,13 +6295,31 @@ def _model_agrees_to_delete(t: dict, raw: bool, pack: bool, title: str,
     return False
 
 
+def _release_hold(t: dict, held: dict, dry_run: bool) -> None:
+    """Undo a hold the sweep no longer stands behind (a user's 保留 stays on record)."""
+    h = (t.get("hash") or "").lower()
+    if held.get(h, {}).get("state") in (None, "kept"):
+        return
+    print(f"  hard-reject: 放回 {t.get('name')}（这部番的规则已经不在，文件留着）")
+    if dry_run:
+        return
+    try:
+        qb_start(h)
+    except Exception as ex:  # noqa: BLE001
+        print(f"     ! 恢复失败: {ex}")
+        return          # still held: the next pass tries again
+    held.pop(h)
+
+
 def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = False) -> int:
     """删掉命中生肉硬拒绝标记的种子（含文件），无条件、不参与版本排序。
 
     针对 mikan 交叉发布进来的无中文字幕生肉（Netflix/Amazon/… 双语版），以及
     漏进规则 feed 的整季/合集包（见 _is_batch_pack；手动导入的除外）。只动
     SKIP_BEFORE_SEASON 之后的番；无法判定季度的一律不碰（守旧番红线）；订了生肉桶
-    的番整番不碰（见 RAW_SUBGROUP_IDS——那是点名要的，不是漏进来的）。与
+    的番整番不碰（见 RAW_SUBGROUP_IDS——那是点名要的，不是漏进来的）；没有规则的
+    文件夹也不碰：看完一部番会删掉它的规则、留下文件，而「订的是生肉桶」只写在规则
+    里，规则一走，点名要的整季就全成了「漏进来的生肉」（2026-12-21 战车椅子）。与
     prefer_variant_dedup 互补：那个按优先级留一版删其余，这个是「见到就删」。
     """
     _HARD_REJECTED_NAMES.clear()
@@ -6338,7 +6356,12 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
         if t["hash"].lower() in manual_hashes:
             continue  # 主人亲手粘的种子：生肉标记与合集包都不删（点名要的就是它）
         sp = (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
-        if rule_wants_raw(rule_by_path.get(sp)):
+        rdef = rule_by_path.get(sp)
+        if rdef is None:
+            # 没有规则就不会再漏进来；之前误扣的放回去接着做种
+            _release_hold(t, held, dry_run)
+            continue
+        if rule_wants_raw(rdef):
             continue  # 这番订的就是生肉桶 -> 删的正是点名要的东西
         if _is_keyword_hit(t, kw_paths, kw_hashes):
             continue  # 主人用关键词点名要的版本，生肉标记也不删
