@@ -1,7 +1,7 @@
 // Takes strips of the station for the ride: some of the things in it, on nothing, seen square from the line.
 import * as M from '/static/station/main.js';
 import * as T from '/static/station/trees.js';
-import { raw, pass } from '/static/station/kit.js';
+import { raw, pass, shared } from '/static/station/kit.js';
 const { THREE, scene, renderer, cam } = M;
 window.__strip = async (name, pick, { w, h, x, y, z, f = 864.44, units, hy = 330, tall = 900, cx = 0.5, yaw = -Math.PI / 2, near = 0.1, gain = 0.6 }) => {
   const seen = new Map();
@@ -30,8 +30,12 @@ window.__strip = async (name, pick, { w, h, x, y, z, f = 864.44, units, hy = 330
   const a = renderer.getClearAlpha(), ac = renderer.autoClear;
   renderer.setClearColor(0, 0);
   renderer.autoClear = true;
+  // the shade kept for the screen belongs to another view
+  const ok = shared.uAOk.value, keep = [ok.z, ok.w];
+  ok.z = ok.w = 0;
   renderer.setRenderTarget(rt);
   renderer.render(scene, c);
+  [ok.z, ok.w] = keep;
   const m = raw(`precision highp float;uniform sampler2D s;in vec2 u;out vec4 c;void main(){vec4 q=texture(s,u);q.rgb/=max(q.a,.004);c=vec4(pow(clamp(q.rgb*${gain.toFixed(3)},0.,1.),vec3(1./2.2)),q.a);}`, { s: { value: rt.texture } });
   pass(out, m);
   const px = new Uint8Array(w * h * 4);

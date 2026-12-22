@@ -6,6 +6,7 @@
 // its light in two parts, everything but the sun and the sun alone, so that the shadows of the trees can run over it.
 // Lengths are in units: 900 of them over the height of a wide window, 0 in the middle, the horizon at 390.
 {
+  const STAND = 1.75; // from where the second set of pictures of the carriage was taken
   const VS = 'in vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
   const HEAD = '#version 300 es\nprecision highp float;precision highp sampler2D;';
   // the wall behind the viewer, which nobody sees: the sun comes in through its windows and between the trees
@@ -25,7 +26,7 @@ float sunny(vec2 q){float x=q.x+road;
   const ROOM = `${HEAD}${LIGHT}
 uniform vec2 size,sway;uniform vec4 fit;uniform vec4 pic;uniform float tilt,dolly,open,horizon,mass,cutx,fade,speed,wake,on,dim;
 uniform float ang[18];
-uniform sampler2D day,sun,hide,deep,leaf,strap,far,mid,wall,led;uniform vec2 ledpx;out vec4 o;
+uniform sampler2D day,sun,hide,deep,leaf,strap,far,mid,wall,led,day2,sun2,hide2,deep2;uniform float second;uniform vec2 ledpx;out vec4 o;
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 vec3 tone(vec3 c){vec3 s=.72+.28*(1.-exp(-(c-.72)/.28));c=mix(c,s,step(.72,c));return mix(12.92*c,1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055,step(.0031308,c));}
 vec4 lay(vec3 c,float a){return vec4(tone(max(c,0.)/max(a,.02))*a,a);}
@@ -61,6 +62,33 @@ vec4 outside(vec2 u){float h=horizon-u.y,run=speed/60.*.55;
     f.x-=clamp(f.x,-len,len);float a=(1.-smoothstep(R*.35,R+px,length(f*vec2(1.,1.5))))*step(.5,h1(id+5.5))*min(1.,2.6*R/(R+len))*(1.-.7*smoothstep(0.,1.,abs(fract(g.x)-.25-.5*h1(id))*(210.-i*40.)/(len+R)));
     c=over(vec4(vec3(1.,.82,.88)*a,a)*.9,c);}
   return c;}
+// the display in its case over the door: small lamps behind smoked glass
+vec4 screen(vec4 a,vec2 q){vec2 e=vec2((q.x+203.9)/407.8,(q.y-96.8)/52.4);
+  if(e.x>0.&&e.x<1.&&e.y>0.&&e.y<1.){vec2 t=e*ledpx,f=fract(t)-.5;float dot_=1.-smoothstep(.26,.52,length(f)),px=ledpx.x/407.8/fit.x,z=1.-smoothstep(.36,.62,px);
+    vec3 l=textureLod(led,(floor(t)+.5)/ledpx,0.).rgb;vec3 sm=texture(led,e).rgb;a.rgb*=.42;l=mix(lin(sm),lin(l)*dot_*1.75,z);
+    a.rgb+=tone(l*1.15*on+vec3(.006,.007,.010)*mix(1.,dot_*2.,z));}
+  return a;}
+// what stands at one point of the pictures; w: where in them, and how far away. q: the same as seen from the first place
+vec4 wall1(vec3 w,vec2 q,float DAY,float SUN){w.y=min(w.y,.998);
+  float al=smoothstep(.02,.98,texture(hide,w.xy).r);vec2 m=vec2(q.x,390.-q.y)*w.z/864.44+vec2(0,1.25)+vec2(-.3488,.3953)*(w.z+.25);
+  vec3 d=lin(texture(day,w.xy).rgb)*DAY;
+  // with the doors open the platform's light comes in over the floor
+  d*=1.+open/185.*.55*exp(-pow(q.x/260.,2.)-pow((q.y-800.)/210.,2.));
+  return screen(lay(d+lin(texture(sun,w.xy).rgb)*SUN*sunny(m),al),q);}
+vec4 wall2(vec3 w,vec2 q,float DAY,float SUN){w.y=min(w.y,.998);
+  float al=smoothstep(.02,.98,textureLod(hide2,w.xy,0.).r);vec2 m=vec2(q.x,390.-q.y)*w.z/864.44+vec2(0,1.25)+vec2(-.3488,.3953)*(w.z+.25);
+  vec3 d=lin(textureLod(day2,w.xy,0.).rgb)*DAY;
+  // with the doors open the platform's light comes in over the floor
+  d*=1.+open/185.*.55*exp(-pow(q.x/260.,2.)-pow((q.y-800.)/210.,2.));
+  return screen(lay(d+lin(textureLod(sun2,w.xy,0.).rgb)*SUN*sunny(m),al),q);}
+// the first thing in the way of a line of sight, looked up in the pictures taken from s metres further on. ok is 0 where
+// those pictures could not see it
+struct Hit{vec2 w;float D,ok;};
+vec2 from(vec2 v,float D,float s){vec2 q=vec2(0,390)+(v-vec2(0,390))*max(0.,(D-dolly)/(D-s));return s>0.?vec2(.5+q.x/2560.,q.y/900.):vec2(.5+q.x/pic.x,(q.y+pic.z)/pic.y);}
+Hit seek(sampler2D t,vec2 v,float s){float a=max(dolly+.04,s>0.?s+.3:.5),o=a,b=a;vec2 w;
+  for(int i=0;i<=26;i++){b=mix(o,2.98,float(i)/26.);if(textureLod(t,from(v,b,s),0.).r*2.42+.55<b)break;a=b;}
+  for(int i=0;i<6;i++){float m=.5*(a+b);if(textureLod(t,from(v,m,s),0.).r*2.42+.55<m)b=m;else a=m;}
+  w=from(v,b,s);return Hit(w,b,(1.-smoothstep(.03,.12,b-textureLod(t,w,0.).r*2.42-.55))*step(0.,w.x)*step(w.x,1.)*step(0.,w.y)*step(w.y,1.));}
 void main(){
   vec2 s=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y),u=vec2((s.x-size.x*.5)/fit.x,(s.y-fit.y)/fit.x);
   grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
@@ -85,27 +113,17 @@ void main(){
   c=over(a,c);
   // the room
   q=NEAR(2.9);vec2 w=vec2(.5+q.x/pic.x,(q.y+pic.z)/pic.y);
-  // stepping forward: along the line of sight from near to far, until something stands there
-  if(dolly>.01){float a=max(.5,dolly+.04),b=a;
-    #define AT(D) {q=NEAR(D);w=vec2(.5+q.x/pic.x,(q.y+pic.z)/pic.y);}
-    for(int i=0;i<=26;i++){b=mix(max(.5,dolly+.04),2.98,float(i)/26.);AT(b)if(textureLod(deep,w,0.).r*2.42+.55<b)break;a=b;}
-    for(int i=0;i<5;i++){float m=.5*(a+b);AT(m)if(textureLod(deep,w,0.).r*2.42+.55<m)b=m;else a=m;}
-    AT(b)}
-  if(w.x>0.&&w.x<1.&&w.y<1.){
-    float al=smoothstep(.02,.98,texture(hide,w).r);
-    float D=texture(deep,w).r*2.42+.55;vec2 m=vec2(q.x,390.-q.y)*D/864.44+vec2(0,1.25);m+=vec2(-.3488,.3953)*(D+.25);
-    vec3 d=lin(texture(day,w).rgb)*DAY;
-    // with the doors open the platform's light comes in over the floor
-    d*=1.+open/185.*.55*exp(-pow(q.x/260.,2.)-pow((q.y-800.)/210.,2.));
-    d+=lin(texture(sun,w).rgb)*SUN*sunny(m);
-    a=lay(d,al);
-    // the display in its case over the door: small lamps behind smoked glass
-    vec2 e=vec2((q.x+203.9)/407.8,(q.y-96.8)/52.4);
-    if(e.x>0.&&e.x<1.&&e.y>0.&&e.y<1.){vec2 t=e*ledpx,f=fract(t)-.5;float dot_=1.-smoothstep(.26,.52,length(f)),px=ledpx.x/407.8/fit.x,z=1.-smoothstep(.36,.62,px);
-      vec3 l=textureLod(led,(floor(t)+.5)/ledpx,0.).rgb;vec3 sm=texture(led,e).rgb;a.rgb*=.42;l=mix(lin(sm),lin(l)*dot_*1.75,z);
-      a.rgb+=tone(l*1.15*on+vec3(.006,.007,.010)*mix(1.,dot_*2.,z))*vec3(1.);}
+  // Stepping forward: along the line of sight from near to far, until something stands there. The nearer one gets to the
+  // doors, the more is taken from a second set of pictures, seen from ${STAND} m further on, and each set fills in what the
+  // other could not see from its own place.
+  if(dolly<=.01){if(w.x>0.&&w.x<1.&&w.y<1.03)c=over(wall1(vec3(w,texture(deep,w).r*2.42+.55),q,DAY,SUN),c);}
+  else{
+    Hit A=seek(deep,v,0.),B=Hit(vec2(0),1.,0.);float two=0.;
+    if(second>.5&&dolly>.3){B=seek(deep2,v,${STAND.toFixed(2)});two=B.ok*max(smoothstep(.45,.95,dolly),1.-A.ok);}
+    vec4 a=vec4(0);
+    if(two<1.&&A.w.x>0.&&A.w.x<1.&&A.w.y<1.03)a=wall1(vec3(A.w,texture(deep,A.w).r*2.42+.55),NEAR(A.D),DAY,SUN);
+    if(two>0.)a=mix(a,wall2(vec3(B.w,textureLod(deep2,B.w,0.).r*2.42+.55),NEAR(B.D),DAY,SUN),two);
     c=over(a,c);}
-  else if(w.y>=1.)c=vec4(.55,.56,.57,1);
   // the straps, each hanging from its own place on the rail
   q=NEAR(2.3);
   float ix=round((abs(q.x)/375.83-1.16)/.36);sd=q.x<0.?-1.:1.;
@@ -169,7 +187,7 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
     for (let i = 0; i < 260; i++) dots.push((rnd() - 0.5) * 6.8, -2.1 + rnd() * 1.9, rnd() * 2.1, rnd());
     const dust = buf(dots, 4);
     // ---- the pictures. Until one is there its place is held by a single dark or clear point.
-    const NAMES = ['day', 'sun', 'hide', 'deep', 'leaf', 'strap', 'far', 'mid', 'near', 'wall', 'led'],
+    const NAMES = ['day', 'sun', 'hide', 'deep', 'leaf', 'strap', 'far', 'mid', 'near', 'wall', 'led', 'day2', 'sun2', 'hide2', 'deep2'],
       T = {},
       aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     NAMES.forEach((n, i) => {
@@ -194,6 +212,7 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
       F = { s: 1, y: 0, tall: false },
       set = null,
       ready = false,
+      near = false,
       dead = false,
       up = 0;
     const get = async (n, file, o) => {
@@ -221,6 +240,10 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
           get('wall', 'mass'),
           get('sun', k + '-sun'),
         ]);
+        // the same carriage seen from close to the doors, for the way out. An upright window never sees that far to the sides.
+        if (k !== 'w') return;
+        await Promise.all([get('day2', 'n-day'), get('sun2', 'n-sun'), get('hide2', 'n-cut', { one: 1 }), get('deep2', 'n-deep', { one: 1, mips: 0 })]);
+        near = true;
       };
 
     // ---- the ride itself
@@ -297,6 +320,7 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
       f('cutx', S.u < 0 ? 1e6 : mass);
       f('on', 1);
       f('dim', 1);
+      f('second', near ? 1 : 0);
       f('ledpx', 272, 35);
       gl.uniform1fv(U.ang, swing.map((s) => s.a));
       NAMES.forEach((n, i) => U[n] && gl.uniform1i(U[n], i));
