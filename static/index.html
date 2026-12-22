@@ -415,7 +415,9 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 
 @media (max-width: 900px) {
   html { font-size: 14px; }
-  .shut { top: -.7rem; right: -.5rem; }
+  .shut { top: -.7rem; right: -.1rem; }
+  /* what is drawn small still takes a whole fingertip */
+  .up { min-height: 44px; } .show-links .ticket::before { content: ""; position: absolute; inset: calc((100% - 46px) / 2) -.2rem; }
   .btn, .gpick-btn, .seg button, .fchip, .gopt { min-height: 44px; } .btn, .btn.small, .gpick-btn { padding-top: 0; padding-bottom: 0; line-height: 44px; } .btn:active, .btn.small:active { padding-top: .1rem; padding-bottom: 0; }
   #cardsheet { width: calc(100vw - 1.6rem); } #cardsheet .card { --k: .62; padding: 1.2rem 1.1rem 1.1rem; max-height: calc(100dvh - 5rem); } #cardsheet .leaf { display: block; overflow: hidden auto; padding: .9rem .7rem .6rem; } #cardsheet .cover { height: 20rem; width: 14.6rem; margin: 0 auto; } #cardsheet .side::before { left: calc(50% - 7.2rem); } #cardsheet .side::after { right: calc(50% - 7.9rem); }
   .card-body { overflow: visible; margin: 1.6rem 0 0; padding: 0; } .murl { flex-wrap: wrap; } .murl input { flex-basis: 100%; }

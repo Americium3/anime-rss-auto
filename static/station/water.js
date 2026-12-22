@@ -281,7 +281,9 @@ export const water = new THREE.Mesh(
   new THREE.PlaneGeometry(2600, 2600).rotateX(-Math.PI / 2),
   new THREE.ShaderMaterial({
     uniforms: U,
-    vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
+    // multiplied in the same order as in the depth pass: any other order rounds differently, and at some angles the far
+    // water then loses against its own depth and the sky shows through in pale stripes
+    vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*(modelViewMatrix*vec4(p,1.));}',
     fragmentShader: `precision highp float;varying vec3 p;uniform float uTime,ripK;uniform vec2 px;uniform sampler2D uNoise,sea,mir,bed,rip,walls;uniform highp sampler2D bedZ;uniform mat4 bedI,bedM;
     ${glsl.sun}
     vec3 L(vec3 c){return pow(c,vec3(2.2));}
@@ -296,7 +298,7 @@ export const water = new THREE.Mesh(
       vec2 s=(a.xy*.62+(b.xy*A)*.55+(c.xy*B)*.50)*gu;
       float rough=(max(0.,a.w-dot(a.xy,a.xy))*.38+max(0.,b.w-dot(b.xy,b.xy))*.30+max(0.,c.w-dot(c.xy,c.xy))*.25)*gu*gu;
       // cat's paws: where the breeze touches down, the skin of the water wrinkles
-      vec4 w=texture2D(sea,B*x/(W*.155)+uTime*vec2(.013,.007));s+=(w.xy*B)*.62*gust*smoothstep(26.,6.,d);
+      vec4 w=texture2D(sea,B*x/(W*.155)+uTime*vec2(.013,.007));s+=(w.xy*B)*.62*gust*(1.-smoothstep(6.,26.,d));
       float wd=9.;
       vec2 r=(x-vec2(${X0.toFixed(4)},${Z0.toFixed(4)}))/vec2(${RW.toFixed(1)},${RD.toFixed(1)});
       if(r.x>0.&&r.y>0.&&r.x<1.&&r.y<1.){vec2 e=vec2(${(1 / nx).toFixed(6)},${(1 / nz).toFixed(6)}),k=vec2(ring(r+vec2(e.x,0.))-ring(r-vec2(e.x,0.)),ring(r+vec2(0.,e.y))-ring(r-vec2(0.,e.y)))*${(nx / RW / 2).toFixed(3)};s+=k/(1.+2.4*length(k));wd=texture2D(walls,r).r*1.28;if(wd>1.25)wd=9.;}
@@ -334,7 +336,7 @@ export const water = new THREE.Mesh(
 
       // the sun in the far ripples
       vec2 gc=x*vec2(5.,2.2);vec4 t=texture2D(uNoise,gc*.13+uTime*vec2(.05,.02)),t2=texture2D(uNoise,gc*.17-uTime*vec2(.03,.045));
-      float sp=smoothstep(.70,.80,t.a*.5+t2.a*.5+.10*t.r)*smoothstep(12.,34.,d)*smoothstep(260.,90.,d);
+      float sp=smoothstep(.70,.80,t.a*.5+t2.a*.5+.10*t.r)*smoothstep(12.,34.,d)*(1.-smoothstep(90.,260.,d));
       col+=vec3(1.,.98,.92)*sp*1.7*sun;
       col=mix(col,L(vec3(.66,.90,.97)),smoothstep(140.,520.,d)*.8);
       gl_FragColor=vec4(col,1.);

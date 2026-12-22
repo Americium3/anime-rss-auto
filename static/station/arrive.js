@@ -1,6 +1,7 @@
 // Pulling in, doors opening, stepping out through the gate, and every sign standing up as you pass it.
 import * as M from './main.js';
 import { glide } from './walk.js';
+import { overhead, limbs } from './bough.js';
 const { THREE, L, cam, eye, time, PX0, LV, Q, STILL, CALM, look, rings } = M;
 const $ = document.getElementById('ride'),
   E = {
@@ -28,6 +29,32 @@ const PULL = 3.2, // the brake, from 15 metres a second to nothing
 const RIDE = Q.get('ride') || window.__load.ride,
   SHORT = RIDE === 'short',
   quick = (STILL && !Q.has('intro')) || RIDE === 'off' || CALM;
+// The bough over the lens is cut for the place where the station is seen from. From the train you would look at it from
+// its side, a twig in empty air, so it waits until it has gone out of the picture on the way.
+const reach = limbs.map((q) => {
+  const p = q.geometry.attributes.position,
+    c = new THREE.Vector3(),
+    v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) c.add(v.fromBufferAttribute(p, i));
+  c.divideScalar(p.count);
+  let r = 0;
+  for (let i = 0; i < p.count; i++) r = Math.max(r, v.fromBufferAttribute(p, i).distanceTo(c));
+  return { q, c, r: r + 0.1, v };
+});
+const bough = (f) => {
+  if (overhead.visible && f > 0) return;
+  cam.updateMatrixWorld();
+  const e = cam.projectionMatrix.elements;
+  overhead.visible =
+    f > 0.05 &&
+    reach.every(({ q, c, r, v }) => {
+      q.updateWorldMatrix(true, false);
+      v.copy(c).applyMatrix4(q.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+      const away = -v.z - r;
+      // behind the viewer, or past the left or the right edge
+      return away < -2 * r || (away > 0 && Math.abs(v.x * e[0] + v.z * e[8]) - r * e[0] > -v.z);
+    });
+};
 let u0 = null,
   over = 0,
   hurry = 0;
@@ -68,6 +95,7 @@ const leave = () => {
 };
 const finish = () => {
   over = 1;
+  overhead.visible = true;
   look(1);
   ups.forEach((o) => {
     stand(o, 1);
@@ -123,6 +151,7 @@ export const pose = () => {
       cam.rotation.set(0, (-Math.PI / 2) * (1 - y), Math.sin(f * Math.PI) * 0.035);
       look(E.io(seg(f, 0.3, 1)), window.__load.fit(L.W, L.H));
     }
+    bough(f);
     // the carriage hears how far the train is and how far you have walked in it
     const deep = cam.position.x - P[0].x;
     // the wheels, the brake, the chime and the doors: read from the same numbers as the picture

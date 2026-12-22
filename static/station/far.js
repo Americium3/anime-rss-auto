@@ -248,7 +248,9 @@ const wood = (L, n, size, dense) => {
       cedar = gn(x / 170, z / 170, 81) + 0.25 * gn(x / 40, z / 40, 82),
       bloom = gn(x / 130, z / 130, 91) + 0.3 * gn(x / 45, z / 45, 92);
     if (open > 0.5 && rnd() < 0.93) continue;
-    const kind = bloom > 0.46 ? (rnd() < 0.72 ? 1 : 0) : rnd() < 0.018 ? 1 : cedar > 0.22 ? (rnd() < 0.85 ? 2 : 0) : 0,
+    const grown = bloom > 0.46 ? (rnd() < 0.72 ? 1 : 0) : rnd() < 0.018 ? 1 : cedar > 0.22 ? (rnd() < 0.85 ? 2 : 0) : 0,
+      // a single cherry looks right among green trees; out on a meadow it looks like something left behind
+      kind = grown === 1 && bloom <= 0.46 && open > 0.1 ? 0 : grown,
       s = size * rr(0.72, 1.3) * (kind === 1 ? 0.88 : kind === 2 ? 1.15 : 1) * (1 - 0.25 * ss(0.25, 0, u));
     list.push([a, p.r, p.y, s, rnd(), kind, p.o, 0, ...p.n]);
     // the wrap at the back

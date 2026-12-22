@@ -153,7 +153,10 @@ const skyF = (
  float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
  // red is the light on the cloud, green how much of it there is; its outline boils very slowly
  vec4 tap(sampler2D s,vec2 u,vec2 lim){vec2 p=vec2(u.x,(u.y-lim.x)/(lim.y-lim.x)),X=dFdx(p),Y=dFdy(p);p+=(vec2(vn(u*vec2(210.,34.)+t*.05),vn(u*vec2(210.,34.)-t*.04+9.))-.5)*vec2(.0007,.006);
-  vec2 k=textureGrad(s,vec2(p.x,clamp(p.y,.001,.999)),X,Y).rg;k.g*=step(p.y,.999);float l=k.r/max(k.g,.004);
+  p.y=min(p.y,.999);vec2 g=vec2(p.x,max(p.y,.001)),k=textureGrad(s,g,X,Y).rg,w=textureGrad(s,g,vec2(.0011,0.),vec2(0.,.0068/(lim.y-lim.x))).rg;
+  // where the sun does not reach it a cloud has no outline, it frays: there the edge is taken from a blurred picture and torn
+  float l=k.g>.02?k.r/k.g:w.r/max(w.g,.004),lw=w.r/max(w.g,.004),fray=vn(u*vec2(620.,99.)+t*.03)*.6+vn(u*vec2(1700.,270.)-t*.04)*.4;
+  k.g=mix(k.g,smoothstep(.16,.92,w.g+(fray-.5)*.5),mix(.92,.30,smoothstep(.22,.62,lw)))*(1.-smoothstep(.985,.999,p.y));
   vec3 c=mix(vec3(.40,.585,.90),vec3(.66,.80,.985),smoothstep(.0,.34,l));c=mix(c,vec3(.93,.965,1.03),smoothstep(.26,.58,l));c=mix(c,vec3(1.16,1.13,1.08),smoothstep(.52,.92,l));return vec4(c*k.g,k.g);}
  void main(){vec3 n=normalize(d);float th=atan(n.x,-n.z),v=n.y/max(length(n.xz),.001);float e=clamp(v,0.,2.);vec3 c=mix(L(vec3(.80,.95,1.)),L(vec3(.47,.80,1.)),smoothstep(0.,.17,e));c=mix(c,L(vec3(.20,.60,.98)),smoothstep(.10,.46,e));c=mix(c,L(vec3(.09,.42,.90)),smoothstep(.38,1.15,e));
   float x=th/6.2831853+.5;

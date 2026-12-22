@@ -644,6 +644,12 @@ const slots = [];
       }
       const e = badge(D * sz, [27, 21, 17][r], b);
       e.position.set((K.w / 2 - 12) * U, (K.h / 2 - 13) * U, 3.2 * U);
+      // where the second case has moved up to this one, the pin has to stand clear of its frame
+      if (!r && !i) {
+        const lift = (L) => (e.position.z = (L.WALK ? 21 : 3.2) * U);
+        M.fits.push(lift);
+        setTimeout(lift, 0, M.L);
+      }
       // on an upright phone the sync sign stands beside the second case, which makes room for it
       if (!r && i === 1) {
         const x0 = g.position.x,

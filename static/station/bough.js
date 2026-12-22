@@ -259,3 +259,4 @@ M.fits.push((L) => {
   g.position.y = ((L.OY - OY) / F) * D;
 });
 g.traverse((x) => x.layers.set(1));
+export { g as overhead, limbs };

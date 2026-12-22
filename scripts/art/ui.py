@@ -340,7 +340,7 @@ def sheet_(name, colour, lift, w=8, h=8, m=1.0, r=.10):
     # held in the middle of its upper edge, it lies flat; only the corners have come up a little, each by its own amount
     H = np.full_like(X, .05)
     for (x, z), k in zip(((m, m), (w - m, m), (m, h - m), (w - m, h - m)), lift):
-        H += k * np.clip(1 - np.hypot(X - x, Z - z) / 1.35, 0, 1) ** 2
+        H += k * np.clip(1 - np.hypot(X - x, Z - z) / 1.6, 0, 1) ** 2
     b.relief(H, d > 0, paper(colour))
     b.catcher()
     b.save(name)
@@ -348,13 +348,13 @@ def sheet_(name, colour, lift, w=8, h=8, m=1.0, r=.10):
 
 @part
 def sheet(n):
-    sheet_('sheet', '#fcfbf8', (.16, .30, .55, .95))
+    sheet_('sheet', '#fcfbf8', (.10, .16, .22, .30))
 
 
 @part
 def slip(n):
     """the paper of a slip: a coloured edge is printed on by the page"""
-    sheet_('slip', '#fdfcf9', (.10, .40, .34, .70))
+    sheet_('slip', '#fdfcf9', (.07, .20, .16, .27))
 
 
 # ================================================================ keys and plates
