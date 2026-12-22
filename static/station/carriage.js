@@ -418,7 +418,7 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
     let hear = null;
     self.onmessage = ({ data: m }) => {
       if (m.canvas) hear = run(m.canvas, (o) => self.postMessage(o), m.base);
-      if (!hear) return self.postMessage({ error: 'no webgl' });
+      if (!hear) return self.postMessage({ none: 1 });
       hear(m);
     };
   }

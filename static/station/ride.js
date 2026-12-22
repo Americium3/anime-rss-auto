@@ -3,10 +3,10 @@
 {
   const $ = document.getElementById('ride'),
     L = window.__load,
-    cv = $.querySelector('canvas'),
     here = document.currentScript.src.replace(/ride\.js.*$/, ''),
     calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let send = () => {},
+  let cv = $.querySelector('canvas'),
+    send = () => {},
     kill = () => {};
   const hear = (m) => {
       if (m.got) L.got(m.got);
@@ -100,16 +100,27 @@
     createImageBitmap(board).then((led) => send({ led }, [led]));
   };
   if (!document.body.classList.contains('plain')) {
-    const base = here + 'art/';
+    const base = here + 'art/',
+      onPage = () => inPage().then(() => (send({ calm, ...size() }), (told = ''), L.show?.()));
     if (cv.transferControlToOffscreen && window.Worker && !L.inPage) {
       const w = new Worker(here + 'carriage.js'),
         off = cv.transferControlToOffscreen();
-      w.onmessage = ({ data }) => hear(data);
+      let given = false;
+      w.onmessage = ({ data }) => {
+        if (!data.none) return hear(data);
+        // a browser that lends a worker a canvas but no way to draw on it: the page takes a new one and draws by itself
+        if (given) return;
+        given = true;
+        w.terminate();
+        kill = () => {};
+        cv.replaceWith((cv = cv.cloneNode()));
+        onPage();
+      };
       w.onerror = (e) => console.warn('ride:', e.message);
       send = (m, t) => w.postMessage(m, t || []);
       kill = () => setTimeout(() => w.terminate(), 400);
       send({ canvas: off, base, calm, ...size() }, [off]);
-    } else inPage().then(() => (send({ calm, ...size() }), (told = ''), L.show?.()));
+    } else onPage();
     const fit = () => send(size());
     addEventListener('resize', fit);
     window.__ride = {
