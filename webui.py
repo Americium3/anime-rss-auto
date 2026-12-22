@@ -661,22 +661,74 @@ def ensure_group_name(mikan_id: int | None, gid: int | None) -> str | None:
 # --------------------------------------------------------------------------- #
 # API
 # --------------------------------------------------------------------------- #
+# The last thing qBittorrent said, kept on disk: a panel started while qBittorrent is down
+# still knows which shows are subscribed and what had been downloaded.
+_QB_LAST_PATH = ROOT / "qb_last.json"
+_QB_FIELDS = ("hash", "name", "save_path", "progress", "state", "size")
+_QB_REST = 20           # seconds to leave qBittorrent alone after it failed to answer
+_qb_last: dict = {}     # {"rules": {...}, "torrents": [...]}, empty when it never answered
+_qb_down_at = 0.0
+_qb_saved_at = 0.0
+
+
+def _qb_read() -> tuple[dict, list[dict], bool, bool]:
+    """qBittorrent's rules and torrents for the read-only pages: (rules, torrents,
+    answered, known).
+
+    Without an answer these are the last ones it gave, and `known` is False when there
+    are none: the page has to open and name the fault, not fail along with qBittorrent.
+    Never use this for a change. Everything that writes calls core.existing_rules()
+    itself and stops when that raises, because an old or empty rule list there would be
+    acted on as the truth.
+    """
+    global _qb_last, _qb_down_at, _qb_saved_at
+    if time.time() - _qb_down_at >= _QB_REST:
+        try:
+            # One quick knock first: core's own calls try three times, which would hold
+            # the page for the better part of a minute when nothing is there.
+            try:
+                with urllib.request.urlopen(f"{core.QB}/api/v2/app/version", timeout=3):
+                    pass
+            except urllib.error.HTTPError:
+                pass        # it answered, if only to refuse; the calls below decide
+            torrents = core.qb_get_json("/api/v2/torrents/info")
+            rules = core.existing_rules()
+        except Exception:  # noqa: BLE001 — refused, frozen, or not talking to us
+            _qb_down_at = time.time()
+        else:
+            _qb_last = {"rules": rules,
+                        "torrents": [{k: t.get(k) for k in _QB_FIELDS} for t in torrents]}
+            if time.time() - _qb_saved_at > 300:
+                _qb_saved_at = time.time()
+                _save_qb_last()
+            return rules, torrents, True, True
+    if not _qb_last:
+        try:
+            _qb_last = json.loads(_QB_LAST_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    return _qb_last.get("rules") or {}, _qb_last.get("torrents") or [], False, bool(_qb_last)
+
+
+def _save_qb_last() -> None:
+    try:
+        tmp = _QB_LAST_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_qb_last, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _QB_LAST_PATH)
+    except OSError:
+        pass
+
+
 @app.get("/api/overview")
 def api_overview():
     user = str(core.CONFIG.get("bgm_user"))
     season_now = core.current_season()
     shows = bgm_watching_rich(user)
-    rules = core.existing_rules()
+    # qb_ok lets the panel tell "qBittorrent is down" from "empty feed".
+    rules, torrents, qb_ok, qb_known = _qb_read()
     grace = core.load_grace()
     no_mikan = _no_mikan_ids()
-    manual_sources = _manual_sources()
-
-    qb_ok = True
-    try:
-        torrents = core.qb_get_json("/api/v2/torrents/info")
-    except Exception:  # noqa: BLE001
-        torrents = []
-        qb_ok = False  # let the panel distinguish "qB down" from "empty feed"
+    manual_sources = _manual_sources(torrents)
 
     # rule name -> bgm id (mikan page fetches are cached across polls)
     rule_of: dict[int, tuple[str, dict]] = {}
@@ -749,6 +801,9 @@ def api_overview():
         if g is not None and entry["status"] not in ("subscribed", "taken"):
             entry["status"] = "grace"
             entry["grace"] = {"expires": g + core.GRACE_HOURS * 3600}
+        if entry["status"] == "unresolved" and not qb_known:
+            # Whether it has a rule is something only qBittorrent can say.
+            entry["status"] = "unknown"
         # Reuse the span cache classify_broadcast just warmed for this show (same
         # /v0/episodes data) instead of a throwaway dict — otherwise every overview
         # re-fetches all 在看 shows' episode schedules from bgm (~3.3s -> ~0s).
@@ -804,16 +859,13 @@ def _torrent_files(h: str) -> list[dict]:
         return []
 
 
-def _manual_sources() -> dict[int, list[dict]]:
+def _manual_sources(torrents: list[dict]) -> dict[int, list[dict]]:
     """bgm id -> the releases bound to that show by hand (manual_imports.json),
-    with qB's live name and progress, for the card's replace-source box."""
+    with qB's name and progress, for the card's replace-source box."""
     imports = core.load_manual_imports()
     if not imports:
         return {}
-    try:
-        live = {t["hash"].lower(): t for t in core.qb_get_json("/api/v2/torrents/info")}
-    except Exception:  # noqa: BLE001
-        live = {}
+    live = {t["hash"].lower(): t for t in torrents}
     out: dict[int, list[dict]] = {}
     for h, v in imports.items():
         if not v.get("bgm_id"):
@@ -835,7 +887,7 @@ def _mark_no_mikan(out: dict) -> dict:
     unaffected by that (same shows, same order) — only this flag moves.
     """
     ids = _no_mikan_ids()
-    sources = _manual_sources()
+    sources = _manual_sources(_qb_read()[1])
     n = 0
     for lst in out.get("groups", {}).values():
         for e in lst:
@@ -1101,13 +1153,7 @@ def api_progress():
     token = core.bgm_token(None)
     if not token:
         return {"shows": {}, "code": "no_token"}
-    try:
-        torrents = core.qb_get_json("/api/v2/torrents/info")
-        qb_ok = True
-    except Exception:  # noqa: BLE001
-        torrents, qb_ok = [], False
-
-    rules = core.existing_rules()
+    rules, torrents, qb_ok, qb_known = _qb_read()
     path_of: dict[int, str] = {}
     for rdef in rules.values():
         bid = core.rule_bgm_id(rdef, _mikan_bgm)
@@ -1148,7 +1194,7 @@ def api_progress():
                 continue
             # A season pack ("[NEST] Fool Night S01") names no episode; its
             # files do, each with its own progress.
-            for f in _torrent_files(t.get("hash") or ""):
+            for f in _torrent_files(t.get("hash") or "") if qb_ok else []:
                 fep = core.parse_episode(Path(f.get("name", "")).name)
                 if fep is not None and fep not in have:
                     have[fep] = {"progress": round(float(f.get("progress", 0)), 4),
@@ -1214,7 +1260,8 @@ def api_progress():
             "fetching": fetching,
         }
     _start_progress_fill(watching, token)
-    return {"shows": shows, "qb_ok": qb_ok}
+    # qb_known False: nothing is known about the disk, so "missing" means nothing either.
+    return {"shows": shows, "qb_ok": qb_ok, "qb_known": qb_known}
 
 
 @app.get("/api/logs")

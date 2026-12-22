@@ -111,6 +111,8 @@ Each module is independently toggleable in config, so you can take only what you
   (per-episode airdate schedule, shared with the panel), `subject_season_cache.json`
   (immutable air cour), `heal_pending.json` (a flag for the Jellyfin empty-series scan),
   `cover_cache/` (cover pictures for the panel),
+  `qb_last.json` (qBittorrent's last answer, so the panel opens with what it knew while
+  qBittorrent is down; read-only, nothing that changes a rule or a file uses it),
   `intro_skip_state.json` (when the Intro Skipper task was last triggered; losing it
   costs one extra trigger, nothing more).
 

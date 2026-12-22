@@ -654,7 +654,7 @@ const I18N = {
     qbDown: "qBittorrent unreachable",
     qbUnknown: "qBittorrent unreachable, episode status unknown",
     anilistDown: "AniList not answering, airing times may be missing",
-    st_grace: "ANi grace", st_unresolved: "Awaiting mikan", st_manual: "Manual (legacy)",
+    st_grace: "ANi grace", st_unknown: "qBittorrent unreachable", st_unresolved: "Awaiting mikan", st_manual: "Manual (legacy)",
     st_taken: "Taken whole",
     via: "via", waitingAni: "Waiting for ANi", lockBest: "Lock best now",
     noEpisodes: "Subscribed, no episodes in feed yet",
@@ -872,7 +872,7 @@ const I18N = {
     syncWord: "Sync", syncWordBusy: "Syncing", syncTrainOut: "Train is out",
     deskSign: "Duty", notices: "Notices", noNotices: "No new notices",
     qbShort: "qB unreachable", anilistShort: "Air times missing", progressShort: "No progress data", backendGone: "The backend cannot be reached, retrying",
-    lcdNext: "Next", lcdHere: "Now at", lcdRetry: "No backend, retrying", signAirs: d => `Airs ${d}`, signAired: d => `Aired ${d}`,
+    lcdNext: "Next", lcdHere: "Now at", lcdRetry: "No backend, retrying", lcdFault: "Backend fault, retrying", signAirs: d => `Airs ${d}`, signAired: d => `Aired ${d}`,
     sound: "Sound", soundOff: "Off", soundFx: "Effects", soundAll: "Effects and ambience", volume: "Volume",
     ride: "Arrival", rideFull: "Full", rideShort: "Short", rideOff: "Off",
   },
@@ -886,7 +886,7 @@ const I18N = {
     qbDown: "qBittorrent 无法连接",
     qbUnknown: "qBittorrent 无法连接，剧集状态未知",
     anilistDown: "AniList 无响应，开播时间可能缺失",
-    st_grace: "ANi 宽限期", st_unresolved: "等待 mikan", st_manual: "手动（旧番）",
+    st_grace: "ANi 宽限期", st_unknown: "qBittorrent 无法连接", st_unresolved: "等待 mikan", st_manual: "手动（旧番）",
     st_taken: "整份已下",
     via: "字幕组", waitingAni: "等待 ANi", lockBest: "锁定当前最优",
     noEpisodes: "已订阅，订阅源里暂无剧集",
@@ -1098,7 +1098,7 @@ const I18N = {
     syncWord: "同步", syncWordBusy: "同步中", syncTrainOut: "列车巡线中",
     deskSign: "值班", notices: "公告", noNotices: "没有新公告",
     qbShort: "qB 连不上", anilistShort: "放送时间缺失", progressShort: "进度不可用", backendGone: "后端无法连接，正在重试",
-    lcdNext: "下一站", lcdHere: "到了", lcdRetry: "连不上后端，重试中", signAirs: d => `${d} 开播`, signAired: d => `${d} 开播`,
+    lcdNext: "下一站", lcdHere: "到了", lcdRetry: "连不上后端，重试中", lcdFault: "后端出错，重试中", signAirs: d => `${d} 开播`, signAired: d => `${d} 开播`,
     sound: "声音", soundOff: "关", soundFx: "音效", soundAll: "音效与环境声", volume: "音量",
     ride: "进站动画", rideFull: "完整", rideShort: "简短", rideOff: "关",
   },
@@ -1690,7 +1690,7 @@ function nextToast() {
 }
 
 const STATUS_KEY = {
-  grace: "st_grace", unresolved: "st_unresolved", manual: "st_manual",
+  grace: "st_grace", unknown: "st_unknown", unresolved: "st_unresolved", manual: "st_manual",
   taken: "st_taken",
 };
 
@@ -1923,6 +1923,10 @@ function reading(s) {
   if (warm && p.ready) return mark("ready", p.ready, t("pipReady", p.ready), true);
   if (s.no_mikan) return mark("none", "?", t("t_no_mikan"));
   if (s.status === "unresolved") return mark("none", "?", t("st_unresolved"));
+  // Without qBittorrent nobody knows what is on disk, and every aired episode
+  // would count as missing.
+  if (s.status === "unknown" || (progress && progress.qb_known === false))
+    return { badge: null, text: t("st_unknown") };
   if (warm) {
     const miss = p.missing != null ? p.missing : p.depth;
     if (!p.depth) return { badge: null, text: "" };
@@ -2018,7 +2022,7 @@ function torrentRow(show) {
     const done = show.torrents.filter(tr => tr.progress >= 1).length;
     return `<div class="readyline ${done ? "ok" : ""}">${t("epReady", { done, total: show.torrents.length })}</div>`;
   }
-  if (show.status === "subscribed") {
+  if (show.status === "subscribed" || show.status === "unknown") {
     // An empty feed and a dead qBittorrent look the same from here.
     return state && state.qb_ok === false
       ? `<div class="empty warn">${t("qbUnknown")}</div>`
@@ -3530,10 +3534,11 @@ const bootT0 = Date.now();
 let bootRetry = null;
 let booted = false;
 
-function bootError(msg) {
+function bootError(msg, answered) {
   if (booted) return;
-  __load.say(t("lcdRetry"), false);
-  if (PLAIN) setHTML($("cards"), `<div class="empty">${esc(t("lcdRetry"))}</div>`);
+  const words = t(answered ? "lcdFault" : "lcdRetry");
+  __load.say(words, false);
+  if (PLAIN) setHTML($("cards"), `<div class="empty">${esc(words)}</div>`);
   console.warn(msg);
   // Retry fast while the train is waiting; the 30 s poll is too slow to stare at.
   clearTimeout(bootRetry);
@@ -3565,7 +3570,10 @@ async function refresh() {
   const q = ++seqO;
   try {
     // Every request is started before the first one is waited for.
-    const overview = fetch("/api/overview").then(r => r.json());
+    const overview = fetch("/api/overview").then(r => {
+      if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { answered: true });
+      return r.json();
+    });
     const rest = [refreshCollections(), refreshPremieres(), refreshUnresolved(), refreshProgress()];
     refreshHeld();
     checkBuild();
@@ -3591,7 +3599,7 @@ async function refresh() {
     if (!offline && booted) toast(t("backendUnreachable", e.message));
     offline = true;
     noticesChanged();
-    bootError(t("backendUnreachable", e.message));
+    bootError(t("backendUnreachable", e.message), e.answered);
   }
 }
 
