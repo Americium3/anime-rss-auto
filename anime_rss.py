@@ -3402,6 +3402,9 @@ def borrowed_entry_episode(owner: int, page_id: int | None, ep: int | None,
     return owner_eps.get(ep)
 
 
+_NO_EPISODE_NUMBER = "集数解析失败"
+
+
 def resolve_torrent_target(
     t: dict,
     rule_by_path: dict[str, dict],
@@ -3449,7 +3452,7 @@ def resolve_torrent_target(
         if eid:
             return owner, eid, "ok"
         if ep is None:
-            return None, None, "集数解析失败"
+            return None, None, _NO_EPISODE_NUMBER
         return None, None, f"集数 {ep} 在 subject {owner} 找不到对应集(ep/sort 都无)"
     why = _old_cour_reason(bgm_id, season_cache, spans)
     if why:
@@ -3462,7 +3465,7 @@ def resolve_torrent_target(
         uniq = set(eps.values())
         if len(uniq) == 1:
             return bgm_id, uniq.pop(), "ok"
-        return None, None, "集数解析失败"
+        return None, None, _NO_EPISODE_NUMBER
     eid = eps.get(ep)
     if not eid:
         # A number that fits neither the subject's own episodes nor its
@@ -3733,14 +3736,73 @@ def _jf_find_torrent(file_path: str, torrents: list[dict],
     return None
 
 
-def _same_episode_torrents(t: dict, torrents: list[dict]) -> list[dict]:
+# Openings, trailers and the like that a season pack carries beside the episodes.
+# Their numbers ("[NCOP][01]") are not episode numbers.
+_PACK_EXTRA_RE = re.compile(
+    r"(?<![a-z])(?:NCOP|NCED|PV|CM|SP|OVA|OAD|Menu|Trailer|Preview|Creditless)(?![a-z])", re.I)
+
+
+def _is_pack_extra(file_path: str, t: dict) -> bool:
+    """True for a file of a pack that is not one of the show's own episodes.
+
+    A word the torrent's own name carries too ("Show OVA [01-04]") names the
+    show, not an extra.
+    """
+    if "season 00" in file_path.replace("\\", "/").lower().split("/"):
+        return True
+    of_show = {w.lower() for w in _PACK_EXTRA_RE.findall(t.get("name") or "")}
+    return any(w.lower() not in of_show for w in _PACK_EXTRA_RE.findall(_base(file_path)))
+
+
+def _pack_episodes(t: dict) -> dict[str, int]:
+    """File name (lower case) -> episode number, for a torrent that holds
+    several episodes. Empty for any other torrent, a folder with two cuts of one
+    episode included.
+    """
+    cp = (t.get("content_path") or "").replace("\\", "/")
+    if not (cp and os.path.isdir(cp)):
+        return {}
+    out: dict[str, int] = {}
+    for root, _dirs, files in os.walk(cp):
+        parents = tuple(Path(root).relative_to(cp).parts)
+        for f in files:
+            if not f.lower().endswith(MIRROR_VIDEO_EXT):
+                continue
+            ep = parse_episode(f)
+            if ep is not None and not _is_pack_extra(f"{_mirror_season(parents)}/{f}", t):
+                out[f.strip().lower()] = ep
+    return out if len(set(out.values())) > 1 else {}
+
+
+def _jf_resolve_torrent(t: dict, file_path: str, pack: dict[str, int], *caches,
+                        ) -> tuple[int | None, int | None, int | None, str]:
+    """(episode number, bgm subject, bgm episode, reason) for a played file.
+
+    A torrent normally says which episode it is. A season pack does not: "[NEST]
+    Fool Night S01" is twelve episodes, so all twelve were played and not one of
+    them reached bgm (2026-12-21). There the played file's own name says it.
+    """
+    if not pack:
+        bgm_id, eid, reason = resolve_torrent_target(t, *caches)
+        if reason != _NO_EPISODE_NUMBER:
+            return parse_episode(t.get("name", "")), bgm_id, eid, reason
+    if _is_pack_extra(file_path, t):
+        return None, None, None, "特典，不是本篇"
+    own = os.path.basename(file_path.replace("\\", "/"))
+    bgm_id, eid, reason = resolve_torrent_target(dict(t, name=own), *caches)
+    return parse_episode(own), bgm_id, eid, reason
+
+
+def _same_episode_torrents(t: dict, torrents: list[dict], ep: int | None = None) -> list[dict]:
     """`t` and every other copy of the same episode in the same save folder.
 
     A show can carry two releases of one episode (a keyword pick plus the
     group's plain release, or a pack with a TV cut beside the uncut one).
     Watching any copy means the episode is watched, so all of them stop seeding.
+    `ep` is the episode where the torrent's own name does not say it.
     """
-    ep = parse_episode(t.get("name", ""))
+    if ep is None:
+        ep = parse_episode(t.get("name", ""))
     sp = (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
     out = [t]
     if ep is None or not sp:
@@ -3812,8 +3874,9 @@ def _jf_forget_played(item_id: str) -> None:
 
 
 def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
-                      ) -> tuple[dict, int | None, int | None, list[dict]] | None:
-    """Map a webhook event to the (torrent, bgm subject, bgm episode) it means.
+                      ) -> tuple[dict, int | None, int | None, int | None, list[dict]] | None:
+    """Map a webhook event to what it means: (torrent, episode number, bgm
+    subject, bgm episode, every torrent in qB).
 
     Both directions funnel through here, so the Ancient hard gate and the
     old-cour red line inside resolve_torrent_target are inherited by the undo
@@ -3844,9 +3907,9 @@ def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
     # Seasons never change and finished shows' spans are kept forever, so the
     # disk caches let the red line be judged while bgm is down: without them a
     # bgm outage reads as "cannot tell", and a played episode keeps seeding.
-    bgm_id, eid, reason = resolve_torrent_target(
-        t, rules_by_savepath(existing_rules()), {}, load_season_cache(), {},
-        load_span_cache(),
+    ep, bgm_id, eid, reason = _jf_resolve_torrent(
+        t, file_path, _pack_episodes(t),
+        rules_by_savepath(existing_rules()), {}, load_season_cache(), {}, load_span_cache(),
     )
     if reason != "ok":
         # "No such episode" is only ever said about a subject that already passed
@@ -3855,10 +3918,10 @@ def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
         # not read). Stopping must not wait on bgm: jf-played marks it later.
         if allow_unmapped and _UNMAPPED_EPISODE in reason:
             print(f"   [jfhook] bgm 这集暂时对不上（{reason}），先停做种，标记交给 jf-played")
-            return t, None, None, torrents
-        print(f"   [jfhook] 跳过（{reason}）: {t.get('name', '')[:55]}")
+            return t, ep, None, None, torrents
+        print(f"   [jfhook] 跳过（{reason}）: {os.path.basename(file_path)[:55]}")
         return None
-    return t, bgm_id, eid, torrents
+    return t, ep, bgm_id, eid, torrents
 
 
 def _jf_log_ignored(payload: dict, why: str) -> None:
@@ -3920,10 +3983,13 @@ def handle_jellyfin_event(payload: dict, token_provider, *, dry_run: bool = Fals
     resolved = _jf_resolve_event(payload, allow_unmapped=not undo)
     if resolved is None:
         return
-    t, bgm_id, eid, torrents = resolved
+    t, ep, bgm_id, eid, torrents = resolved
     nm = t.get("name", "")[:55]
-    ep = parse_episode(t.get("name", ""))
-    copies = _same_episode_torrents(t, torrents)
+    copies = _same_episode_torrents(t, torrents, ep)
+    if not undo and _pack_episodes(t):
+        # One episode of a pack is not the pack. The sweep stops it once Jellyfin
+        # has played every episode in it.
+        copies = copies[1:]
     if dry_run:
         verb = "恢复做种 + 撤销 ep%s 看过" % ep if undo else "停做种 + 标 ep%s 看过" % ep
         print(f"   [jfhook][dry] 会{verb} (subject {bgm_id}, {len(copies)} 个种子): {nm}")
@@ -3968,6 +4034,20 @@ _JF_PLAYED_RETRY_REASONS = ("bgm 未响应", "mikan 未响应", "集数")
 # The one skip resolve_torrent_target reports after the torrent has already been
 # matched to a current-cour rule: only the bgm episode is missing.
 _UNMAPPED_EPISODE = "找不到对应集"
+
+
+def _jf_pack_played(pack: dict[str, int], item: dict, uid: str) -> bool:
+    """Whether Jellyfin has played every episode of the pack `item` belongs to."""
+    q = {"userId": uid, "recursive": "true", "includeItemTypes": "Episode",
+         "isPlayed": "true", "fields": "Path", "enableTotalRecordCount": "false"}
+    if not item.get("SeriesId"):
+        return False
+    try:
+        _, d = _jf_req("GET", "/Items", dict(q, parentId=str(item["SeriesId"])))
+    except Exception:  # noqa: BLE001
+        return False                           # cannot tell: keep seeding, ask again next pass
+    played = {pack.get(_base(it.get("Path") or "")) for it in ((d or {}).get("Items") or [])}
+    return set(pack.values()) <= played
 
 
 def load_jf_played_seen() -> dict[str, str]:
@@ -4055,6 +4135,8 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
     stopped: set[str] = set()
     marked = 0
     fresh_ids = {str(it["Id"]) for it in fresh}
+    packs: dict[str, dict[str, int]] = {}      # hash -> its episodes ({}: not a pack)
+    pack_played: dict[str, bool] = {}
     # Every recently played item is looked at, not only new ones. The ledger
     # says bgm was told; it never said every copy stopped seeding, and a seed
     # restarted later (an undo, a second release landing) was never seen again.
@@ -4070,16 +4152,24 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
             if is_fresh:
                 seen[iid] = ""                 # settled: nothing left to act on
             continue
-        copies = _same_episode_torrents(t, torrents)
+        h = t["hash"]
+        if h not in packs:
+            packs[h] = _pack_episodes(t)
+        pack = packs[h]
+        copies = _same_episode_torrents(t, torrents, pack.get(_base(path)))
         seeding = [c for c in copies
                    if c.get("state") in _SEEDING_STATES and c["hash"] not in stopped]
+        if pack and t in seeding:
+            if h not in pack_played:
+                pack_played[h] = _jf_pack_played(pack, it, uid)
+            if not pack_played[h]:
+                seeding.remove(t)              # the rest of the pack is still to be watched
         if not is_fresh and not seeding:
             continue                           # ledgered and quiet: nothing to do
-        bgm_id, eid, reason = resolve_torrent_target(
-            t, rule_by_path, ctx.rule_bgmid, ctx.season, ctx.eps, ctx.span
+        ep, bgm_id, eid, reason = _jf_resolve_torrent(
+            t, path, pack, rule_by_path, ctx.rule_bgmid, ctx.season, ctx.eps, ctx.span
         )
         nm = (t.get("name") or "")[:55]
-        ep = parse_episode(t.get("name", ""))
         if not is_fresh:
             # Same red lines as marking: only a torrent of a current-cour rule.
             if (reason == "ok" or _UNMAPPED_EPISODE in reason) and not dry_run:
