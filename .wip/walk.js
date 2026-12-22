@@ -126,3 +126,57 @@ window.__state = () => {
 }
 window.__pt = [];
 addEventListener('pointerdown', (e) => __pt.push([Math.round(e.clientX), Math.round(e.clientY)]), true);
+// n more frames, then still again; the last one stays on the canvas for the picture
+window.__step = async (n = 1) => {
+  for (let i = 0; i < n; i++) {
+    __still(0);
+    await new Promise((r) => setTimeout(r, 40));
+    __still(1);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  return 'still';
+};
+window.__pic = async (name) => {
+  __draw(M.time.value);
+  const b = await new Promise((r) => document.querySelector('#stage canvas').toBlob(r, 'image/jpeg', 0.9));
+  await fetch('/__shot/' + name + '.jpg', { method: 'POST', body: b });
+  return name;
+};
+
+// notes every press by itself: where, what it did, which panel is up
+window.__watch = () => {
+  window.__log = [];
+  const k = () => Math.min(1, 1280 / innerWidth);
+  addEventListener(
+    'click',
+    (e, el = e.composedPath()[0]) =>
+      setTimeout(() => {
+        const s = JSON.parse(__state());
+        __log.push(
+          [
+            Math.round(e.clientX * k()) + ',' + Math.round(e.clientY * k()),
+            el.tagName === 'CANVAS' ? 'canvas' : (el.textContent || el.className || el.tagName).toString().trim().slice(0, 14),
+            s.acts.join('+') || '-',
+            s.up || '-',
+            s.picked,
+            s.view,
+            ...(s.errs.length ? ['ERR ' + s.errs.join(';')] : []),
+          ].join(' | '),
+        );
+      }, 60),
+    true,
+  );
+};
+window.__read = () => {
+  const o = __log.join('\n');
+  __log.length = 0;
+  const s = JSON.parse(__state());
+  return o + '\nup=' + s.up + ' cut=' + JSON.stringify(s.cut.filter((c) => c[1] !== 'sr-only' && c[1] !== 'shut')) + ' latin=' + JSON.stringify(s.latin || s.han);
+};
+// every control in the open panel, with where to press it
+window.__ctl = (n = 60, from = 0) =>
+  [...__root().querySelectorAll('button,[role=button],a[href],input,select,summary,[role=switch],[role=tab],[role=option]')]
+    .filter((e) => e.getClientRects().length)
+    .slice(from, from + n)
+    .map((e) => [(e.className || e.tagName).toString().split(' ')[0], (e.textContent || e.value || e.ariaLabel || '').trim().slice(0, 10), ...__aim(e)].join('|'))
+    .join('  ');

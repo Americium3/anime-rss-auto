@@ -137,6 +137,8 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .card > .air::before { content: ""; position: absolute; inset: calc(1.56rem * var(--k)); background: url("/static/station/art/ui/glass.webp") 0 0 / 100% 100%; box-shadow: inset 0 0 0 .05rem rgb(255 255 255 / .5), inset .1rem .3rem 1.4rem rgb(30 58 104 / .12); }
 .scrim { position: fixed; inset: 0; z-index: 20; opacity: 0; pointer-events: none; transition: opacity .35s; background: rgb(24 66 120 / .16); }
 .drawer-open .scrim { opacity: 1; pointer-events: auto; -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
+/* the boards on the platform are the answer to a search, so they stay clear and can be pressed */
+.finding .scrim { opacity: 0; pointer-events: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .card, .deskpanel, .slate { position: relative; }
 
 .panel { position: fixed; z-index: 30; visibility: hidden; transition: visibility 0s .45s; }
@@ -168,6 +170,8 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .seg button, .fchip { font: 1.08rem/1 var(--hand); padding: .62rem .95rem; color: var(--navy); border-image: url("/static/station/art/ui/tab-off.webp") 52 fill / var(--s1_3) / var(--s_22); transition: filter .15s; }
 .seg button:hover, .fchip:hover { filter: brightness(1.05); }
 .seg button[aria-pressed="true"], .fchip.active { color: #fff; border-image-source: url("/static/station/art/ui/tab-on.webp"); } .seg button:active, .fchip:active { filter: brightness(.93); }
+/* the arrow stands in the chip's own margin: were the chip to grow, its neighbours would move away under the pointer */
+.sortk { position: relative; } .sortk .ar { position: absolute; right: .3rem; top: 50%; transform: translateY(-46%); font-size: .58rem; line-height: 1; }
 .fchip b { font-weight: inherit; margin-left: .45rem; color: var(--deep); } .fchip.active b { color: #ffdbe7; }
 
 /* a paper slip in a steel holder */
@@ -193,7 +197,8 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .pill { background: #ffdfea; color: #b91f58; } .pill.want { background: #ffefc4; color: #7c4f04; } .pill.watching { background: #d9eefc; color: #14649f; }
 
 /* ------------------------------------------------------------------ show details: a poster case on two posts, up out of the water */
-#cardsheet { left: 50%; top: 50%; width: min(73rem, 100vw - 3rem); transform: translate(-50%, -50%); }
+/* --tall is the height the card opened with. What is added later, such as the hits for a keyword, goes on below it, and there is --room for that: the buttons stay under the finger. */
+#cardsheet { --room: 9rem; left: 50%; top: 50%; width: min(73rem, 100vw - 3rem); transform: translate(-50%, max(2.5rem - 50dvh, min(var(--tall, 100%) / -2, 50dvh - 2.5rem - max(100%, var(--tall, 0px) + var(--room))))); }
 #cardsheet .rise { position: relative; transform: translateY(120vh) rotate(1.2deg); transition: transform .42s cubic-bezier(.5, 0, .8, .4); }
 #cardsheet[data-open="1"] .rise { transform: none; transition: transform .78s var(--heft); }
 #cardsheet .rise::before, #cardsheet .rise::after { content: ""; position: absolute; top: -1.9rem; height: 160vh; width: 2.6rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/post.webp") 64 0 8 0 fill / var(--s1_6) 0 var(--s_2) 0; }
@@ -280,14 +285,14 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 @keyframes swing { 0% { transform: rotateX(-13deg); } 22% { transform: rotateX(8deg); } 44% { transform: rotateX(-4.4deg); } 66% { transform: rotateX(2deg); } 84% { transform: rotateX(-.8deg); } 100% { transform: none; } }
 #board .hang::before, #board .hang::after { content: ""; position: absolute; top: -60vh; height: calc(60vh + 1rem); width: 2rem; background: url("/static/station/art/ui/post.webp") 50% 88% / 100% 620%; }
 #board .hang::before { left: 12%; } #board .hang::after { right: 12%; }
-#board .slate { z-index: 1; border-radius: .8rem; box-shadow: 1rem 1.6rem 2.8rem rgb(12 34 74 / .38); padding: 2.3rem 2.4rem 1.7rem; display: flex; flex-direction: column; max-height: calc(100vh - 6rem); border-image: url("/static/station/art/ui/board.webp") 96 fill / var(--s2_4); }
+#board .slate { z-index: 1; min-height: min(var(--was, 0px), 100vh - 6rem); border-radius: .8rem; box-shadow: 1rem 1.6rem 2.8rem rgb(12 34 74 / .38); padding: 2.3rem 2.4rem 1.7rem; display: flex; flex-direction: column; max-height: calc(100vh - 6rem); border-image: url("/static/station/art/ui/board.webp") 96 fill / var(--s2_4); }
 /* the cast shoes that hold it to the rods */
 #board .slate::before, #board .slate::after { content: ""; position: absolute; z-index: 1; top: -1.15rem; width: 3.8rem; height: 3.6rem; background: url("/static/station/art/ui/clamp.webp") center / contain no-repeat; pointer-events: none; }
 #board .slate::before { left: calc(12% - .75rem); } #board .slate::after { right: calc(12% - 1.05rem); }
-#board-body { display: flex; flex-direction: column; min-height: 0; }
+#board-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .sched-masthead { display: flex; align-items: baseline; gap: 1.2rem; } .sched-masthead h4 { font: 3rem/1.1 var(--brush); color: var(--navy); letter-spacing: .3rem; } .mh-meta { margin-left: auto; margin-right: 1.4rem; color: var(--mute); font-size: 1.1rem; }
-.sched-sheet { display: flex; flex-direction: column; min-height: 0; } .sched-sheet .band { margin: .9rem 0 1.4rem; flex: none; }
-.sched-board { display: flex; gap: .7rem; overflow: auto; min-height: 0; padding: .3rem .4rem 1rem .2rem; cursor: grab; } .sched-board.dragging { cursor: grabbing; user-select: none; }
+.sched-sheet { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; } .sched-sheet .band { margin: .9rem 0 1.4rem; flex: none; }
+.sched-board { display: flex; flex: 1 1 auto; gap: .7rem; overflow: auto; min-height: 0; padding: .3rem .4rem 1rem .2rem; cursor: grab; } .sched-board.dragging { cursor: grabbing; user-select: none; }
 /* a day is an aluminium rail; its name is screwed on at the top and the shows are plates pushed into it */
 .sched-col { flex: 1 0 13.6rem; min-width: 0; position: relative; padding: .5rem .55rem .7rem .5rem; align-self: flex-start; min-height: 100%; border-image: url("/static/station/art/ui/channel.webp") 64 fill / var(--s1_6) / var(--s_12); transition: filter .3s; } .sched-col.lit { filter: brightness(1.05) saturate(1.3); } .sched-col.empty-day { flex-basis: 9rem; } .sched-col.today { flex-basis: 17rem; }
 .sched-day { position: sticky; top: .1rem; z-index: 2; display: flex; align-items: center; gap: .5rem; height: 3.1rem; padding: 0 1.35rem; color: #fff; border-image: url("/static/station/art/ui/plate-blue.webp") 40 56 fill / var(--s1) var(--s1_4) / var(--s_45); } .sched-day[role="button"] { cursor: pointer; } .sched-day[role="button"]:hover { filter: brightness(1.08); }
@@ -325,7 +330,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .arm h4 { font: 1.4rem/1.2 var(--brush); color: var(--navy); margin: 1.5rem 0 .7rem; }
 #find { top: calc(var(--bare, 58vh) - 2.9rem); width: 32rem; } #find .slate { padding: 1.7rem 1.9rem; display: flex; gap: 1rem; align-items: center; } #find input { font-size: 1.4rem; } #find .n { font-size: 1.1rem; color: var(--deep); white-space: nowrap; } #find .n:empty { display: none; }
 #sort { bottom: 5.4rem; width: 33rem; } #sort .slate::before { top: auto; bottom: calc(var(--hold, 12rem) - 1.3rem); }
-.sortkeys, .cours { display: flex; flex-wrap: wrap; gap: .6rem; } .cours { max-height: 15rem; overflow: auto; padding: .3rem .3rem .5rem; margin: 0 -.3rem; } .sortk .ar { margin-left: .35rem; }
+.sortkeys, .cours { display: flex; flex-wrap: wrap; gap: .6rem; } .cours { max-height: 15rem; overflow: auto; padding: .3rem .3rem .5rem; margin: 0 -.3rem; }
 #settings { top: 1.6rem; width: 39rem; } #settings .slate { max-height: calc(100vh - 3.2rem); display: flex; flex-direction: column; }
 .drawer-body { overflow: auto; min-height: 0; margin: 0 -.5rem; padding: 0 .5rem .5rem; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .75rem; font-size: 1.14rem; } .set-row:first-child { margin-top: .2rem; } .kbd-text { color: var(--mute); font-size: 1.02rem; line-height: 1.7; }
@@ -415,7 +420,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 
 @media (max-width: 900px) {
   html { font-size: 14px; }
-  .shut { top: -.7rem; right: -.1rem; }
+  .shut { top: -.7rem; right: -.1rem; } #cardsheet { --room: 0px; }
   /* what is drawn small still takes a whole fingertip */
   .up { min-height: 44px; } .show-links .ticket::before { content: ""; position: absolute; inset: calc((100% - 46px) / 2) -.2rem; }
   .btn, .gpick-btn, .seg button, .fchip, .gopt { min-height: 44px; } .btn, .btn.small, .gpick-btn { padding-top: 0; padding-bottom: 0; line-height: 44px; } .btn:active, .btn.small:active { padding-top: .1rem; padding-bottom: 0; }
@@ -432,7 +437,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 /* a phone on its side: wide but low, so things stand beside each other and the frames take less */
 @media (max-width: 960px) and (max-height: 500px) {
   html { font-size: 13px; }
-  #cardsheet .card { max-height: calc(100dvh - 3.4rem); } #cardsheet .leaf { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 2rem; } #cardsheet .side { position: sticky; top: 0; } #cardsheet .cover { height: 15.4rem; width: 11.4rem; } #cardsheet .side::before { left: .2rem; } #cardsheet .side::after { right: .1rem; } .card-body { margin: 0; }
+  #cardsheet { --room: 0px; } #cardsheet .card { max-height: calc(100dvh - 3.4rem); } #cardsheet .leaf { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 2rem; } #cardsheet .side { position: sticky; top: 0; } #cardsheet .cover { height: 15.4rem; width: 11.4rem; } #cardsheet .side::before { left: .2rem; } #cardsheet .side::after { right: .1rem; } .card-body { margin: 0; }
   #board .hang { margin-top: 1.9rem; } #board .slate { height: calc(100dvh - 2.8rem); max-height: none; padding: 1.4rem 1.5rem 1.2rem; } .sched-masthead h4 { font-size: 1.7rem; } .sched-sheet .band { margin: .3rem 0 .5rem; } .sched-foot { margin-top: 0; padding-top: 0; height: .5rem; } .sched-foot > * { display: none; } .indexline { flex-wrap: nowrap; padding-top: .2rem; }
   .desk { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem; } .desk > :nth-child(3) { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem; align-items: start; }
   .arm { width: min(34rem, calc(100vw - 1.8rem)) !important; left: auto; }
@@ -2115,9 +2120,16 @@ function hidePanel(id) {
   if (id === "settings" && logsTimer) { clearInterval(logsTimer); logsTimer = null; }
   // The subgroup list hangs from a button on the card.
   if (id === "cardsheet") { closeGroupPickers(); openBgm = null; }
+  if (id === "find") document.body.classList.remove("finding");
   $(id).dataset.open = "0";
   $(id).inert = true;
 }
+
+function placeCard() {
+  const d = $("cardsheet");
+  d.style.setProperty("--tall", d.offsetHeight + "px");
+}
+addEventListener("resize", () => { if (panelUp === "cardsheet") placeCard(); });
 
 function showPanel(id) {
   if (panelUp === id) return;
@@ -2130,8 +2142,10 @@ function showPanel(id) {
   // is not being painted.
   void d.offsetWidth;
   d.dataset.open = "1";
+  if (id === "cardsheet") placeCard();
   $("plain").inert = true;
   document.body.classList.add("drawer-open");
+  document.body.classList.toggle("finding", id === "find" && !PLAIN);
   // A cabinet hangs on the pole at the right, so the view stays where it is; for the others it takes a step nearer.
   const arm = d.classList.contains("arm");
   if (arm && window.Station?.pole) {
@@ -2173,7 +2187,13 @@ function openPanel(name) {
   if (panelUp === name) { closeDrawers(); return; }
   if (name === "settings") syncSegs();
   showPanel(name);
-  if (name === "board") guardPanel("board-body", renderSchedule);
+  if (name === "board") {
+    // Opened with a filter still on, it has full height at once: see the end of
+    // renderSchedule.
+    const cut = schedFilter !== "all" || schedBand !== "all" || schedSeasonOnly;
+    $("board-body").parentElement.style.setProperty("--was", cut ? "100vh" : "0px");
+    guardPanel("board-body", renderSchedule);
+  }
   if (name === "sort") guardPanel("sort-body", renderSort);
   if (name === "desk") renderRoom();
   if (name === "settings" && logsOpen && !logsTimer) { pullLogs(); logsTimer = setInterval(pullLogs, 5000); }
@@ -2723,7 +2743,15 @@ const statusWord = s => STATUS_KEY[s.status] ? t(STATUS_KEY[s.status])
 
 // What a press on a sign does. The station calls this and knows nothing else
 // about the page.
+let signPressed = false;
+addEventListener("click", () => { signPressed = false; }, true);
+// While you search nothing lies over the station, so a press beside the signs
+// is noticed here. It puts the search plate away, like everywhere else.
+addEventListener("click", e => {
+  if (panelUp === "find" && !signPressed && e.target.tagName === "CANVAS") closeDrawers();
+});
 window.__act = (name, arg) => {
+  signPressed = true;
   if (name === "pick") {
     if (picked === arg) openCard(arg);
     else { picked = arg; paint(); }
@@ -2972,6 +3000,11 @@ function renderSchedule() {
   }
   $("board-body").querySelectorAll(".sched-col").forEach(col =>
     col.querySelectorAll(".sched-item").forEach((el, i) => el.style.setProperty("--i", i)));
+  // The chips hang at the foot of the board. If a filter made the board
+  // shorter they would slide away from under the pointer, and the next press
+  // would land beside the board and shut it. So while it is open it only grows.
+  const slate = $("board-body").parentElement;
+  slate.style.setProperty("--was", slate.offsetHeight + "px");
   tickNowLine();
   applyXhl();
 }
