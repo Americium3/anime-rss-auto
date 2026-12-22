@@ -180,3 +180,25 @@ window.__ctl = (n = 60, from = 0) =>
     .slice(from, from + n)
     .map((e) => [(e.className || e.tagName).toString().split(' ')[0], (e.textContent || e.value || e.ariaLabel || '').trim().slice(0, 10), ...__aim(e)].join('|'))
     .join('  ');
+// everything at once: K is the pane's press frame over CSS px (1.7164 at 402x874)
+window.__setup = async (K, stop) => {
+  __watch();
+  window.confirm = (m) => (__acts.push('confirm:' + m.slice(0, 30)), true);
+  window.__settle = async (ms = 2600) => {
+    __still(0);
+    await new Promise((r) => setTimeout(r, ms));
+    __still(1);
+    await new Promise((r) => setTimeout(r, 60));
+    return __read();
+  };
+  const f = (v) => Math.round(v * K);
+  window.__at = () =>
+    Object.entries(__signs())
+      .filter(([, b]) => b[0] > 0 && b[0] < innerWidth)
+      .map(([k, b]) => k + ' ' + f(b[0]) + ',' + f(b[1]))
+      .join('  ');
+  window.__c = (n, from) =>
+    __root() ? __ctl(n, from).replace(/(-?\d+)\|(-?\d+)(?=  |$)/g, (m, a, b) => f(a) + '|' + f(b)) : 'none';
+  if (stop) Station.walk(stop);
+  return (await __settle(2500)) + __at();
+};

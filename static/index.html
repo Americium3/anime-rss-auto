@@ -175,7 +175,8 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .fchip b { font-weight: inherit; margin-left: .45rem; color: var(--deep); } .fchip.active b { color: #ffdbe7; }
 
 /* a paper slip in a steel holder */
-input[type="text"], input[type="search"] { flex: 1; min-width: 0; font: 1.14rem/1.2 var(--hand); color: var(--navy); padding: .78rem 1rem; border-image: url("/static/station/art/ui/field.webp") 64 fill / var(--s1_6) / var(--s_35); transition: filter .2s; -webkit-appearance: none; appearance: none; }
+/* never under 16px: below that an iPhone zooms the whole page into the field */
+input[type="text"], input[type="search"] { flex: 1; min-width: 0; font: max(16px, 1.14rem)/1.2 var(--hand); color: var(--navy); padding: .78rem 1rem; border-image: url("/static/station/art/ui/field.webp") 64 fill / var(--s1_6) / var(--s_35); transition: filter .2s; -webkit-appearance: none; appearance: none; }
 /* The cross that empties the search: the browser's own is a speck and only
    takes a press once the mouse has been over it. */
 input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; opacity: 1; pointer-events: auto; width: 2rem; height: 2rem; margin: -.4rem -.3rem -.4rem .4rem; cursor: pointer; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%23315f97' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E") 50% / 1.7rem no-repeat; }
@@ -245,7 +246,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 
 /* ------------------------------------------------------------------ the season as a line: a stop for every episode, and a small train on it */
 .gauge { margin-top: .5rem; font-variant-numeric: tabular-nums; }
-.gauge-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.16rem; color: var(--navy); }
+.gauge-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; font-size: 1.16rem; color: var(--navy); }
 .gauge-read b { font: 1.5rem/1 var(--hand); color: var(--sky-lo); margin-right: .4rem; } .gauge-read.deep b { color: var(--deep); }
 .g-body { position: relative; height: 5.1rem; margin: .3rem 0 0; }
 .g-water, .g-surface, .g-drift { display: none; }
@@ -370,7 +371,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .heap > :nth-child(odd) { --tilt: -.25deg; } .heap > :nth-child(even) { --tilt: .3deg; } #unresolveds > :nth-child(odd) { --tilt: .22deg; } #helds > :nth-child(odd) { --tilt: -.35deg; }
 .desk > :nth-child(1) > :nth-child(2) { --k: 1; } .desk > :nth-child(2) > * { --k: 1; } .desk > :nth-child(2) > :nth-child(2) { --k: 2; } .desk > :nth-child(3) > * { --k: 2; } .desk > :nth-child(3) > :nth-child(2) { --k: 3; }
 .deskpanel h3 { font: 1.75rem/1 var(--brush); color: var(--navy); padding-bottom: .55rem; margin: 0 0 .75rem; border-bottom: .26rem solid var(--sky); position: relative; } .deskpanel h3::after { content: ""; position: absolute; right: 0; bottom: -.52rem; width: 2rem; height: .78rem; background: #ee5e90; } .qtotal { font: 1.1rem var(--hand); color: var(--deep); margin-left: .5rem; }
-.clocks { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; text-align: center; } .clock svg { width: 9rem; height: 9rem; margin: 0 auto; display: block; overflow: visible; position: relative; } .clock { position: relative; } .clock::before { content: ""; position: absolute; left: calc(50% - 4.91rem); top: -.41rem; width: 10.8rem; height: 10.8rem; background: url("/static/station/art/ui/clock.webp") center / contain no-repeat; } .clock .tick { stroke: #8ea1bf; stroke-width: 1; } .clock .tick.h { stroke: var(--navy); stroke-width: 2.6; } .clock .hh, .clock .mh, .clock .sh { filter: drop-shadow(1px 1.6px .8px rgb(28 44 82 / .4)); } .clock .hh, .clock .mh { stroke: var(--navy); stroke-width: 4.6; } .clock .mh { stroke-width: 3; } .clock .sh { stroke: var(--deep); stroke-width: 1.3; transition: transform .2s cubic-bezier(.3, 2.2, .5, 1); transform-origin: 50px 50px; } .clock .pin { fill: var(--deep); } .cl { font: 1.6rem/1.1 var(--hand); color: var(--navy); font-variant-numeric: tabular-nums; } .cz { color: var(--mute); font-size: 1.04rem; }
+.clocks { --w: 9rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; text-align: center; } .clock svg { width: var(--w); height: var(--w); margin: 0 auto; display: block; overflow: visible; position: relative; } .clock { position: relative; } .clock::before { content: ""; position: absolute; left: calc(50% - var(--w) * .5456); top: calc(var(--w) * -.0456); width: calc(var(--w) * 1.2); height: calc(var(--w) * 1.2); background: url("/static/station/art/ui/clock.webp") center / contain no-repeat; } .clock .tick { stroke: #8ea1bf; stroke-width: 1; } .clock .tick.h { stroke: var(--navy); stroke-width: 2.6; } .clock .hh, .clock .mh, .clock .sh { filter: drop-shadow(1px 1.6px .8px rgb(28 44 82 / .4)); } .clock .hh, .clock .mh { stroke: var(--navy); stroke-width: 4.6; } .clock .mh { stroke-width: 3; } .clock .sh { stroke: var(--deep); stroke-width: 1.3; transition: transform .2s cubic-bezier(.3, 2.2, .5, 1); transform-origin: 50px 50px; } .clock .pin { fill: var(--deep); } .cl { font: 1.6rem/1.1 var(--hand); color: var(--navy); font-variant-numeric: tabular-nums; } .cz { color: var(--mute); font-size: 1.04rem; }
 .up, .sound, .qrow { display: grid; width: 100%; text-align: left; gap: 0 .8rem; align-items: baseline; padding: .5rem .5rem; margin: 0 -.5rem; width: calc(100% + 1rem); border-radius: .16rem; font-size: 1.12rem; transition: background .2s; } .up:hover, .sound:hover, .qrow:hover, .deskpanel .xhl { background: #dceefb; }
 .up { grid-template-columns: 6.6rem 1fr auto; } .uw { color: var(--sky-lo); } .un, .ln, .snm { color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .ucd { color: var(--mute); font-variant-numeric: tabular-nums; } .up.soon .ucd { color: var(--deep); }
 .sound { grid-template-columns: 1fr auto; } .sn { display: flex; gap: .5rem; min-width: 0; } .stag { color: var(--mute); font-size: 1rem; white-space: nowrap; } .sd { font: 1.2rem/1 var(--hand); color: var(--sky-lo); } .sd.deep { color: var(--deep); }
@@ -428,10 +429,12 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 .plain .empty { grid-column: 1 / -1; justify-self: center; font-size: 1.2rem; border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / var(--s1_8) / var(--s_6); padding: 1.2rem 1.6rem; }
 
 @media (max-width: 900px) {
-  html { font-size: 14px; }
+  html { font-size: calc(14px + 9.8px * (var(--ui) - 1)); }
   .shut { top: -.7rem; right: -.1rem; } #desk > .shut, #notices > .shut { margin: -.7rem -.1rem 0 0; } #cardsheet { --room: 0px; }
   /* what is drawn small still takes a whole fingertip */
-  .up { min-height: 44px; } .show-links .ticket::before { content: ""; position: absolute; inset: calc((100% - 46px) / 2) -.2rem; }
+  /* the two larger letter sizes grow by less here: there is no width to spare, and a name may take a second line */
+  .clocks { --w: min(9rem, 31vw); } .desk > div { grid-template-columns: minmax(0, 1fr); } .un, .ln, .snm { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
+  .up { min-height: 44px; display: flex; flex-wrap: wrap; align-content: center; } .up .un { flex: 1 1 9em; } #upcoming { max-height: none; } .show-links .ticket::before { content: ""; position: absolute; inset: calc((100% - 46px) / 2) -.2rem; }
   .btn, .gpick-btn, .seg button, .fchip, .gopt { min-height: 44px; } .btn, .btn.small, .gpick-btn { padding-top: 0; padding-bottom: 0; line-height: 44px; } .btn:active, .btn.small:active { padding-top: .1rem; padding-bottom: 0; }
   #cardsheet { width: calc(100vw - 1.6rem); } #cardsheet .card { --k: .62; padding: 1.2rem 1.1rem 1.1rem; max-height: calc(100dvh - 5rem); } #cardsheet .leaf { display: block; overflow: hidden auto; padding: .9rem .7rem .6rem; } #cardsheet .cover { height: 20rem; width: 14.6rem; margin: 0 auto; } #cardsheet .side::before { left: calc(50% - 7.2rem); } #cardsheet .side::after { right: calc(50% - 7.9rem); }
   .card-body { overflow: visible; margin: 1.6rem 0 0; padding: 0; } .murl { flex-wrap: wrap; } .murl input { flex-basis: 100%; }
@@ -443,11 +446,11 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   #notices, #notices .stack, #notices .heap { grid-template-columns: minmax(0, 1fr); } #notices .stack { width: auto; }
   .premiere, .unfiled-row, .unfiled-head { flex-wrap: wrap; } .premiere { row-gap: .9rem; } .pbody { flex-basis: 12rem; } .lpaste { flex-wrap: wrap; } .lpaste input { flex-basis: 100%; }
   /* a row is a name, then when and what to do about it; the board scrolls, its lists do not */
-  .unfiled-rows { max-height: none; padding-right: 0; -webkit-mask: none; mask: none; } .unfiled-row { row-gap: .8rem; } .unfiled-row .lname { flex: 1 0 calc(100% - 3.6rem); max-width: calc(100% - 3.6rem); } .held .lname { flex-basis: 100%; max-width: none; } .unfiled-row .lwhen { margin-right: auto; } .murl { order: 1; flex: 1 0 100%; flex-wrap: nowrap; } .murl input { flex-basis: 0; }
+  .unfiled-rows { max-height: none; padding-right: 0; -webkit-mask: none; mask: none; } .unfiled-row { row-gap: .8rem; } .unfiled-row .lname { flex: 1 0 calc(100% - 3.6rem); max-width: calc(100% - 3.6rem); } .held .lname { flex-basis: 100%; max-width: none; } .unfiled-row .lwhen { margin-right: auto; } .murl { order: 1; flex: 1 0 100%; flex-wrap: nowrap; } .murl input { flex-basis: 0; padding-inline: .7rem; } .murl input::placeholder { font-size: .88em; }
 }
 /* a phone on its side: wide but low, so things stand beside each other and the frames take less */
 @media (max-width: 960px) and (max-height: 500px) {
-  html { font-size: 13px; }
+  html { font-size: calc(13px + 9.1px * (var(--ui) - 1)); }
   #cardsheet { --room: 0px; } #cardsheet .card { max-height: calc(100dvh - 3.4rem); } #cardsheet .leaf { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 2rem; } #cardsheet .side { position: sticky; top: 0; } #cardsheet .cover { height: 15.4rem; width: 11.4rem; } #cardsheet .side::before { left: .2rem; } #cardsheet .side::after { right: .1rem; } .card-body { margin: 0; }
   #board .hang { margin-top: 1.9rem; } #board .slate { height: calc(100dvh - 2.8rem); max-height: none; padding: 1.4rem 1.5rem 1.2rem; } .sched-masthead h4 { font-size: 1.7rem; } .sched-sheet .band { margin: .3rem 0 .5rem; } .sched-foot { margin-top: 0; padding-top: 0; height: .5rem; } .sched-foot > * { display: none; } .indexline { flex-wrap: nowrap; padding-top: .2rem; }
   .desk { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem; } .desk > :nth-child(3) { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem; align-items: start; }
@@ -2575,6 +2578,8 @@ function setWatchWeekday(k) {
   picked = null;
   if (watchWeekday !== "all" && ["done", "onhold", "dropped"].includes(activeType)) setFilter("watching");
   else renderCards();
+  // on an upright phone the boards that changed are out of sight from the pole
+  if (watchWeekday !== "all") window.Station?.walk("left");
 }
 
 function renderCards() {
