@@ -183,9 +183,14 @@ const cut = (c, s) => {
   e[14] = cl.w;
   c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
 };
-let round = 0;
+let round = 0,
+  fresh = true;
 export const under = (all) => {
   round++;
+  // After a change of size both have to be drawn before the water looks at them: a depth texture that is read first is made
+  // at its old size and never fits again.
+  all ||= fresh;
+  fresh = false;
   const { z, w } = shared.uAOk.value;
   shared.uAOk.value.z = shared.uAOk.value.w = 0;
   const fog = scene.fog;
@@ -301,6 +306,7 @@ water.layers.enable(5);
 water.frustumCulled = false;
 scene.add(water);
 export const size = (w, h) => {
+  fresh = true;
   for (const t of [bedT, mirT]) t.setSize(Math.round(w * t.k), Math.round(h * t.k));
   U.px.value.set(1 / w, 1 / h);
 };

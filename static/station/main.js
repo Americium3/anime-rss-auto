@@ -56,7 +56,7 @@ renderer.setPixelRatio(DPR);
 renderer.setSize(W, H);
 document.getElementById('stage').append(renderer.domElement);
 setup(renderer, QL);
-sunSetup(QL);
+sunSetup(renderer, QL);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog('#a8d8fb', 30, 330);
 export const eye = new THREE.Vector3(0, EYE, 0);

@@ -18,7 +18,7 @@ export const NOISE = `float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p
 // crisp where it touches its caster and goes soft with distance.
 const FARZ = 110;
 let casc = [];
-export const sunSetup = (ql) => {
+export const sunSetup = (renderer, ql) => {
   const soft = ql.pcss;
   casc = [
     { c: [0.4, 1.2, -9.6], h: 11.6 },
@@ -41,6 +41,9 @@ export const sunSetup = (ql) => {
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
     });
+    // It has to exist before anything asks it for a shadow, or the graphics card gets a plain texture where it expects one
+    // that compares, and refuses to draw.
+    renderer.initRenderTarget(t);
     const m = new THREE.Matrix4()
       .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(cam.projectionMatrix)

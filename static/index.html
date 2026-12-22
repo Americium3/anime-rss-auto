@@ -370,7 +370,8 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   html { font-size: 14px; }
   #cardsheet .card { grid-template-columns: 1fr; overflow: auto; } #cardsheet .cover { height: 20rem; } .card-body { overflow: visible; margin-top: 1rem; }
   .desk { grid-template-columns: 1fr; } #desk, #notices { padding: 3.4rem 1rem 2rem; align-content: start; justify-content: stretch; } .arm { right: 1rem; left: 1rem; width: auto !important; top: 1.6rem !important; bottom: auto !important; } .arm .slate::before { display: none; }
-  .premiere, .unfiled-row { flex-wrap: wrap; } .shut { right: -.3rem; }
+  #notices, #notices .stack, #notices .heap { grid-template-columns: minmax(0, 1fr); } #notices .stack { width: auto; }
+  .premiere, .unfiled-row, .unfiled-head { flex-wrap: wrap; } .premiere { row-gap: .7rem; } .pbody { flex-basis: 12rem; } .shut { right: -.3rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
