@@ -397,7 +397,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .unfiled { display: block; } .unfiled-head { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: left; font-size: 1.2rem; color: var(--navy); } .unfiled-head b { font: 1.8rem/1 var(--hand); color: var(--deep); margin-right: .3rem; } .unfiled-stamp { font-size: 1.02rem; padding: .34rem .6rem; border-radius: .16rem; background: #ffefc4; color: #6e4603; } .unfiled-chev { margin-left: auto; color: var(--sky-lo); font-size: 1.08rem; } .unfiled-fan { display: flex; } .unfiled-fan span { width: 2.3rem; height: 3.2rem; margin-right: -.9rem; } .unfiled-fan span:last-child { margin-right: 0; }
 .unfiled-hint { color: var(--mute); font-size: 1.05rem; margin: .8rem 0; } .unfiled-rows { list-style: none; max-height: 26rem; overflow: auto; padding-right: .6rem; } .unfiled-row { display: flex; align-items: center; gap: 1rem; padding: .9rem .4rem; border-top: .1rem solid #c4d4e4; font-size: 1.12rem; } .lcover { flex: none; width: 2.5rem; height: 3.4rem; } .lname { flex: 1.1; min-width: 0; color: var(--navy); overflow-wrap: anywhere; } .lname .show-links { display: flex; margin-top: .3rem; } .lwhy { display: block; color: var(--mute); font-size: 1rem; } .lwhen { color: var(--mute); font-size: 1rem; } .held .lpaste { flex: none; } .unfiled-x { font-size: 1.5rem; color: var(--mute); width: 2.4rem; height: 2.4rem; } .unfiled-x:hover { color: var(--bad); } .unfiled-foot { text-align: right; margin-top: .6rem; } .unfiled-all { color: var(--sky-lo); font-size: 1.05rem; padding: .5rem 0; }
 .fault { font-size: 1.2rem; color: var(--navy); } .fault::after { content: ""; order: -1; animation: lamp 1.2s steps(2) infinite; } @keyframes lamp { 50% { filter: brightness(.55) saturate(.8); } }
-.faultbar { display: grid; gap: .3rem; padding: .8rem 1rem; border-radius: .1rem; background: url("/static/station/art/ui/fibre.webp") 0 0 / 18rem, #ffdfe2; color: #821a26; font-size: 1.05rem; box-shadow: .1rem .16rem .22rem rgb(28 44 82 / .32); }
+.faultbar { display: grid; grid-column: 1 / -1; text-align: left; gap: .3rem; padding: .8rem 1rem; border-radius: .1rem; background: url("/static/station/art/ui/fibre.webp") 0 0 / 18rem, #ffdfe2; color: #821a26; font-size: 1.05rem; box-shadow: .1rem .16rem .22rem rgb(28 44 82 / .32); }
 
 /* ------------------------------------------------------------------ announcements: a small enamelled sign */
 #toast, .stale { position: fixed; z-index: 80; left: 50%; bottom: 2rem; width: max-content; max-width: min(52rem, 100vw - 3rem); padding: 1.15rem 1.9rem 1.15rem 4rem; color: var(--navy); font-size: 1.2rem; border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / var(--s1_8) / var(--s_6); filter: drop-shadow(.6rem 1rem .9rem rgb(12 34 74 / .34)); transform: translate(-50%, 9rem) rotate(-1.5deg); opacity: 0; pointer-events: none; transition: transform .28s ease-in, opacity .28s; }
@@ -713,7 +713,7 @@ const I18N = {
     notOnMikan: "Not on mikan yet, checked every 5 min",
     epReady: o => `${o.done}/${o.total} download${o.total === 1 ? "" : "s"} complete`,
     graceH: h => `grace ${h}h`,
-    backendUnreachable: e => "Backend unreachable: " + e,
+    backendUnreachable: e => "Backend unreachable: " + e, noReply: "no answer", badReply: "the answer could not be read",
     syncFinished: "Sync pass finished",
     syncFailed: "Sync failed, see the log in Settings",
     syncFailStart: e => "Sync failed to start: " + e,
@@ -945,7 +945,7 @@ const I18N = {
     notOnMikan: "mikan 上尚未出现，每 5 分钟检查一次",
     epReady: o => `${o.done}/${o.total} 个下载已完成`,
     graceH: h => `等 ANi ${h} 小时`,
-    backendUnreachable: e => "后端无法连接：" + e,
+    backendUnreachable: e => "后端无法连接：" + e, noReply: "没有响应", badReply: "返回的内容读不出来",
     syncFinished: "本轮同步完成",
     syncFailed: "同步出错，详见设置里的日志",
     syncFailStart: e => "同步启动失败：" + e,
@@ -1636,6 +1636,11 @@ function errText(d, r) {
   return det ? JSON.stringify(det) : "HTTP " + (r ? r.status : "?");
 }
 
+// Why a request failed. When nothing answered, or something that is no answer,
+// the browser gives its own words, and those are always English.
+const why = e => e instanceof SyntaxError ? t("badReply")
+  : e instanceof TypeError && /fetch|load failed|network/i.test(e.message) ? t("noReply") : e.message;
+
 // Only an explicit choice pins the language; plain visits keep following the
 
 // One template for the chips over the timetable.
@@ -1960,7 +1965,7 @@ async function kwFetchPreview(id) {
     kwPreview.set(id, r.ok ? { q, data: d } : { q, err: errText(d, r) });
   } catch (e) {
     if (n !== seqKw) return;
-    kwPreview.set(id, { q, err: e.message });
+    kwPreview.set(id, { q, err: why(e) });
   }
   kwPaint(id);
 }
@@ -1986,7 +1991,7 @@ async function saveKeyword(id, clear) {
     } else {
       oops(t("kwFail", errText(d, r)));
     }
-  } catch (e) { oops(t("kwFail", e.message)); }
+  } catch (e) { oops(t("kwFail", why(e))); }
   finally { if (btn) btn.disabled = false; }
 }
 
@@ -2635,6 +2640,8 @@ function ordered(list) {
 
 // Why the platform is empty, in words.
 function emptyWords() {
+  // A list that could not be drawn is not one that is still on its way.
+  if ($("cards")._faulted) return (FAULT_TEXT[lang] || FAULT_TEXT.en).head;
   if (total === null) return t("loading");
   if ($("search").value.trim() || seasonPick !== null) return t("noMatch");
   return watchWeekday !== "all" ? t("noMatchDay", t("days")[+watchWeekday]) : t("nothingHere");
@@ -3649,7 +3656,8 @@ function faults() {
 function renderFaults() {
   setHTML($("faults"), faults().map(f => `<div class="fault">${esc(f.text)}</div>`).join(""));
 }
-const noticeCount = () => $("notices").querySelectorAll(".premiere, .unfiled, .fault").length;
+// The slip that says there is nothing is no notice itself.
+const noticeCount = () => $("notices").querySelectorAll(".premiere:not(#nonotice), .unfiled, .fault").length;
 // Called whenever something on the notice board may have changed.
 function noticesChanged() {
   renderFaults();
@@ -3749,10 +3757,10 @@ async function refresh() {
     if (q !== seqO) return;
     // Say it once per outage, then leave it on the sync sign: the station goes
     // on showing the last known data.
-    if (!offline && booted) oops(t("backendUnreachable", e.message));
+    if (!offline && booted) oops(t("backendUnreachable", why(e)));
     offline = true;
     noticesChanged();
-    bootError(t("backendUnreachable", e.message), e.answered);
+    bootError(t("backendUnreachable", why(e)), e.answered);
   }
 }
 
@@ -3920,7 +3928,7 @@ async function saveMikanCookie() {
     const c = d && d.detail && d.detail.code;
     toast(c && I18N.en[c] ? t(c) : errText(d, r));
   } catch (e) {
-    toast(e.message);
+    toast(why(e));
   }
   btn.disabled = false; btn.textContent = t("mikanSave");
 }
@@ -3939,7 +3947,7 @@ async function dismissPremiere(bgmId) {
   try {
     await markPremieresRead(bgmId);
   } catch (e) {
-    oops(t("failed", e.message));
+    oops(t("failed", why(e)));
   }
   refreshPremieres();
 }
@@ -3948,7 +3956,7 @@ async function dismissAllPremieres() {
   try {
     await markPremieresRead(null);
   } catch (e) {
-    oops(t("failed", e.message));
+    oops(t("failed", why(e)));
   }
   refreshPremieres();
 }
@@ -4074,7 +4082,7 @@ async function decideHeld(hash, action) {
     });
     if (!r.ok) throw new Error(String(r.status));
   } catch (e) {
-    oops(t("failed", e.message));
+    oops(t("failed", why(e)));
   }
   refreshHeld();
 }
@@ -4103,7 +4111,7 @@ async function dismissUnresolved(bgmId) {
       body: JSON.stringify({ bgm_id: bgmId }),
     });
   } catch (e) {
-    oops(t("failed", e.message));
+    oops(t("failed", why(e)));
   }
   refreshUnresolved();
 }
@@ -4115,7 +4123,7 @@ async function dismissAllUnresolved() {
       body: JSON.stringify({ bgm_id: null }),
     });
   } catch (e) {
-    oops(t("failed", e.message));
+    oops(t("failed", why(e)));
   }
   refreshUnresolved();
 }
@@ -4158,7 +4166,7 @@ async function resolveWith(bgmId, inputId, btnId, replace) {
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   } catch (e) {
-    oops(t("resolveFail", e.message));
+    oops(t("resolveFail", why(e)));
     if (btn) { btn.disabled = false; btn.textContent = label; }
   }
 }
@@ -4211,7 +4219,7 @@ function watchSync() {
       refresh();
     } catch (e) {
       // Give a restarting backend about 15 s before letting go.
-      if (++misses >= 10) { stop(); oops(t("backendUnreachable", e.message)); }
+      if (++misses >= 10) { stop(); oops(t("backendUnreachable", why(e))); }
     }
   }, 1500);
 }
@@ -4225,7 +4233,7 @@ async function runSync() {
     watchSync();
   } catch (e) {
     setBusy(false);
-    oops(t("syncFailStart", e.message));
+    oops(t("syncFailStart", why(e)));
   }
 }
 
@@ -4238,7 +4246,7 @@ async function endGrace(bgmId) {
     const d = await r.json();
     toast(r.ok ? t(d.code || "grace_ended") : t("failed", errText(d, r)));
     if (r.ok) refresh();
-  } catch (e) { oops(t("failed", e.message)); }
+  } catch (e) { oops(t("failed", why(e))); }
 }
 
 /* ---------------------------------------------------------------------------
@@ -4367,7 +4375,7 @@ async function toggleGroupPicker(bgmId, mikanId, currentGid) {
     }).join("") + `<div class="empty warn">${esc(t("gpickWarn"))}</div>`;
   } catch (e) {
     if (q !== seqG || list.hidden) return;
-    list.innerHTML = `<div class="empty warn">${esc(t("loadGroupsFail", e.message))}</div>`;
+    list.innerHTML = `<div class="empty warn">${esc(t("loadGroupsFail", why(e)))}</div>`;
   }
   // The button captured before the await may be gone by now (the card is
   // rebuilt by openCard/refreshCard while the page is read): re-resolve it,
@@ -4441,7 +4449,7 @@ async function switchGroup(bgmId, gid) {
     } else {
       oops(t("switchFail", errText(d, r)));
     }
-  } catch (e) { oops(t("switchFail", e.message)); }
+  } catch (e) { oops(t("switchFail", why(e))); }
 }
 
 function toggleLogs() {
