@@ -87,10 +87,11 @@ el.addEventListener('pointermove', (e) => {
     if (!drag.way && Math.hypot(x, y) > 8) {
       drag.way = Math.abs(x) > Math.abs(y) && M.L.WALK ? 'x' : 'y';
       over = down = null;
-      if (drag.way === 'x') walk.grab();
-      drag.x0 = x;
+      if (drag.way === 'x') walk.grab(e.timeStamp);
+      // a fast finger is far along by its first event, and none of that way is lost
+      drag.x0 = Math.sign(x) * 8;
     }
-    if (drag.way === 'x') walk.pull(x - drag.x0);
+    if (drag.way === 'x') walk.pull(x - drag.x0, e.timeStamp);
     // up or down turns the page of the list, once for each sweep
     else if (drag.way === 'y' && !drag.done && e.pointerType !== 'mouse' && Math.abs(y) > 56 && Math.abs(y) > Math.abs(x) * 1.4) {
       drag.done = 1;
@@ -115,7 +116,7 @@ el.addEventListener('pointerleave', () => {
 });
 const lift = (e) => {
   if (drag?.id !== e.pointerId) return;
-  if (drag.way === 'x') walk.drop();
+  if (drag.way === 'x') walk.drop(e.timeStamp);
   // the click that follows a sweep is not a press
   if (drag.way) down = null;
   if (held?.caps) window.__sfx?.('release', { x: (e.clientX / M.L.W - 0.5) * 8 });

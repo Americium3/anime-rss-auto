@@ -12,6 +12,7 @@ import './train.js';
 import { update, printed, sheet, pole } from './signs.js';
 import { RIGS, weld } from './rig.js';
 import { point } from './touch.js';
+import { to } from './walk.js';
 import { approach, away } from './arrive.js';
 const { scene, cam, renderer, DPR, time, STILL, L, Q, QL } = M;
 
@@ -81,6 +82,7 @@ const Station = {
     document.body.dataset.ready = 1;
   },
   point,
+  walk: to,
   approach,
   // where the cabinets are clamped to the pole of days, in pixels: how far its middle is from the right edge, and how
   // far down it is bare

@@ -350,6 +350,11 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 /* ------------------------------------------------------------------ the duty room and the notices: cork boards in wooden frames */
 .desk, .stack { background: linear-gradient(#8a6343 0 0) 50% 0 / 100% 1.2rem no-repeat, linear-gradient(#8a6343 0 0) 50% 100% / 100% 1.2rem no-repeat, linear-gradient(#8a6343 0 0) 0 / 1.2rem 100% no-repeat, linear-gradient(#8a6343 0 0) 100% / 1.2rem 100% no-repeat, url("/static/station/art/ui/cork.webp") 0 0 / 18rem; border-radius: .3rem; border-image: url("/static/station/art/ui/wood.webp") 104 / var(--s2_6); box-shadow: 1rem 1.6rem 2.8rem rgb(12 34 74 / .42); transform: translateY(-120vh) rotate(-1.4deg); transition: transform .44s cubic-bezier(.6, 0, .9, .5); }
 [data-open="1"] > .desk, [data-open="1"] > .stack { transform: none; transition: transform .8s var(--heft); }
+/* A cork board can be longer than the window. Its knob shares the board's cell
+   and sticks to the top edge, so there is always a way out. */
+#desk > *, #notices > * { grid-area: 1 / 1; }
+#desk > .shut, #notices > .shut { position: sticky; top: .5rem; right: auto; place-self: start end; margin: -1.1rem -1.1rem 0 0; transform: translateY(-120vh); transition: transform .44s cubic-bezier(.6, 0, .9, .5); }
+#desk[data-open="1"] > .shut, #notices[data-open="1"] > .shut { transform: none; transition: transform .8s var(--heft); }
 #desk { inset: 0; overflow: hidden auto; padding: 2.4rem 11rem 2.4rem 3rem; display: grid; align-content: safe center; justify-content: center; }
 .desk { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 27rem)); gap: 1.7rem; align-items: start; padding: 3.1rem 2.9rem 3rem; } .desk > div { display: grid; gap: 2.6rem; }
 /* every sheet hangs from its clip and still sways when the board has come to rest */
@@ -424,7 +429,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 
 @media (max-width: 900px) {
   html { font-size: 14px; }
-  .shut { top: -.7rem; right: -.1rem; } #cardsheet { --room: 0px; }
+  .shut { top: -.7rem; right: -.1rem; } #desk > .shut, #notices > .shut { margin: -.7rem -.1rem 0 0; } #cardsheet { --room: 0px; }
   /* what is drawn small still takes a whole fingertip */
   .up { min-height: 44px; } .show-links .ticket::before { content: ""; position: absolute; inset: calc((100% - 46px) / 2) -.2rem; }
   .btn, .gpick-btn, .seg button, .fchip, .gopt { min-height: 44px; } .btn, .btn.small, .gpick-btn { padding-top: 0; padding-bottom: 0; line-height: 44px; } .btn:active, .btn.small:active { padding-top: .1rem; padding-bottom: 0; }
@@ -437,6 +442,8 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   .arm { right: .9rem; left: .9rem; width: auto !important; top: 1.4rem !important; bottom: auto !important; } .arm .slate { padding: 1.9rem 1.7rem 1.7rem; } .arm .slate::before { display: none; } .arm .band { margin-left: 0; margin-right: 0; } .set-row { flex-wrap: wrap; gap: .4rem 1rem; } .vol { height: 44px; }
   #notices, #notices .stack, #notices .heap { grid-template-columns: minmax(0, 1fr); } #notices .stack { width: auto; }
   .premiere, .unfiled-row, .unfiled-head { flex-wrap: wrap; } .premiere { row-gap: .9rem; } .pbody { flex-basis: 12rem; } .lpaste { flex-wrap: wrap; } .lpaste input { flex-basis: 100%; }
+  /* a row is a name, then when and what to do about it; the board scrolls, its lists do not */
+  .unfiled-rows { max-height: none; padding-right: 0; -webkit-mask: none; mask: none; } .unfiled-row { row-gap: .8rem; } .unfiled-row .lname { flex: 1 0 calc(100% - 3.6rem); max-width: calc(100% - 3.6rem); } .held .lname { flex-basis: 100%; max-width: none; } .unfiled-row .lwhen { margin-right: auto; } .murl { order: 1; flex: 1 0 100%; flex-wrap: nowrap; } .murl input { flex-basis: 0; }
 }
 /* a phone on its side: wide but low, so things stand beside each other and the frames take less */
 @media (max-width: 960px) and (max-height: 500px) {
@@ -555,7 +562,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   <div class="slate">
     <i class="glaze"></i>
     <button class="shut" onclick="closeDrawers()">✕</button>
-    <input id="search" type="search" autocomplete="off" oninput="pageNo = 0; renderCards()">
+    <input id="search" type="search" autocomplete="off" oninput="pageNo = 0; renderCards(); seek()">
     <span class="n" id="find-n" role="status"></span>
     <i class="air" aria-hidden="true"><b></b></i>
   </div>
@@ -631,6 +638,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 <div class="panel" id="desk" data-open="0" role="dialog" aria-modal="true" aria-labelledby="desk-h"
      onclick="if (event.target === this) closeDrawers()" inert>
   <h2 id="desk-h" class="sr-only" data-i18n="dutyDesk"></h2>
+  <button class="shut" onclick="closeDrawers()">✕</button>
   <div class="desk">
     <div>
       <section class="deskpanel"><div class="clocks" id="clocks"></div></section>
@@ -645,7 +653,6 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
       <section class="deskpanel"><h3 data-i18n="censusHead"></h3><div id="census"></div></section>
     </div>
     <i class="air" aria-hidden="true"><b></b></i>
-    <button class="shut" onclick="closeDrawers()">✕</button>
   </div>
 </div>
 
@@ -654,8 +661,8 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 <div class="panel" id="notices" data-open="0" role="dialog" aria-modal="true" aria-labelledby="notices-h"
      onclick="if (event.target === this) closeDrawers()" inert>
   <h2 id="notices-h" class="sr-only" data-i18n="notices"></h2>
+  <button class="shut" onclick="closeDrawers()">✕</button>
   <div class="stack">
-    <button class="shut" onclick="closeDrawers()">✕</button>
     <div class="heap" id="faults"></div>
     <div class="heap" id="premieres"></div>
     <div class="heap" id="unresolveds"></div>
@@ -2586,6 +2593,12 @@ function renderCards() {
   if (panelUp === "sort") guardPanel("sort-body", renderSort);
   $("find-n").textContent = $("search").value.trim() ? t("matchCount", shown.length, total || 0) : "";
   paint();
+}
+
+// An upright phone may be standing at the pole when something is looked for; the
+// view goes along the platform to where the finds are put up.
+function seek() {
+  if ($("search").value.trim() && shown.length) window.Station?.walk("left");
 }
 
 function poolNow() {

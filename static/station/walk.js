@@ -42,15 +42,15 @@ export const to = (n) => {
 export const step = (d) => to(NAMES[Math.min(3, Math.max(0, NAMES.indexOf(goal) + d))]);
 // the stop from which a point of the layout is best seen
 export const nearest = (u) => NAMES.reduce((a, b) => (Math.abs(place(b) - u) < Math.abs(place(a) - u) ? b : a));
-export const grab = () => {
-  if (L.WALK) grip = { x, last: x, t: performance.now(), v: 0 };
+// Times are the finger's own, not those of the moment the page got round to it: a slow frame must not swallow a flick.
+export const grab = (t) => {
+  if (L.WALK) grip = { x, last: x, t, v: 0 };
 };
 // `d` is how far the finger has gone, in pixels
-export const pull = (d) => {
+export const pull = (d, now) => {
   if (!grip) return;
   const u = grip.x - d / L.S,
     e = hold(u),
-    now = performance.now(),
     dt = Math.max(1, now - grip.t) / 1000;
   // past either end it stretches and gives way less and less
   set(e + (u - e) * 0.32);
@@ -59,10 +59,10 @@ export const pull = (d) => {
   grip.t = now;
   look(1);
 };
-export const drop = () => {
+export const drop = (now) => {
   if (!grip) return;
   // a finger that has come to rest before it lifts throws nothing
-  v = performance.now() - grip.t > 90 ? 0 : Math.max(-3200, Math.min(3200, grip.v));
+  v = now - grip.t > 90 ? 0 : Math.max(-3200, Math.min(3200, grip.v));
   const from = NAMES.indexOf(nearest(grip.x));
   grip = null;
   let i = NAMES.indexOf(nearest(x + v * 0.24));
