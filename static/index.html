@@ -564,7 +564,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   <h2 id="find-h" class="sr-only" data-i18n="search"></h2>
   <div class="slate">
     <i class="glaze"></i>
-    <button class="shut" onclick="closeDrawers()">✕</button>
+    <button class="shut" onclick="endSearch()">✕</button>
     <input id="search" type="search" autocomplete="off" oninput="pageNo = 0; renderCards(); seek()">
     <span class="n" id="find-n" role="status"></span>
     <i class="air" aria-hidden="true"><b></b></i>
@@ -2361,8 +2361,16 @@ document.addEventListener("keydown", e => {
   }
 });
 
+// The knob of the plate and Escape end the search. Picking a find, or a press
+// beside the plate, only puts the plate away: the finds stay up to be looked
+// through, and the name board says what was asked for.
+function endSearch() {
+  $("search").value = "";
+  renderCards();
+  closeDrawers();
+}
 $("search").addEventListener("keydown", e => {
-  if (e.key === "Escape") { e.stopPropagation(); $("search").value = ""; renderCards(); closeDrawers(); }
+  if (e.key === "Escape") { e.stopPropagation(); endSearch(); }
   if (e.key === "Enter") {
     // One press from a name to its card. The press is used up here: the card
     // moves the focus to its close button, which would take it for its own.
@@ -2693,7 +2701,8 @@ function signs() {
     view: {
       title: t("t_" + activeType), count: total === null ? null : shown.length,
       prev: view[at - 1] ? t("t_" + view[at - 1]) : "", next: view[at + 1] ? t("t_" + view[at + 1]) : "",
-      text: seasonPick !== null ? seasonPick || t("noSeason") : (state && state.season) || "",
+      text: q ? "“" + ([...q].length > 9 ? [...q].slice(0, 8).join("") + "…" : q) + "”"
+        : seasonPick !== null ? seasonPick || t("noSeason") : (state && state.season) || "",
     },
     sync: {
       title: syncBusy ? t("syncWordBusy") : t("syncWord"),
