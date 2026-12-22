@@ -1385,7 +1385,7 @@ const TAKES = {
       // the inked face comes away from the paper a corner at a time
       rub(F, 0, 0.035, { ms: 0.25, folds: 50, rate: (u) => 2500 * (1 - u) + 300, size: (u) => 0.2 * Math.pow(1 - u, 1.5) });
       ring(x, lift, F, B('card'), 0.22, 0.5);
-      ring(x, lift, F, B('rubber'), 0.6, 0.5);
+      ring(x, lift, F, B('rubber'), 0.08, 0.5);
       after(x, 0.003, 0.4, 0.05, 0.3, ['card', 'pencil']);
       return [x];
     },

@@ -5,6 +5,7 @@
 //                                 else the voice takes (size, kind, speed) goes along
 //   window.__train_sound(state)   called on every frame while there is a train: { s, v, dist, pan, inside, doors, engine }
 //   window.__bed({ wind, clock }) how hard the wind blows in the trees, and how near the station clock is
+//   window.__ride_sound(state)    called on every frame of the ride in: { u, v, P, open, step, out }, or { end: 1 }
 // The same file is the worker: started as one, it has no document and only makes takes.
 if (typeof document === 'undefined') {
   // ---- the workshop -----------------------------------------------------------------------------------------------
@@ -333,8 +334,8 @@ if (typeof document === 'undefined') {
   // A loop runs from the moment it is first wanted and is turned up and down, never stopped and started: starting is
   // what a machine does.
   const loops = {};
-  const loop = (name, to) => {
-    let l = loops[name];
+  const loop = (key, to, name = key) => {
+    let l = loops[key];
     if (!l) {
       const b = pick(name);
       if (!b) {
@@ -348,12 +349,12 @@ if (typeof document === 'undefined') {
       g.gain.value = 0;
       s.connect(g).connect(to);
       s.start(0, Math.random() * b.duration);
-      l = loops[name] = { s, g, level: info(name).gain };
+      l = loops[key] = { s, g, level: info(name).gain };
     }
     return l;
   };
-  const turn = (name, to, gain, rate) => {
-    const l = loop(name, to);
+  const turn = (key, to, gain, rate, name) => {
+    const l = loop(key, to, name);
     if (!l) return;
     l.g.gain.setTargetAtTime(gain * l.level, ctx.currentTime, 0.12);
     if (rate) l.s.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.12);
@@ -369,16 +370,18 @@ if (typeof document === 'undefined') {
   };
 
   // the bed: water against the wall, wind in the leaves, a far bird now and then; only when all of it is asked for
+  // `through` is how much of it gets in: all of it on the platform, none in a carriage with its doors shut
   let wind = 0.5,
-    clock = 0;
+    clock = 0,
+    through = 1;
   const bed = () => {
     if (!ctx || ctx.state !== 'running' || Sound.mode === 'off') return;
     const on = Sound.mode === 'all' ? 1 : 0;
     if (!on && !loops.sea && !loops.breeze && !loops.birds && !loops.clock) return;
-    turn('sea', out, on);
-    turn('breeze', out, on * (0.35 + 1.1 * wind), 0.92 + 0.2 * wind);
-    turn('birds', out, on);
-    if (clock > 0 || loops.clock) turn('clock', out, on * clock);
+    turn('sea', out, on * through);
+    turn('breeze', out, on * through * (0.35 + 1.1 * wind), 0.92 + 0.2 * wind);
+    turn('birds', out, on * through);
+    if (clock > 0 || loops.clock) turn('clock', out, on * through * clock);
   };
   window.__bed = (o = {}) => {
     if (o.wind !== undefined) wind = Math.max(0, Math.min(1, o.wind));
@@ -390,7 +393,9 @@ if (typeof document === 'undefined') {
     if (ctx && ctx.state === 'running' && Sound.mode === 'all' && !(loops.sea && loops.breeze && loops.birds)) bed();
     // and a train that is no longer spoken of falls silent
     if (ctx && rail && performance.now() - trainAt > 600) quiet();
-  }, 500);
+    // and a ride that is no longer spoken of is over: it was skipped
+    if (ride && performance.now() - ride.at > 500) rideEnd();
+  }, 200);
 
   // ---- the train --------------------------------------------------------------------------------------------------
   // Made from what the scene says on every frame, so it is always where the picture is.
@@ -462,6 +467,113 @@ if (typeof document === 'undefined') {
       }
     }
     was = { s: o.s === undefined ? 0 : o.s, v, t };
+  };
+
+  // ---- the ride in -----------------------------------------------------------------------------------------------
+  // The page opens in a seat of the railcar as it comes in. Everything is read from what the picture says on each
+  // frame, so the sound can join in the middle if the browser only lets it speak then.
+  //   u     seconds since the brake began (below 0: still under way)      v    metres a second
+  //   P     the second it stands still       open   the second the doors begin       out   0 in the seat to 1 outside
+  const RIDE = ['roll', 'wind_in', 'engine_idle', 'strap', 'brake', 'chime', 'door', 'joint@16', 'joint@13', 'joint@10', 'joint@6', 'joint@4', 'joint@2.5'];
+  let ride = null;
+  const rideEnd = () => {
+    if (!ride) return;
+    const r = ride;
+    ride = null;
+    through = 1;
+    if (r.g && ctx) {
+      // the inside is gone within a third of a second, and the station is all there is
+      r.g.gain.cancelScheduledValues(ctx.currentTime);
+      r.g.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+      for (const k of ['ride:roll', 'ride:wind_in', 'ride:engine_idle']) {
+        const l = loops[k];
+        if (!l) continue;
+        delete loops[k];
+        setTimeout(() => l.s.stop(), 1200);
+      }
+      setTimeout(() => r.g.disconnect(), 1500);
+    }
+    bed();
+  };
+  window.__ride_sound = (o = {}) => {
+    if (o.end) return rideEnd();
+    const now = performance.now();
+    if (!ride) {
+      ride = { at: now, d: 0, did: {}, strap: 0, g: null, dull: null, warm: false };
+      through = 0;
+    }
+    // the way gone is kept even while nothing can be heard, so the joints fall where the rails have them
+    const dt = Math.min(0.1, (now - ride.at) / 1000),
+      v = Math.max(0, o.v || 0),
+      d0 = ride.d;
+    ride.at = now;
+    ride.d += v * dt;
+    if (Sound.mode === 'off') return;
+    if (!ride.warm) {
+      ride.warm = true;
+      hire();
+      RIDE.forEach((k) => want(k, false));
+      if (Sound.mode === 'all') BED.forEach((k) => want(k, false));
+    }
+    if (!ctx || ctx.state !== 'running' || document.hidden) return;
+    if (!ride.g) {
+      // what comes through the floor and the walls is dull; what is in the carriage with you is not
+      ride.dull = ctx.createBiquadFilter();
+      ride.dull.type = 'lowpass';
+      ride.dull.Q.value = 0.5;
+      ride.dull.frequency.value = 900;
+      ride.g = ctx.createGain();
+      ride.dull.connect(ride.g).connect(out);
+    }
+    const t = ctx.currentTime,
+      u = o.u === undefined ? -1 : o.u,
+      P = o.P === undefined ? 3.2 : o.P,
+      open = o.open === undefined ? 3.4 : o.open,
+      away = Math.max(0, Math.min(1, o.out || 0)),
+      // the leaves run from 0.42 to 1.42 s after they begin
+      gap = Math.max(0, Math.min(1, (u - open - 0.35) / 1.05)),
+      shot = (name, params, gain, to, pan) => {
+        const [key] = keyOf(name, params),
+          b = pick(key);
+        if (!b) return want(key, true);
+        const s = ctx.createBufferSource(),
+          g = ctx.createGain();
+        s.buffer = b;
+        g.gain.value = gain;
+        if (pan) {
+          const p = ctx.createStereoPanner();
+          p.pan.value = pan;
+          s.connect(g).connect(p).connect(to);
+        } else s.connect(g).connect(to);
+        s.start();
+      },
+      once = (name, when, f) => {
+        if (!when || ride.did[name]) return;
+        ride.did[name] = 1;
+        f();
+      };
+    ride.g.gain.setTargetAtTime(1 - away, t, 0.1);
+    ride.dull.frequency.setTargetAtTime(900 + 5000 * gap, t, 0.15);
+    turn('ride:roll', ride.dull, Math.min(1.2, Math.pow(v / 10, 1.3)) * 0.9, Math.max(0.3, Math.min(2.2, v / 10)), 'roll');
+    turn('ride:wind_in', ride.dull, Math.min(1, v / 8), 0.8 + 0.03 * v, 'wind_in');
+    turn('ride:engine_idle', ride.dull, 0.22 + 0.45 * Math.min(1, v / 15), 1 + 0.02 * v, 'engine_idle');
+    // the two bogies under this carriage, and a joint every ten metres: the last ones come slowly
+    if (v > 1) for (const b of [0, 7.3]) if (Math.floor((ride.d + b) / 10) !== Math.floor((d0 + b) / 10)) shot('joint', { speed: v }, 0.7, ride.dull);
+    // the straps swing forward as it slows
+    if (u >= 0 && u < P && v > 0.5 && now > ride.strap) {
+      ride.strap = now + 350 + 700 * Math.random();
+      shot('strap', {}, 0.5 + 0.4 * Math.random(), ride.g, Math.random() * 1.2 - 0.6);
+    }
+    // the discs sing for about 1.37 s in the take, and that has to end as it stands
+    once('brake', u >= P - 1.4 && u < P - 0.8, () => shot('brake', {}, 0.5, ride.g));
+    // a breath of nothing, then the chime and the doors
+    once('chime', u >= open - 0.02 && u < open + 0.6, () => shot('chime', {}, 0.9, out));
+    once('door', u >= open && u < open + 0.5, () => shot('door', {}, 1, out));
+    // the station comes in through the doors, and is all there is once you are out
+    if (u > open) {
+      through = gap * (0.35 + 0.65 * away);
+      bed();
+    }
   };
 
   // ---- the first press, and a tab that is put away ----------------------------------------------------------------
