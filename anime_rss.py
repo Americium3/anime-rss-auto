@@ -1380,6 +1380,14 @@ def bgm_watched_progress(token: str, subject_id: int) -> tuple[int, int, bool]:
 
 
 _EP_RES = {360, 480, 540, 576, 720, 1080, 1440, 2160}
+# A last episode often says so right behind its number: "12 END [", "[12END]",
+# "[12_Fin]", "12（完结）【". Dropped before the number is read. A range such as
+# "[01-12Fin]" is a pack, not episode 12, so a number behind a dash with another
+# number before it keeps its word.
+_FINALE_RE = re.compile(
+    r"(?<!\d)(?<!\d[-~–])(\d{1,3}(?:v\d+)?)[\s_]*"
+    r"(?:[\[(（]\s*(?:end|fin|final|完结?|終|最终[话集]|最終話)\s*[\])）]"
+    r"|(?:end|fin|final|完结?|終)(?![a-z\u4e00-\u9fff]))", re.I)
 
 
 def parse_episode(name: str) -> int | None:
@@ -1391,7 +1399,7 @@ def parse_episode(name: str) -> int | None:
       Cyberpunk...S01E06...         ->  6
     Numbers that look like resolutions (1080, 720, ...) are never returned.
     """
-    base = name.rsplit(".", 1)[0]
+    base = _FINALE_RE.sub(r"\1", name.rsplit(".", 1)[0])
     m = re.search(r"[Ss]\d{1,2}[Ee](\d{1,3})", base)
     if m:
         return int(m.group(1))

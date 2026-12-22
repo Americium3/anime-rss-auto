@@ -301,7 +301,7 @@ input::placeholder { color: #8b9db9; }
 .logs { display: none; } .logs.open { display: block; margin-top: .7rem; max-height: 19rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .98rem/1.5 ui-monospace, Consolas, var(--hand), monospace; color: #dff1ff; background: #16305c; border-radius: .5rem; padding: .8rem 1rem; }
 
 /* ------------------------------------------------------------------ the duty room, and the notices: boards of their own */
-#desk { inset: 0; overflow: auto; padding: 3rem 11rem 3rem 3rem; display: grid; align-content: center; justify-content: center; }
+#desk { inset: 0; overflow: auto; padding: 3rem 11rem 3rem 3rem; display: grid; align-content: safe center; justify-content: center; }
 .desk { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 27rem)); gap: 1.5rem; align-items: start; } .desk > div { display: grid; gap: 1.5rem; }
 .deskpanel { padding: 1rem 1.25rem 1.15rem; transform: perspective(70rem) rotateX(-92deg); transform-origin: 50% 0; opacity: 0; transition: transform .26s ease-in, opacity .2s; } [data-open="1"] .deskpanel { transform: perspective(70rem); opacity: 1; transition: transform .7s var(--spring) calc(var(--k, 0) * .06s), opacity .1s calc(var(--k, 0) * .06s); }
 .desk > :nth-child(1) > :nth-child(2) { --k: 1; } .desk > :nth-child(2) > * { --k: 1; } .desk > :nth-child(2) > :nth-child(2) { --k: 2; } .desk > :nth-child(3) > * { --k: 2; } .desk > :nth-child(3) > :nth-child(2) { --k: 3; }
@@ -317,7 +317,7 @@ input::placeholder { color: #8b9db9; }
 .none { color: var(--mute); font-size: 1.08rem; }
 .cfigs { display: flex; justify-content: space-between; } .cfig b { display: block; font: 1.5rem/1.1 var(--hand); color: var(--navy); } .cfig span { font-size: 1rem; color: var(--mute); } .cchart { display: flex; align-items: flex-end; gap: .22rem; height: 6rem; margin-top: .7rem; border-bottom: .3rem solid var(--sky); } .cbar { flex: 1; height: var(--h); min-width: .3rem; border-radius: .2rem .2rem 0 0; background: #8fcbf3; transition: background .2s, transform .3s var(--spring); transform-origin: 50% 100%; } .cbar.top { background: var(--pink); } .cbar:not(.nil):hover, .cbar[aria-pressed="true"] { background: var(--deep); transform: scaleY(1.07); } .caxis { display: flex; justify-content: space-between; color: var(--mute); font-size: 1rem; margin-top: .25rem; }
 
-#notices { inset: 0; overflow: auto; padding: 4rem 11rem 3rem 3rem; display: grid; align-content: center; justify-content: center; } #notices .heap { display: grid; gap: 1.2rem; } #notices .heap:empty { display: none; } #notices .stack { position: relative; width: 62rem; max-width: 100%; display: grid; gap: 1.2rem; }
+#notices { inset: 0; overflow: auto; padding: 4rem 11rem 3rem 3rem; display: grid; align-content: safe center; justify-content: center; } #notices .heap { display: grid; gap: 1.2rem; } #notices .heap:empty { display: none; } #notices .stack { position: relative; width: 62rem; max-width: 100%; display: grid; gap: 1.2rem; }
 .premiere, .unfiled, .fault { position: relative; display: flex; align-items: center; gap: 1.2rem; padding: 1rem 1.3rem 1rem 1.6rem; background: var(--paper); border-radius: .8rem; box-shadow: 0 .3rem 0 #cbd6e4, 0 1.2rem 2.4rem rgb(23 60 110 / .28); overflow: hidden; transform: perspective(70rem) rotateX(-92deg); transform-origin: 50% 0; opacity: 0; transition: transform .25s ease-in, opacity .2s; }
 [data-open="1"] .premiere, [data-open="1"] .unfiled, [data-open="1"] .fault { transform: perspective(70rem); opacity: 1; transition: transform .7s var(--spring) calc(var(--i, 0) * .06s), opacity .1s calc(var(--i, 0) * .06s); }
 .premiere::before, .unfiled::before, .fault::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .55rem; background: var(--pink); } .premiere.completed::before { background: #35c08a; } .premiere.unresolved::before, .unfiled::before { background: #f2b23a; } .fault::before { background: var(--bad); }
@@ -2088,6 +2088,9 @@ function closeDrawers(silent) {
 // Opens a panel by the name the station's plates use. Pressing the plate of a
 // panel that is already up puts it away.
 function openPanel(name) {
+  // Any other name would find some other element, or none, and leave the
+  // screen blurred with nothing on it.
+  if (!PANELS.includes(name)) throw new Error(`no panel called "${name}"`);
   if (panelUp === name) { closeDrawers(); return; }
   if (name === "settings") syncSegs();
   showPanel(name);
@@ -4380,7 +4383,13 @@ function setClock(id, h, m, s) {
   if (!hand("h")) return;
   hand("h").setAttribute("transform", `rotate(${(h % 12) * 30 + m * 0.5} 50 50)`);
   hand("m").setAttribute("transform", `rotate(${m * 6 + s * 0.1} 50 50)`);
-  hand("s").setAttribute("transform", `rotate(${s * 6} 50 50)`);
+  // The red hand springs from second to second, so it turns by CSS around the
+  // sheet's one transform-origin. A rotate(a 50 50) attribute would add its own
+  // centre to that origin and swing the hand off the dial. The angle only ever
+  // grows: from 59 to 0 it steps on instead of spinning all the way back.
+  const red = hand("s"), was = red._deg ?? s * 6;
+  red._deg = was + ((s * 6 - was) % 360 + 360) % 360;
+  red.style.transform = `rotate(${red._deg}deg)`;
   hand("t").textContent = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 

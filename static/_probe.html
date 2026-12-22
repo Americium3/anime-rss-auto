@@ -423,6 +423,32 @@ frame.addEventListener("load", async () => {
     return "inert while focused";
   });
 
+  // ---- the duty room's clocks --------------------------------------------
+  check("the clock hands turn about the middle of the dial", () => {
+    w.openPanel("desk");
+    const dial = d.querySelector("#clocks .face").getBoundingClientRect();
+    const cx = dial.left + dial.width / 2, cy = dial.top + dial.height / 2;
+    // the hand as it is drawn: both ends of the line through its own matrix
+    const drawn = (id) => {
+      const l = d.getElementById(id), m = l.getScreenCTM();
+      const at = (y) => { const p = new w.DOMPoint(50, y).matrixTransform(m); return [p.x - cx, p.y - cy]; };
+      const [tx, ty] = at(+l.getAttribute("y2")), [bx, by] = at(+l.getAttribute("y1"));
+      return { off: Math.abs(tx * by - ty * bx) / Math.hypot(tx - bx, ty - by) / dial.width,
+               deg: (Math.atan2(tx, -ty) * 180 / Math.PI + 360) % 360 };
+    };
+    const times = [[0, 0, 0], [3, 7, 7], [9, 20, 15], [13, 33, 31], [18, 45, 38], [23, 33, 45], [23, 59, 59], [0, 0, 0]];
+    for (const [h, m, s] of times) {
+      w.setClock("cl-local", h, m, s);
+      for (const [k, want] of [["h", (h % 12) * 30 + m * .5], ["m", m * 6 + s * .1], ["s", s * 6]]) {
+        const { off, deg } = drawn("cl-local-" + k), miss = Math.abs((deg - want + 540) % 360 - 180);
+        must(off < .01, `${h}:${m}:${s} hand ${k} misses the middle by ${(off * 100).toFixed(1)}% of the dial`);
+        must(miss < 1, `${h}:${m}:${s} hand ${k} points at ${deg.toFixed(1)}, not ${want}`);
+      }
+    }
+    w.closeDrawers();
+    return `${times.length} times, three hands`;
+  });
+
   // ---- the timetable -----------------------------------------------------
   check("the timetable now-line can be read", () => {
     w.openPanel("board");
