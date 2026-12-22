@@ -133,7 +133,10 @@ export const pose = () => {
       look(E.io(seg(f, 0.3, 1)));
     }
     if (window.__train) window.__train.hold = f < 0.34;
-    ups.forEach((o) => o.on() && stand(o, seg(u, STEP + o.at, STEP + o.at + o.for)));
+    ups.forEach((o) => {
+      if (o.on()) stand(o, seg(u, STEP + o.at, STEP + o.at + o.for));
+      else o.g.visible = false; // a place with no show in it: no bare board on the platform
+    });
     cam.updateMatrixWorld();
     if (u > END + 1.2) finish();
     if (u < END) return;
