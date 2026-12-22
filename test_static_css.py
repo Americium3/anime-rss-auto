@@ -9,6 +9,7 @@ whole rule silently, so nothing in the page looks broken except the styling.
 """
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -49,6 +50,17 @@ class StationSignsCase(unittest.TestCase):
         asked = [panel if k == sign else k for k in icons] + re.findall(r"\{ arg: '(\w+)' \}", js)
         self.assertEqual(sorted(asked), ["board", "desk", "find", "notices", "settings", "sort"])
         self.assertLessEqual(set(asked), panels)
+
+
+class NameCase(unittest.TestCase):
+    def test_the_app_goes_by_syzygy_and_nothing_else(self):
+        """The name gives nothing away, in either language (2026-12-21)."""
+        html = INDEX.read_text(encoding="utf-8")
+        self.assertIn("<title>Syzygy</title>", html)
+        man = json.loads((INDEX.parent / "brand" / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual((man["name"], man["short_name"]), ("Syzygy", "Syzygy"))
+        for page in (html, *(p.read_text(encoding="utf-8") for p in (INDEX.parent / "station").glob("*.js"))):
+            self.assertNotRegex(page, r"(?i)anime autopilot")
 
 
 if __name__ == "__main__":
