@@ -18,7 +18,7 @@
 
   Two halves to forcing them:
 
-    · the script-driven states (.xhl, .lit, .scrub, the peek) are produced by
+    · the script-driven states (.xhl, .lit, .scrub) are produced by
       dispatching real pointer events into the frame, so the panel's own
       listeners are what put the classes on — the same path a pointer takes;
 
@@ -29,20 +29,21 @@
       rather than a hand-maintained list, so a hover rule added later is
       covered without anyone remembering to add it here.
 
+  These are the panel's own boards, opened with ?plain. What the signs of the
+  3D station do under the pointer lives in station/touch.js.
+
   ?scene= picks what to stage. Driven by scripts/states.ps1.
 -->
 <iframe id="frame"></iframe>
 <script>
 const QS = new URLSearchParams(location.search);
-const scene = QS.get("scene") || "shelf";
+const scene = QS.get("scene") || "list";
 const W = +(QS.get("w") || 1920), H = +(QS.get("h") || 1400);
 const frame = document.getElementById("frame");
 frame.width = W; frame.height = H;
 frame.src = "index.html?" + new URLSearchParams({
-  fixture: "demo",
-  lang: QS.get("lang") || "en",
-  theme: QS.get("theme") || "dark",
-  tab: scene === "timetable" ? "schedule" : "watching",
+  fixture: "demo", plain: "1",
+  lang: QS.get("lang") || "zh",
 }).toString();
 
 function fire(el, type) {
@@ -76,8 +77,7 @@ function forcePseudoStates(doc) {
 
 frame.addEventListener("load", () => {
   const d = frame.contentDocument, w = frame.contentWindow;
-  const ready = () => d.body.classList.contains("booted") &&
-                      d.querySelectorAll("#cards .unit, #cards .sched-item").length > 0;
+  const ready = () => d.querySelectorAll("#cards .unit").length > 0;
   const t0 = Date.now();
   const go = () => {
     if (!ready()) {
@@ -87,38 +87,23 @@ frame.addEventListener("load", () => {
     const added = forcePseudoStates(d);
     const mark = (el, attr) => { if (el) el.setAttribute(attr || "data-fh", ""); };
 
-    if (scene === "shelf") {
-      // A volume under the pointer, with its second layer out.
-      const unit = d.querySelector('#cards .unit[data-bgm="1002"]') ||
-                   d.querySelector("#cards .unit");
+    if (scene === "list") {
+      const unit = d.querySelector('#cards .unit[data-bgm="1002"]') || d.querySelector("#cards .unit");
       mark(unit);
       fire(unit, "pointerover");
-      w.showPeek(unit, unit.dataset.bgm);
-      // …and the same show lit everywhere else it appears.
-      w.setXhl(unit.dataset.bgm);
-      mark(d.querySelector("#sortbar .sortk"));
-    } else if (scene === "gauge") {
-      // The instrument, with the drift arrows out and the needle walked back
-      // to an earlier episode.
-      w.openCard(1002);
-      const g = d.querySelector("#cardsheet-body .gauge[data-air]");
-      mark(g.querySelector(".g-body"));
-      const cell = g.querySelectorAll(".g-cell")[3];
-      mark(cell);
-      fire(cell, "pointerover");
-    } else if (scene === "long") {
-      w.openCard(1004);            // the compressed scale, mid-scrub
-      const g = d.querySelector("#cardsheet-body .gauge[data-air]");
-      mark(g.querySelector(".g-body"));
-      const cell = g.querySelectorAll(".g-cell")[44];
+      mark(d.querySelector("#controls .tools .btn"));
+    } else if (scene === "gauge" || scene === "long") {
+      // The train brought back to an earlier episode; `long` is the compressed
+      // 52-episode line.
+      w.openCard(scene === "long" ? 1004 : 1002);
+      const g = d.querySelector("#cardsheet-body .gauge[data-watch]");
+      const cell = g.querySelectorAll(".g-cell")[scene === "long" ? 44 : 3];
       mark(cell);
       fire(cell, "pointerover");
     } else if (scene === "timetable") {
-      const slip = d.querySelector("#cards .sched-col .sched-item");
+      w.openPanel("board");
+      const slip = d.querySelector("#board-body .sched-col .sched-item");
       fire(slip, "pointerover");
-      // The scene is "a day column lit under the pointer"; the slip's own peek
-      // (it deals one out now, like a volume) would cover the next column.
-      w.hidePeek();
       mark(slip);
       mark(slip.closest(".sched-col").querySelector(".sched-day"));
     } else if (scene === "picker") {
@@ -128,18 +113,11 @@ frame.addEventListener("load", () => {
       mark(btn);
       setTimeout(() => { mark(d.querySelector("#gpicker .gopt")); done(added); }, 400);
       return;
-    } else if (scene === "desk") {
-      // The duty desk as a drawer: only reachable below the room's breakpoint
-      // (states.ps1 sizes this scene at 1400px), so the header button is
-      // pressed rather than the rail read, and the fixture's ledger is given
-      // a moment to answer before the shot.
-      const btn = d.getElementById("deskbtn");
-      // Past 1800px the instruments are on the rail and the button is hidden;
-      // clicking it anyway would photograph an empty drawer, which is
-      // indistinguishable from a drawer that failed to fill. Fail loudly.
-      if (btn.hidden) { document.title = "STATES-SKIP desk needs a width under 1800"; return; }
-      mark(btn);
-      btn.click();
+    } else {
+      // sort, desk, notices, settings, find: the board with that name. The
+      // fixture's ledger is given a moment to answer before the shot.
+      w.openPanel(scene);
+      mark(d.querySelector(`#${scene} button:not(.shut)`));
       setTimeout(() => done(added), 400);
       return;
     }

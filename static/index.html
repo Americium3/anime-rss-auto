@@ -342,12 +342,21 @@ input::placeholder { color: #8b9db9; }
 body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .plain #ride, .plain #stage { display: none; }
 .plain #plain { position: fixed; inset: 0; overflow: auto; padding: 1.4rem; background: url("/static/station/art/still.webp") 38% 50% / cover fixed; }
-.plain #controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: 1.4rem; }
+/* The stops as a line on a station sign, the week under it, and the pole's
+   boards laid along the bottom edge where a thumb reaches them. */
+.plain #plain { padding-bottom: 8.5rem; }
+.plain .stops, .plain .week { background: var(--paper); margin: 0 auto; max-width: 46rem; display: flex; justify-content: space-around; padding: .7rem .6rem; }
+.plain .stops { flex-wrap: wrap; gap: .3rem; border-radius: .7rem .7rem 0 0; border-bottom: .5rem solid var(--sky); }
+.plain .week { border-radius: 0 0 .7rem .7rem; box-shadow: 0 .3rem 0 #cbd6e4, 0 .9rem 1.8rem rgb(23 60 110 / .3); margin-bottom: 1.6rem; }
+.plain .stops .btn { background: none; box-shadow: none; color: var(--navy); padding: .4rem .55rem; } .plain .stops .btn[aria-pressed="true"] { font: 1.9rem/1 var(--brush); color: var(--deep); padding: 0 .55rem; align-self: center; }
+.plain .stops b { font: 1.2rem/1 var(--hand); }
+.plain .week .btn { padding: .5rem .6rem; }
+.plain .tools { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; padding: .8rem .8rem 1rem; background: var(--paper); border-top: .4rem solid var(--sky); }
 .plain #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1.4rem 1.1rem; }
-.plain .unit { position: relative; padding: .5rem .5rem .6rem; background: var(--paper); border-radius: .6rem; box-shadow: 0 .3rem 0 #cbd6e4, 0 .9rem 1.8rem rgb(23 60 110 / .3); text-align: center; transition: transform .3s var(--spring); } .plain .unit:hover { transform: translateY(-.4rem); }
+.plain .unit { position: relative; display: flex; flex-direction: column; align-self: start; padding: .5rem .5rem .6rem; background: var(--paper); border-radius: .6rem; box-shadow: 0 .3rem 0 #cbd6e4, 0 .9rem 1.8rem rgb(23 60 110 / .3); text-align: center; transition: transform .3s var(--spring); } .plain .unit:hover { transform: translateY(-.4rem); }
 .plain .unit .ucover { display: block; aspect-ratio: 142 / 193; border-radius: .3rem; overflow: hidden; background: linear-gradient(#2f93ee, #a9e0ff 62%, #ffe3ee); border-bottom: .3rem solid var(--sky); } .plain .unit img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .plain .ulabel { display: block; font: 1.3rem/1.2 var(--brush); color: var(--navy); margin-top: .5rem; } .plain .upip { position: absolute; right: -.4rem; top: -.5rem; background: var(--pink); color: #fff; border-radius: 1rem; padding: .25rem .6rem; font-size: 1rem; } .plain .upip.wait { background: var(--sky); } .plain .upip.none { background: #8c9db8; }
-.plain .empty { background: var(--paper); border-radius: .6rem; padding: 1rem 1.3rem; }
+.plain .empty { grid-column: 1 / -1; justify-self: center; font-size: 1.2rem; background: var(--paper); border-radius: .6rem; padding: 1rem 1.3rem; }
 
 @media (max-width: 900px) {
   html { font-size: 14px; }
@@ -392,9 +401,9 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
    <rect x="-1800" y="0" width="3600" height="900" fill="url(#shade)" style="pointer-events:none"/>
    <g><rect x="-236" y="8" width="472" height="106" rx="14" fill="#26365c"/><rect x="-236" y="8" width="472" height="106" rx="14" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/><rect x="-226" y="17" width="452" height="88" rx="7" fill="#fdfdfb"/>
     <text id="lcda" x="-176" y="69" font-size="25" fill="#e8437c"></text><text id="lcdb" x="-66" y="76" font-size="50" fill="#17305e" letter-spacing="4"></text>
-    <rect x="14" y="58" width="190" height="8" rx="4" fill="#cfdcea"/><rect id="run" x="14" y="58" width="0" height="8" rx="4" fill="#2f9fe6"/>
+    <g id="lcdc"><rect x="14" y="58" width="190" height="8" rx="4" fill="#cfdcea"/><rect id="run" x="14" y="58" width="0" height="8" rx="4" fill="#2f9fe6"/>
     <g fill="#fff" stroke="#2f9fe6" stroke-width="4.5"><circle cx="14" cy="62" r="8"/><circle cx="77" cy="62" r="6" class="mid"/><circle cx="140" cy="62" r="6" class="mid"/></g><use href="#saku" x="186" y="44" width="36" height="36" fill="#ff7fab"/>
-    <g id="cab"><rect x="-15" y="33" width="30" height="17" rx="5" fill="#2f9fe6"/><rect x="-11" y="36" width="22" height="6" rx="2" fill="#dff3ff"/><rect x="-15" y="45" width="30" height="2.5" fill="#ff8db4"/></g></g>
+    <g id="cab"><rect x="-15" y="33" width="30" height="17" rx="5" fill="#2f9fe6"/><rect x="-11" y="36" width="22" height="6" rx="2" fill="#dff3ff"/><rect x="-15" y="45" width="30" height="2.5" fill="#ff8db4"/></g></g></g>
   </svg>
   <div class="beam"></div>
  </div>
@@ -449,15 +458,15 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
     done() { L.ready = true; },
     arrived() { $("lcda").textContent = zh ? "到了" : "Now at"; $("run").setAttribute("width", 190); $("cab").setAttribute("transform", "translate(204 0)"); },
     // The name of the stop, or a sentence when something is wrong.
-    say(text) {
-      const name = [...text].length <= 6, b = $("lcdb");
+    say(text, name = true) {
+      const b = $("lcdb");
+      $("lcdc").style.display = name ? "" : "none";
       $("lcda").textContent = name ? (zh ? "下一站" : "Next") : "";
-      b.setAttribute("font-size", name ? (zh ? 50 : 32) : 24);
-      b.setAttribute("x", name ? -66 : -106);
+      b.setAttribute("font-size", name ? (zh ? 50 : 30) : 38);
+      b.setAttribute("x", name ? (zh ? -66 : -116) : 0);
+      b.setAttribute("text-anchor", name ? "start" : "middle");
       b.setAttribute("letter-spacing", name && zh ? 4 : 0);
       b.textContent = text;
-      if (!name) b.setAttribute("textLength", 210), b.setAttribute("lengthAdjust", "spacingAndGlyphs");
-      else b.removeAttribute("textLength");
     },
     fail(err) {
       console.error(err);
@@ -2304,7 +2313,9 @@ const sortKeysFor = tab => Object.keys(SORT_KEYS).filter(k => {
   return (!d.only || d.only === tab) && (!d.not || d.not !== tab);
 });
 
-let gridSort = { key: null, dir: 1 };
+// ?sort=score, or ?sort=score-desc, sets the order for one visit.
+const [qsSort, qsDir] = (QS.get("sort") || "").split("-");
+let gridSort = { key: qsSort || null, dir: qsDir === "desc" ? -1 : 1 };
 
 let seasonPick = null;          // a season, a year, or null for all of them
 
@@ -2495,16 +2506,24 @@ function renderList() {
       aria-label="${esc([title, r.text].filter(Boolean).join(", "))}">${badge}${cover}<span class="ulabel ${titleClass(title)}">${esc(title)}</span></button>`;
   }).join("");
   setHTML($("cards"), html || `<div class="empty">${esc(emptyWords())}</div>`);
-  const on = viewsNow();
-  const key = (act, text, pressed) =>
-    `<button class="btn small${pressed ? "" : " ghost"}" onclick="${act}"${pressed == null ? "" : ` aria-pressed="${pressed}"`}>${esc(text)}</button>`;
+  const on = viewsNow(), n = noticeCount();
+  const key = (act, text, pressed, name) =>
+    `<button class="btn small${pressed ? "" : " ghost"}" onclick="${act}"${name ? ` aria-label="${esc(name)}"` : ""}${
+      pressed == null ? "" : ` aria-pressed="${pressed}"`}>${esc(text)}</button>`;
+  const row = (kind, name, keys) => `<div class="${kind}" role="group" aria-label="${esc(name)}">${keys.join("")}</div>`;
   setHTML($("controls"), [
-    ...on.map(k => key(`setFilter('${k}')`, `${t("t_" + k)} ${collections.counts[k]}`, k === activeType)),
-    ...t("days").map((d, i) => key(`setWatchWeekday('${i}')`, d, watchWeekday === String(i))),
-    key("openPanel('board')", t("t_schedule")), key("openPanel('find')", t("search")),
-    key("openPanel('sort')", t("sortHead")), key("openPanel('desk')", t("dutyDesk")),
-    key("openPanel('notices')", t("notices")), key("openPanel('settings')", t("settings")),
-    key("runSync()", syncBusy ? t("syncing") : t("syncNow")),
+    row("stops", t("lcdHere"), on.map(k => {
+      const on = k === activeType;
+      return `<button class="btn small${on ? "" : " ghost"}" onclick="setFilter('${k}')" aria-pressed="${on}">${esc(t("t_" + k))} <b>${collections.counts[k]}</b></button>`;
+    })),
+    row("week", t("t_schedule"), t("days").map((d, i) =>
+      key(`setWatchWeekday('${i}')`, t("daysSign")[i], watchWeekday === String(i), d))),
+    row("tools", t("settings"), [
+      key("openPanel('board')", t("t_schedule")), key("openPanel('find')", t("search")),
+      key("openPanel('sort')", t("sortHead")), key("openPanel('desk')", t("deskSign")),
+      key("openPanel('settings')", t("settings")), ...(n ? [key("openPanel('notices')", `${t("notices")} ${n}`)] : []),
+      key("runSync()", syncBusy ? t("syncing") : t("syncNow")),
+    ]),
   ].join(""));
 }
 
@@ -3513,7 +3532,8 @@ let booted = false;
 
 function bootError(msg) {
   if (booted) return;
-  __load.say(t("lcdRetry"));
+  __load.say(t("lcdRetry"), false);
+  if (PLAIN) setHTML($("cards"), `<div class="empty">${esc(t("lcdRetry"))}</div>`);
   console.warn(msg);
   // Retry fast while the train is waiting; the 30 s poll is too slow to stare at.
   clearTimeout(bootRetry);

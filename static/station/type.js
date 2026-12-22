@@ -10,7 +10,8 @@ const BRUSH = Uint8Array.from(
 );
 const has = (c) => c >= 0x4e00 && c < 0xa000 && (BRUSH[(c - 0x4e00) >> 3] >> (c & 7)) & 1;
 const MARKS = '、。〈〉《》「」『』【】！（），．：；？％＆－／～—―‘’“”…·×　';
-const inBrush = (s) => [...s].every((ch) => (ch >= ' ' && ch <= '~') || has(ch.codePointAt(0)) || (ch !== '·' && MARKS.includes(ch)));
+const inBrush = (s) =>
+  [...s].every((ch) => (ch >= ' ' && ch <= '~') || has(ch.codePointAt(0)) || (ch !== '·' && MARKS.includes(ch)));
 // kana, punctuation and full-width forms are in the first WenKai file along with GB 2312; the rest is a second file
 const plain = (c) =>
   c < 0x100 || has(c) || (c >= 0x2010 && c <= 0x2026) || (c >= 0x3000 && c <= 0x30ff) || (c >= 0xff00 && c <= 0xffe5);
@@ -20,7 +21,9 @@ window.Lettering = { brush: inBrush };
 
 export const fonts = Promise.all([document.fonts.load('40px Mashan', '站'), document.fonts.load('40px Wenkai', '站')]);
 export const lettersFor = (s) =>
-  [...(s || '')].every((ch) => plain(ch.codePointAt(0))) ? null : document.fonts.load('40px WenkaiRest', s).catch(() => 0);
+  [...(s || '')].every((ch) => plain(ch.codePointAt(0)))
+    ? null
+    : document.fonts.load('40px WenkaiRest', s).catch(() => 0);
 export const face = (s) => (inBrush(s) ? 'Mashan' : 'Wenkai, WenkaiRest');
 export const HAND = 'Wenkai, WenkaiRest';
 

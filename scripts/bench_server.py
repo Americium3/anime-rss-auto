@@ -6,13 +6,10 @@ all — every mutating route on the panel does something irreversible at the far
 end, and "the fixture stub intercepts it" is a second line of defence, not the
 first one.
 
-`python -m http.server` would do the job except for throughput: it copies in
-16KB chunks through a buffered socket writer and manages about 2MB/s on
-loopback here, which turns the bundled 25MB CJK font into an eleven-second
-transfer. Fonts referenced from CSS hold the document's load event, and headless
-Chrome's --dump-dom waits for it, so every probe run timed out waiting for one
-file. Reading each file once and handing the whole thing to the socket is ~30x
-faster and is the entire difference between this and the stdlib server.
+`python -m http.server` copies in 16KB chunks through a buffered socket writer,
+about 2MB/s on loopback here, and headless Chrome waits for the fonts and
+pictures a page asks for. Reading each file once and handing the whole thing to
+the socket is ~30x faster.
 
 Usage:  python scripts/bench_server.py <port>
 """

@@ -107,7 +107,8 @@ tick.push(() => {
     h.lift += ((on ? 1 : 0) - h.lift) * 0.16;
     h.pick += ((h.picked ? 1 : 0) - h.pick) * 0.1;
     h.push *= 0.86;
-    if (!h.turning || h.key !== 'panel' || h.scale.x > 0.5) h.scale.setScalar(1 + h.lift * 0.045 + h.pick * 0.03 - h.push * 0.06);
+    if (!h.turning || h.key !== 'panel' || h.scale.x > 0.5)
+      h.scale.setScalar(1 + h.lift * 0.045 + h.pick * 0.03 - h.push * 0.06);
     else h.scale.setScalar(h.scale.x + (1 - h.scale.x) * 0.12);
     h.position.z = h.z0 + h.lift * 0.05 + h.pick * 0.05;
     if (h.key === 'show') {

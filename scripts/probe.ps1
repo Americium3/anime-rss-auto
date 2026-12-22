@@ -1,6 +1,6 @@
 # Assertion run against the panel. Exits non-zero if anything failed.
 #
-#   pwsh scripts\probe.ps1              # both languages, both themes
+#   pwsh scripts\probe.ps1              # both languages
 #   pwsh scripts\probe.ps1 -Lang zh     # one language
 #
 # What it does: serves static/ on a throwaway port, opens static/_probe.html in
@@ -14,14 +14,12 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("en", "zh", "both")] [string]$Lang = "both",
-    [ValidateSet("dark", "light", "both")] [string]$Theme = "both"
+    [ValidateSet("en", "zh", "both")] [string]$Lang = "both"
 )
 
 . (Join-Path $PSScriptRoot "_bench.ps1")
 
 $langs  = if ($Lang -eq "both") { @("en", "zh") } else { @($Lang) }
-$themes = if ($Theme -eq "both") { @("dark", "light") } else { @($Theme) }
 
 $bench = $null
 $failed = 0
@@ -32,9 +30,7 @@ try {
 
     $runs = @()
     foreach ($l in $langs) {
-        foreach ($th in $themes) {
-            $runs += [pscustomobject]@{ Label = "$l/$th"; Query = "lang=$l&theme=$th" }
-        }
+        $runs += [pscustomobject]@{ Label = $l; Query = "lang=$l" }
     }
     # The guard regression, once. It asserts a structural property (the panels
     # after the broken one still draw), which does not vary by language — but
@@ -42,14 +38,14 @@ try {
     # for first to prove the notice is not a bare key in that language either.
     $runs += [pscustomobject]@{
         Label = "fault:upcoming/$($langs[0])"
-        Query = "lang=$($langs[0])&theme=dark&fault=upcoming"
+        Query = "lang=$($langs[0])&fault=upcoming"
     }
 
     foreach ($run in $runs) {
         $url = "http://127.0.0.1:$($bench.Port)/_probe.html?$($run.Query)"
         Write-Host "`n=== $($run.Label) ===" -ForegroundColor Cyan
         # --virtual-time-budget fast-forwards the page's own timers so the
-        # boot floor and the peek dwell resolve immediately. It also collapses
+        # toast queue drains immediately. It also collapses
         # network waiting, which is fine here: the fixture answers from memory,
         # so there is no load ordering left to measure.
         $dom = Invoke-Chrome -ChromeArgs @(

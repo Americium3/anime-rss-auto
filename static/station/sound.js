@@ -3,10 +3,13 @@
 //   window.Sound   the switch and the level, for the settings
 //   window.__sfx   one sound by name; `x` places it left or right, `k` is how heavy the thing is
 {
+  const LOUD = 3.4;
   const store = (k, v) => localStorage.setItem(k, v);
+  const kept = localStorage.getItem('sound'),
+    loud = parseFloat(localStorage.getItem('volume'));
   const Sound = (window.Sound = {
-    mode: ['off', 'fx', 'all'].includes(localStorage.getItem('sound')) ? localStorage.getItem('sound') : 'fx',
-    volume: Math.min(1, Math.max(0, parseFloat(localStorage.getItem('volume') ?? '0.6'))),
+    mode: ['off', 'fx', 'all'].includes(kept) ? kept : 'fx',
+    volume: loud >= 0 && loud <= 1 ? loud : 0.6,
     set(mode) {
       Sound.mode = mode;
       store('sound', mode);
@@ -20,7 +23,7 @@
     level(v) {
       Sound.volume = v;
       store('volume', v);
-      if (out) out.gain.setTargetAtTime(v * v * 1.1, ctx.currentTime, 0.03);
+      if (out) out.gain.setTargetAtTime(v * v * LOUD, ctx.currentTime, 0.03);
     },
   });
 
@@ -29,7 +32,7 @@
     if (ctx) return ctx.state === 'suspended' && ctx.resume();
     ctx = new AudioContext({ latencyHint: 'interactive' });
     out = ctx.createGain();
-    out.gain.value = Sound.volume * Sound.volume * 1.1;
+    out.gain.value = Sound.volume * Sound.volume * LOUD;
     const soft = ctx.createDynamicsCompressor();
     soft.threshold.value = -16;
     soft.ratio.value = 5;
@@ -129,8 +132,8 @@
       tone(to, 90, { at: 0.86, g: 0.16, d: 0.16, to: 55 });
     },
     brake: (to) => {
-      air(to, 3100, { g: 0.012, a: 0.5, d: 1.2, to: 1500, q: 14 });
-      air(to, 300, { g: 0.05, a: 0.4, d: 1.3, to: 110, q: 0.7 });
+      air(to, 3100, { g: 0.03, a: 0.5, d: 1.2, to: 1500, q: 14 });
+      air(to, 300, { g: 0.2, a: 0.4, d: 1.3, to: 110, q: 0.7 });
     },
     // pulling out: the motors climb, then the joints of the rails go by
     depart: (to) => {
@@ -139,12 +142,12 @@
         [200, 300, 0.7],
         [260, 420, 1.4],
       ])
-        tone(to, f, { at, g: 0.018, a: 0.25, d: 0.8, to: e, type: 'sawtooth' });
-      [1.5, 1.66, 2.3, 2.44, 2.95, 3.07].forEach((at, i) => air(to, 170, { at, g: 0.1 - i * 0.011, d: 0.09, q: 2 }));
+        tone(to, f, { at, g: 0.045, a: 0.25, d: 0.8, to: e, type: 'sawtooth' });
+      [1.5, 1.66, 2.3, 2.44, 2.95, 3.07].forEach((at, i) => air(to, 170, { at, g: 0.26 - i * 0.03, d: 0.09, q: 2 }));
     },
     // a panel: something on steel swinging in, and out again
     panel: (to) => {
-      air(to, 700, { g: 0.045, a: 0.06, d: 0.26, to: 2400, q: 0.7 });
+      air(to, 700, { g: 0.09, a: 0.06, d: 0.26, to: 2400, q: 0.7 });
       bell(to, 1318.5, 0.16, 0.022, 0.5);
     },
     shut: (to) => {

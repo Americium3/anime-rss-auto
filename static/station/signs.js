@@ -4,7 +4,8 @@
 import * as M from './main.js';
 import { text, title, lettersFor, HAND } from './type.js';
 import { gust } from './nature.js';
-const { THREE, scene, lam, mesh, box, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, concrete, STILL } = M;
+const { THREE, scene, lam, mesh, box, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, concrete, STILL } =
+  M;
 
 const tick = (window.__tick = window.__tick || []),
   hot = (window.__hot = []),
@@ -120,7 +121,8 @@ const drawCover = (x, img, d, a, b, w, h, r) => {
     x.globalAlpha = 0.9;
     let s = (d.id * 16807) % 2147483647 || 7;
     const q = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 9; i++) sakura(x, a + q() * w, b + h * (0.45 + q() * 0.55), w * (0.05 + q() * 0.09), i % 3 ? '#ffb3cd' : '#fff', q() * 6);
+    for (let i = 0; i < 9; i++)
+      sakura(x, a + q() * w, b + h * (0.45 + q() * 0.55), w * (0.05 + q() * 0.09), i % 3 ? '#ffb3cd' : '#fff', q() * 6);
     x.globalAlpha = 1;
   }
   const g = x.createLinearGradient(a, b, a + w, b + h);
@@ -331,8 +333,15 @@ const badge = (d, r, on) => {
       q = ready ? blossom : disc;
     blossom.visible = ready;
     disc.visible = !ready;
-    const c = ready ? ['#ff6f9f', '#ff86b0', '#ffb7d0'] : b.kind === 'wait' ? ['#3aa6ea', '#3aa6ea'] : ['#8c9db8', '#8c9db8'];
-    print(q, art(r * 2.1, r * 2.1, (x, a) => paint(x, a, c, b.text)));
+    const c = ready
+      ? ['#ff6f9f', '#ff86b0', '#ffb7d0']
+      : b.kind === 'wait'
+        ? ['#3aa6ea', '#3aa6ea']
+        : ['#8c9db8', '#8c9db8'];
+    print(
+      q,
+      art(r * 2.1, r * 2.1, (x, a) => paint(x, a, c, b.text)),
+    );
     g.pop = now();
   };
   const ph = rnd() * 6;
@@ -341,7 +350,8 @@ const badge = (d, r, on) => {
     g.rotation.z = Math.sin(t * 1.1 + ph) * 0.1;
     const p = t - (g.pop ?? -9);
     g.scale.setScalar(
-      (1 + 0.05 * Math.pow(Math.max(0, Math.sin(t * 1.7 + ph)), 6)) * (p < 0.5 ? 0.4 + 0.6 * (1 - Math.pow(1 - p / 0.5, 3)) + 0.35 * Math.sin((p / 0.5) * Math.PI) : 1),
+      (1 + 0.05 * Math.pow(Math.max(0, Math.sin(t * 1.7 + ph)), 6)) *
+        (p < 0.5 ? 0.4 + 0.6 * (1 - Math.pow(1 - p / 0.5, 3)) + 0.35 * Math.sin((p / 0.5) * Math.PI) : 1),
     );
   });
   g.visible = false;
@@ -400,7 +410,10 @@ const focus = {};
           x.fillRect(w / 2 - cw / 2, 100, cw, 25);
           small(x, d.chip, w / 2, 113, 17, '#fff');
         }
-        const lw = small(x, d.left || '', 22, 144, 21, d.tone === 'good' ? DEEP : NAVY, { al: 'left', max: d.right ? 150 : w - 44 });
+        const lw = small(x, d.left || '', 22, 144, 21, d.tone === 'good' ? DEEP : NAVY, {
+          al: 'left',
+          max: d.right ? 150 : w - 44,
+        });
         if (d.right) {
           small(x, d.right, w - 34, 144, 21, NAVY, { al: 'right', max: w - 34 - 22 - lw - 18 });
           arrow(x, w - 26, 144, 12, SKY, 1);
@@ -491,7 +504,8 @@ const focus = {};
     tick.push((t) => {
       q.rotation.z = rot + Math.sin(t * 1.3 + ph) * 0.012;
     });
-    for (const s of [-1, 1]) box(4 * U, 20 * U, 4 * U, grey, (px - 214 + s * w * 0.32) * U, Y(784 - h / 2 - 5), 0.055, g);
+    for (const s of [-1, 1])
+      box(4 * U, 20 * U, 4 * U, grey, (px - 214 + s * w * 0.32) * U, Y(784 - h / 2 - 5), 0.055, g);
     return q;
   };
   focus.open = press(ticket(103, 158, 82, '#ffd0e0', '#ff9dc0', '#b3204f', -0.012), 'open');
@@ -528,7 +542,7 @@ const slots = [];
         w = cw[r] + 12,
         h = ch[r] + tp[r] + 12,
         by = HY + (EYE - base[r]) / (D / F),
-        rise = [22, 16, 16][r],
+        rise = [22, 16, 28][r],
         g = new THREE.Group();
       g.position.copy(at(VX + q * ROW, by, D));
       g.position.z += rr(-0.06, 0.06) * r;
@@ -628,10 +642,13 @@ const views = (() => {
       fill(x, w, h);
       const n = d.count == null ? '' : String(d.count),
         room = n ? w - 110 : w - 40;
-      const tw = Math.min(room, (() => {
-        const sp = [...d.title].length <= 4 ? 6 : 0;
-        return title(x, d.title, w / 2 - (n ? 18 : 0), 39, room, 66, 60, NAVY, { sp }) || room;
-      })());
+      const tw = Math.min(
+        room,
+        (() => {
+          const sp = [...d.title].length <= 4 ? 6 : 0;
+          return title(x, d.title, w / 2 - (n ? 18 : 0), 39, room, 66, 60, NAVY, { sp }) || room;
+        })(),
+      );
       if (n) {
         const cx = Math.min(w - 34, w / 2 - 18 + tw / 2 + 34);
         sakura(x, cx, 40, 25, PINK, 0.2);
@@ -947,7 +964,7 @@ const pole = { days: [] };
       pole.notice.rotation.z = 0.05 * Math.sin(t * 9) * Math.pow(Math.max(0, Math.sin(t * 0.9)), 14);
   });
   M.fits.push((L) => {
-    all.position.x = (((L.LW - 74 - L.VX) - (X0 - VX)) / F) * D;
+    all.position.x = ((L.LW - 74 - L.VX - (X0 - VX)) / F) * D;
   });
 }
 
@@ -977,7 +994,11 @@ export const update = (m) => {
   const f = m.focus,
     k = f || { title: m.empty || '', stops: [], text: '' };
   say(focus.cover, { id: k.id || 0, title: k.title, img: k.img });
-  say(focus.title, { title: k.title, chip: k.chip, left: k.left, right: k.right, tone: k.tone, words: [k.left, k.right] }, { delay: 0.09 });
+  say(
+    focus.title,
+    { title: k.title, chip: k.chip, left: k.left, right: k.right, tone: k.tone, words: [k.left, k.right] },
+    { delay: 0.09 },
+  );
   say(focus.line, { stops: k.stops, from: k.from, text: k.note, fetch: k.fetch }, { delay: 0.16 });
   for (const q of ['open', 'bangumi', 'mikan']) {
     focus[q].visible = !!f;
@@ -1005,5 +1026,6 @@ export const update = (m) => {
   }
 };
 // everything a first look needs has been printed
-export const printed = () => focus.cover.face.material.map && views.face.material.map && slots.every((s) => !s.on || s.b.face.material.map);
+export const printed = () =>
+  focus.cover.face.material.map && views.face.material.map && slots.every((s) => !s.on || s.b.face.material.map);
 export { focus, slots, hot };

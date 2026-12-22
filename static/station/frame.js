@@ -57,11 +57,16 @@ let told = 0;
 const Station = {
   // the page describes the signs; the first description also lets the train arrive
   update: async (m) => {
+    // a still picture gets eight seconds of the station's own time first, so that every sign is up
+    const at = time.value,
+      walk = STILL && !told && !Q.has('intro');
+    if (walk) time.value = Math.max(0, at - 8);
     update(m);
     if (told++) return;
     const t0 = performance.now();
     while (!printed() && performance.now() - t0 < 2500) await new Promise((r) => setTimeout(r, 40));
-    draw();
+    if (walk) window.__draw(at);
+    else draw();
     window.__load.done();
     document.body.dataset.ready = 1;
   },
@@ -118,5 +123,6 @@ addEventListener('resize', () => {
     comp.setSize(L.W, L.H);
     water.getRenderTarget().setSize(Math.round(L.W * pr * 0.75), Math.round(L.H * pr * 0.75));
     for (const f of M.fits) f(L);
+    if (STILL) draw();
   }, 60);
 });
