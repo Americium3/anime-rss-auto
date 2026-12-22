@@ -112,9 +112,11 @@ if (!STILL) {
   let slow = 0,
     n0 = 0,
     since = 0;
+  // On a wide screen even half the pixels are plenty, and a graphics chip that is built in needs that.
   const full = pr,
+    least = Math.min(full, L.W > 1800 ? 0.5 : 0.7),
     sharp = (k) => {
-      pr = Math.max(Math.min(0.7, full), Math.min(full, pr * k));
+      pr = Math.max(least, Math.min(full, pr * k));
       renderer.setPixelRatio(pr);
       fit();
       slow = 0;
@@ -123,9 +125,10 @@ if (!STILL) {
   setInterval(() => {
     const fps = n0;
     n0 = 0;
-    if (document.hidden || !told || ++since < 2) return;
+    // no picture at all in a second is a page that nobody sees, not a slow one
+    if (document.hidden || !fps || !told || ++since < 2) return;
     slow = fps < 40 ? slow + 1 : 0;
-    if (slow > (window.__settled ? 3 : 1) && pr > 0.7) sharp(0.8);
+    if (slow > (window.__settled ? 3 : 1) && pr > least) sharp(fps < 20 ? 0.6 : 0.8);
   }, 1000);
   const LAG = +(Q.get('lag') || 0);
   let last = performance.now(),
