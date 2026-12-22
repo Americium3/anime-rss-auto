@@ -1,9 +1,9 @@
-// A seaside stop at midday. Everything on screen is geometry, light and wind; the sky and the far hills are baked strips.
+// A seaside stop at midday. Everything on screen is geometry, light and wind.
 import * as THREE from './vendor/three.js';
 import { fonts } from './type.js';
 import { Q, quality, setup, surf, dress, shared, part } from './kit.js';
 import { SUN, NOISE, sunSetup, skySetup } from './light.js';
-const { file } = window.__load;
+import { hills, clouds } from './far.js';
 await fonts;
 let seed = 20;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
@@ -81,21 +81,6 @@ const tex = (w, h, f, o = {}) => {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return Object.assign(t, o);
 };
-const load = async (u, srgb = 1) => {
-  const src = await file(u);
-  return new Promise((r, j) =>
-    new THREE.TextureLoader().load(
-      src,
-      (t) => {
-        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-        t.anisotropy = 8;
-        r(t);
-      },
-      0,
-      j,
-    ),
-  );
-};
 // a plain matt colour under the station's light
 const lam = (c, o = {}) => dress(new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...o }));
 const mesh = (g, m, x = 0, y = 0, z = 0, p = scene, cast = 1) => {
@@ -108,8 +93,7 @@ const mesh = (g, m, x = 0, y = 0, z = 0, p = scene, cast = 1) => {
 };
 const box = (w, h, d, m, x, y, z, p, cast) => mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z, p, cast);
 
-const maps = await Promise.all([load('cloud0.webp'), load('cloud1.webp'), load('hills.webp')]);
-for (const t of maps) t.wrapS = THREE.RepeatWrapping;
+const maps = { hills: hills(renderer, QL), clouds: clouds(renderer, QL) };
 const { sky, sun } = skySetup(renderer, scene, maps, time, EYE);
 
 // ---- painted surfaces
@@ -265,5 +249,4 @@ export {
   sun,
   sky,
   QL,
-  load,
 };

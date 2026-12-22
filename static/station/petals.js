@@ -58,7 +58,7 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
           mat3 r=mix(1.,0.,spin)*(R(vec3(0.,0.,1.),rock)*R(vec3(1.,0.,0.),-1.2+.5*sin(q*.5))*R(vec3(0.,0.,1.),a.x*40.+t*.3))+spin*(R(k,t*mix(2.2,4.4,b.x)+a.x*40.));
           vec3 v=r*(position*mix(.062,.105,b.w));N=r*normal;C=col*mix(.96,1.04,b.x);sun=sunlit(at+SUND*.05,SUND);
           gl_Position=projectionMatrix*viewMatrix*vec4(at+v,1.);}`,
-      fragmentShader: `${LIT}void main(){gl_FragColor=vec4(lit(),1.);}`,
+      fragmentShader: `${LIT}void main(){gl_FragColor=vec4(lit()*vec3(.72,.62,.67),1.);}`,
     });
   cloud(
     single(4, 5, 0.35),
@@ -133,7 +133,7 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
       uniforms: { ...SHADE },
       vertexShader: `precision highp sampler2DShadow;attribute vec3 col;varying vec3 N,C;varying float sun,fade;${glsl.look}
         void main(){vec4 p=modelMatrix*vec4(position,1.);N=mat3(modelMatrix)*normal;C=col;sun=sunlit(p.xyz+SUND*.04,SUND);gl_Position=projectionMatrix*viewMatrix*p;}`,
-      fragmentShader: `${LIT}void main(){gl_FragColor=vec4(lit(),1.);}`,
+      fragmentShader: `${LIT}void main(){gl_FragColor=vec4(lit()*vec3(.72,.62,.67),1.);}`,
     }),
     flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)),
     all = Array.from({ length: n }, (_, i) => {
@@ -224,8 +224,8 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
     x.fillStyle = g;
     x.fill();
   });
-  for (let i = 0; i < 6; i++) {
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, transparent: true, opacity: rr(0.4, 0.65), depthTest: false, depthWrite: false, fog: false, ...CLEAR })),
+  for (let i = 0; i < 2; i++) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, transparent: true, color: '#f3b9cf', opacity: rr(0.3, 0.42), depthTest: false, depthWrite: false, fog: false, ...CLEAR })),
       a = rnd(),
       sp = rr(0.03, 0.058),
       y0 = rr(-60, 820),
@@ -237,7 +237,7 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
     m.layers.set(1);
     scene.add(m);
     tick.push((t) => {
-      const k = (a + breeze.value * sp) % 1,
+      const k = ((a + breeze.value * sp * 0.6) % 1) * 2.2 - 0.6,
         px = -120 + k * (M.L.LW + 240) + (LW - M.L.LW) / 2,
         py = y0 + k * 330 + Math.sin(t * w + ph) * 50,
         f = 0.55 + 0.45 * Math.abs(Math.sin(t * w * 1.4 + ph));

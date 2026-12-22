@@ -3,6 +3,11 @@
 import * as THREE from './vendor/three.js';
 import { shared, glsl } from './kit.js';
 
+// from which slope of the view to which each strip of cloud reaches (far.js draws them)
+export const SKY = [
+  [-0.02, 0.62],
+  [0.2, 0.84],
+];
 export const SUN = new THREE.Vector3(-0.62, 0.74, 0.27).normalize();
 export const NOISE = `float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}`;
 
@@ -137,16 +142,22 @@ export const drawSun = (renderer, scene, all) => {
 const SKYV = 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 const skyF = (
   env,
-) => `precision highp float;varying vec3 d;uniform float t;uniform sampler2D c0,c1,hl;${NOISE}
+) => `precision highp float;varying vec3 d;uniform float t;uniform sampler2D c0,c1,h0,h1t;${NOISE}
  vec3 L(vec3 c){return pow(c,vec3(2.2));}
  float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
- vec4 tap(sampler2D s,vec2 u,float k,float ph){vec2 f=vec2(vn(u*vec2(38.,16.)+7.)-.5,vn(u*vec2(38.,16.)+31.)-.5)*k;float a=fract(ph),b=fract(ph+.5);vec4 A=textureGrad(s,u+f*(a-.5),dFdx(u),dFdy(u)),B=textureGrad(s,u+f*(b-.5),dFdx(u),dFdy(u));float w=abs(1.-2.*a);A=mix(A,B,w);float l=dot(A.rgb,vec3(.3,.5,.2));A.rgb=mix(vec3(.36,.60,.92),mix(vec3(.66,.82,.99),vec3(1.05,1.03,1.02),smoothstep(.56,.98,l)),smoothstep(.10,.62,l));A.rgb*=A.a;return A;}
+ // red is the light on the cloud, green how much of it there is; its outline boils very slowly
+ vec4 tap(sampler2D s,vec2 u,vec2 lim){vec2 p=vec2(u.x,(u.y-lim.x)/(lim.y-lim.x)),X=dFdx(p),Y=dFdy(p);p+=(vec2(vn(u*vec2(210.,34.)+t*.05),vn(u*vec2(210.,34.)-t*.04+9.))-.5)*vec2(.0007,.006);
+  vec2 k=textureGrad(s,vec2(p.x,clamp(p.y,.001,.999)),X,Y).rg;k.g*=step(p.y,.999);float l=k.r/max(k.g,.004);
+  vec3 c=mix(vec3(.40,.585,.90),vec3(.66,.80,.985),smoothstep(.0,.34,l));c=mix(c,vec3(.93,.965,1.03),smoothstep(.26,.58,l));c=mix(c,vec3(1.16,1.13,1.08),smoothstep(.52,.92,l));return vec4(c*k.g,k.g);}
  void main(){vec3 n=normalize(d);float th=atan(n.x,-n.z),v=n.y/max(length(n.xz),.001);float e=clamp(v,0.,2.);vec3 c=mix(L(vec3(.80,.95,1.)),L(vec3(.47,.80,1.)),smoothstep(0.,.17,e));c=mix(c,L(vec3(.20,.60,.98)),smoothstep(.10,.46,e));c=mix(c,L(vec3(.09,.42,.90)),smoothstep(.38,1.15,e));
   float x=th/6.2831853+.5;
   vec2 q=n.xz/max(n.y+.12,.05);float ci=fb(q*vec2(.55,1.5)+vec2(t*.006,0.));ci=smoothstep(.52,.86,ci)*smoothstep(.10,.34,e);c=mix(c,vec3(1.),ci*.42);
-  vec2 u=vec2(x+.0,v/1.18);u.y=clamp(u.y,.0015,.9985);
-  vec4 A=tap(c0,vec2(u.x-t*.00030,u.y),.0032,t*.018);c=c*(1.-A.a)+A.rgb;vec4 B=tap(c1,vec2(u.x-t*.0010,u.y),.0040,t*.03);c=c*(1.-B.a)+B.rgb;
-  float hx=x,hy=(v+.012)/.312;vec2 hg=vec2(hx,hy),hX=dFdx(hg),hY=dFdy(hg);if(hy<.97){vec4 h=textureGrad(hl,vec2(hx,hy<.088?.176-max(hy,.0):hy),hX,hY);h.rgb*=1.-.26*smoothstep(.48,.70,vn(vec2(hx*16.-t*.045,hy*2.4+t*.004)));float l=dot(h.rgb,vec3(.3,.6,.1));vec3 k=mix(vec3(l),h.rgb,1.28);k=mix(k*vec3(.62,.80,.86),k*vec3(1.16,1.12,.92),smoothstep(.10,.55,l));k=mix(L(vec3(.62,.86,.98)),k,mix(.62,1.,smoothstep(.04,.30,hy)));c=mix(c,k,h.a);}
+  vec4 A=tap(c0,vec2(x-t*.00008,v),vec2(${SKY[0].map((v) => v.toFixed(3))}));A.rgb=mix(A.rgb,vec3(.62,.84,1.)*A.a,.5*smoothstep(.20,.0,e));c=c*(1.-A.a)+A.rgb;
+  vec4 B=tap(c1,vec2(x-t*.00022,v),vec2(${SKY[1].map((v) => v.toFixed(3))}))*step(.21,v);c=c*(1.-B.a)+B.rgb;
+  // the hills: a sharp strip ahead, a coarse one behind
+  float hy=(max(v,-.0118)+.02)/.32;if(hy<1.){vec2 g=vec2(th/2.3+.5,hy),k=vec2(x,hy);vec4 h=abs(th)<1.1?textureGrad(h0,g,dFdx(g),dFdy(g)):textureGrad(h1t,k,dFdx(k),dFdy(k));
+    // shadows of clouds wander over them
+    h.rgb*=1.-.30*smoothstep(.50,.72,vn(vec2(x*22.-t*.03,hy*2.2+t*.004)))*smoothstep(1.2,.2,length(h.rgb-vec3(.40,.71,.96))+.35);c=mix(c,h.rgb,h.a);}
   ${
     env
       ? `// for the light in the shade: a paler sky than the one you see, bright cloud behind the viewer, and the quay, the
@@ -158,7 +169,7 @@ const skyF = (
   }
   gl_FragColor=vec4(c,1.);}`;
 export const skySetup = (renderer, scene, maps, time, eyeY) => {
-  const uni = { t: time, c0: { value: maps[0] }, c1: { value: maps[1] }, hl: { value: maps[2] } },
+  const uni = { t: time, c0: { value: maps.clouds[0] }, c1: { value: maps.clouds[1] }, h0: { value: maps.hills[0] }, h1t: { value: maps.hills[1] } },
     ball = (env) => {
       const s = new THREE.Mesh(
         new THREE.SphereGeometry(900, 96, 64),

@@ -119,7 +119,7 @@ export class Lens {
       `precision highp float;uniform sampler2D c;uniform float k;in vec2 u;out vec4 o;
       vec3 T(vec2 q){vec3 x=min(textureLod(c,q,0.).rgb,vec3(6.));return x;}
       void main(){vec2 e=1./vec2(textureSize(c,0));vec3 s=T(u)*.125+(T(u+e*vec2(-2,0))+T(u+e*vec2(2,0))+T(u+e*vec2(0,-2))+T(u+e*vec2(0,2)))*.0625+(T(u+e*vec2(-2,-2))+T(u+e*vec2(2,-2))+T(u+e*vec2(-2,2))+T(u+e*vec2(2,2)))*.03125+(T(u+e)+T(u-e)+T(u+e*vec2(1,-1))+T(u+e*vec2(-1,1)))*.125;
-        if(k>.5){float l=max(s.r,max(s.g,s.b));s*=smoothstep(1.02,1.9,l);}o=vec4(s,1.);}`,
+        if(k>.5){float l=max(s.r,max(s.g,s.b));s*=smoothstep(1.45,2.6,l);}o=vec4(s,1.);}`,
       { c: { value: null }, k: { value: 0 } },
     );
     this.mBlur = raw(

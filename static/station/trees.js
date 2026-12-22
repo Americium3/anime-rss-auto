@@ -214,7 +214,7 @@ export const blossom = new THREE.ShaderMaterial({
   vertexShader: `attribute vec4 a,b;attribute vec3 n;varying vec2 u,cs;varying vec3 N;varying float ao,dz,sd,vs;${WIND}
     void main(){vec4 w=modelMatrix*vec4(a.xyz,1.);vs=b.w;
       w.xyz+=wind(w.xyz,.055);vec4 v=viewMatrix*w;float r=b.x+.10*sin(t*1.6+a.x*3.),s=sin(r),c=cos(r),k=a.w*length(modelMatrix[0].xyz);cs=vec2(c,s);
-      vec2 q=mat2(c,s,-s,c)*position.xy;v.xy+=q*k;v.z+=k*.3*(1.-dot(q,q)*2.);
+      vec2 q=mat2(c,s,-s,c)*position.xy;v.xy+=q*k;v.z+=k*.62*(1.-dot(q,q)*1.6);
       u=(uv+vec2(mod(b.y,${COLS}.),floor(b.y/${COLS}.)))/vec2(${COLS}.,${ROWS}.);N=normalize(mat3(modelMatrix)*n+vec3(q,0.)*.9);ao=b.z;sd=fract(a.x*7.13+a.z*3.71);dz=-v.z;gl_Position=projectionMatrix*v;}`,
   fragmentShader: `varying vec2 u,cs;varying vec3 N;varying float ao,dz,sd,vs;uniform sampler2D A,B;uniform vec3 fc;uniform vec2 fr;${CUT}
     const vec3 S=vec3(${SUN.toArray()
@@ -254,7 +254,7 @@ export const quads = (list, mat) => {
 };
 
 // ---------------------------------------------------------------- wood
-const barkM = surf('bark', { bump: 1.6, dirt: 0.35, rough: 1.05, tint: '#a89a9c' });
+const barkM = surf('bark', { bump: 1.6, dirt: 0.35, rough: 1.05, tint: '#dccbc6' });
 const MTR = 0.9; // one tile of bark, in metres
 // a limb through points with a radius at each; the foot of a trunk spreads into roots
 export const limb = (pts, rad, seg, foot = 0, near = false) => {
@@ -445,12 +445,14 @@ const tree = ({ fork, spread, top, lean, girth, clouds, twigs }) => {
     // three points in a row are enough of a thin twig
     const thin = r < 0.02 && pts.length > 3 ? [pts.filter((_, j) => j % 2 === 0 || j === pts.length - 1), rad.filter((_, j) => j % 2 === 0 || j === pts.length - 1)] : [pts, rad];
     wood.push(limb(thin[0], thin[1], from < 0 ? (fine ? 30 : 14) : r > 0.07 ? 14 : r > 0.025 ? 8 : 4, from < 0));
+    wood[wood.length - 1].r = r;
   }
   // ---- blossom on everything thin
   const list = [],
     mid = V(0, LOW + H * 0.3, 0);
   node.forEach((q, i) => {
-    if (q.r > 0.034 || i < trunk + 2) return;
+    // the limbs inside the crown carry some too, so that the wood shows only in glimpses
+    if (q.r > 0.062 || i < trunk + 2 || (q.r > 0.034 && rnd() < 0.35)) return;
     let m = null,
       best = 9;
     for (const c of mass) {
@@ -462,9 +464,9 @@ const tree = ({ fork, spread, top, lean, girth, clouds, twigs }) => {
     }
     if (best > 1.45) return;
     const tip = !q.kids.length,
-      n = tip ? 2 : rnd() < 0.62 ? 1 : 0;
+      n = tip ? 2 : q.r > 0.034 ? 2 : rnd() < 0.72 ? 1 : 0;
     for (let j = 0; j < n; j++) {
-      const p = q.p.clone().add(V(rr(-1, 1), rr(-0.8, 0.9), rr(-1, 1)).multiplyScalar(0.115)),
+      const p = q.p.clone().add(V(rr(-1, 1), rr(-0.8, 0.9), rr(-1, 1)).multiplyScalar(0.115 + q.r * 2.2)),
         d = V((p.x - m.c.x) / m.r.x, (p.y - m.c.y) / m.r.y, (p.z - m.c.z) / m.r.z),
         w = p.clone().sub(mid).normalize();
       d.normalize().addScaledVector(w, 0.45).normalize();
@@ -529,7 +531,16 @@ const tree = ({ fork, spread, top, lean, girth, clouds, twigs }) => {
   const g = THREE.mergeGeometries(wood),
     nv = g.attributes.position.count;
   g.setAttribute('ln', new THREE.BufferAttribute(new Int8Array(nv * 4).map((_, i) => (i % 4 === 2 ? 127 : 0)), 4, true));
-  g.setAttribute('tint', new THREE.BufferAttribute(new Uint8Array(nv * 4).fill(255), 4, true));
+  // old bark is dark; young twigs are a light silvery brown
+  const tint = new Uint8Array(nv * 4).fill(255);
+  let o = 0;
+  for (const w of wood) {
+    const c = w.attributes.position.count,
+      v = Math.round(255 * (1 - 0.3 * ss(0.012, 0.09, w.r)));
+    for (let i = o; i < o + c; i++) tint[i * 4] = tint[i * 4 + 1] = tint[i * 4 + 2] = v;
+    o += c;
+  }
+  g.setAttribute('tint', new THREE.BufferAttribute(tint, 4, true));
   return { wood: g, sunned, list, lite: list.filter((_, i) => i % 3 === 0).map((l) => ({ ...l, s: l.s * 1.6 })) };
 };
 const kinds = [
