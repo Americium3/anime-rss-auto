@@ -129,6 +129,8 @@ const put = (st, x, at, pan, a = 1) => {
 // ---- touches ------------------------------------------------------------------------------------------------------
 // How hard the hand was this time, about 1. A harder blow is a shorter one, so it is brighter as well as louder.
 let hand = 1;
+// No two blows find a thing quite the same: warmer, held another way, struck a finger's breadth along.
+let strain = 1;
 // One contact: a push that rises and falls over `ms`, as two rounded things pressed together do. Its area is what it
 // gives the body, so a short one and a long one of the same weight move the low modes alike and only the short one
 // reaches the high ones.
@@ -170,7 +172,7 @@ const bounce = (F, at, ms, a, o = {}) => {
 // Rubbing. rate, size and ms are functions of how far along it is (0 to 1).
 const rub = (F, at, secs, o) => {
   const end = Math.min(at + secs, F.length / SR),
-    folds = stroll(secs, o.folds || 16),
+    folds = stroll(secs, o.folds || 16, o.round),
     depth = o.depth === undefined ? 0.8 : o.depth;
   let t = at;
   for (;;) {
@@ -221,6 +223,8 @@ const body = (name, o) => {
       f = o.even ? o.lo + (o.hi - o.lo) * u : o.lo * Math.pow(o.hi / o.lo, u),
       t = o.t * Math.pow(f / 1000, -(o.s || 0.5)) * from(0.65, 1.45),
       crowd = o.even ? f : 1;
+    // what the thing hardly gives back at all is not worth the sums
+    if (colour(o.tone, f) < -44) continue;
     m.push({
       f,
       t,
@@ -262,13 +266,16 @@ const ringing = (name, f, table, o = {}) => {
 };
 // A push F, at `at`, through a body. `point` is how much the place it was struck changes from take to take, `tune`
 // moves the whole body up or down, and on a `round` tape the ringing runs over the end and in again at the start.
-const ring = (out, at, F, modes, a, point = 0.45, tune = 1, round = false) => {
+const ring = (out, at, F, modes, a, point = 0.6, tune = 1, round = false) => {
   const o = Math.round(at * SR),
     nF = F.length,
     len = out.length,
     room = round ? Infinity : len - o;
-  let first = 0;
+  let first = 0,
+    last = nF;
   while (first < nF && !F[first]) first++;
+  while (last > first && !F[last - 1]) last--;
+  tune *= strain;
   for (const m of modes) {
     const f = m.f * tune;
     if (f > SR * 0.45) continue;
@@ -277,7 +284,7 @@ const ring = (out, at, F, modes, a, point = 0.45, tune = 1, round = false) => {
       b1 = 2 * r * Math.cos(w),
       b2 = r * r,
       g = a * m.g * r * Math.sin(w) * (1 + point * (rnd() * 2 - 1)),
-      stop = Math.min(room, nF + Math.ceil(m.t * SR * 1.1));
+      stop = Math.min(room, last + Math.ceil(m.t * SR * 1.1));
     let y1 = 0,
       y2 = 0,
       x1 = 0;
@@ -469,46 +476,46 @@ const whistle = (out, at, secs, o) => {
 const STUFF = {
   //                                                                63  125  250  500   1k   2k   4k   8k  16k
   // enamelled steel: the glass coat takes the sing out of the plate and leaves a clean, short clank
-  enamel: { lo: 170, hi: 15000, n: 120, even: true, twin: 0.3, t: 0.13, s: 0.5, tone: [-44, -26, -13, -6, -3, -3, -6, -11, -20] },
-  blade: { lo: 800, hi: 17000, n: 70, even: true, twin: 0.3, t: 0.075, s: 0.4, tone: [-60, -60, -44, -24, -10, -4, -3, -6, -13] },
-  brass: { lo: 300, hi: 16000, n: 120, even: true, twin: 0.4, t: 0.42, s: 0.6, tone: [-50, -34, -18, -9, -5, -3, -4, -8, -16] },
+  enamel: { lo: 170, hi: 15000, n: 72, even: true, twin: 0.3, t: 0.13, s: 0.5, tone: [-44, -26, -13, -6, -3, -3, -6, -11, -20] },
+  blade: { lo: 1100, hi: 17500, n: 60, even: true, twin: 0.3, t: 0.075, s: 0.4, tone: [-60, -60, -50, -30, -16, -8, -3, -2, -8] },
+  brass: { lo: 300, hi: 16000, n: 72, even: true, twin: 0.4, t: 0.42, s: 0.6, tone: [-50, -34, -18, -9, -5, -3, -4, -8, -16] },
   // small steel: springs, pawls and contacts
-  contact: { lo: 900, hi: 17000, n: 110, even: true, t: 0.034, s: 0.4, tone: [-60, -60, -50, -34, -22, -10, -2, -4, -12] },
-  latch: { lo: 500, hi: 17000, n: 120, even: true, t: 0.09, s: 0.45, tone: [-60, -60, -40, -24, -15, -10, -4, -3, -10] },
-  click: { lo: 1300, hi: 17500, n: 100, even: true, t: 0.04, s: 0.4, tone: [-60, -60, -60, -40, -26, -10, -3, -2, -9] },
-  spring: { lo: 700, hi: 14000, n: 70, even: true, twin: 0.5, t: 0.11, s: 0.5, tone: [-60, -50, -34, -20, -10, -5, -4, -8, -16] },
-  iron: { lo: 260, hi: 13000, n: 160, even: true, t: 0.075, s: 0.4, tone: [-50, -36, -24, -14, -8, -6, -7, -11, -20] },
+  contact: { lo: 900, hi: 17000, n: 66, even: true, t: 0.034, s: 0.4, tone: [-60, -60, -50, -34, -22, -10, -2, -4, -12] },
+  latch: { lo: 500, hi: 17000, n: 72, even: true, t: 0.09, s: 0.45, tone: [-60, -60, -40, -24, -15, -10, -4, -3, -10] },
+  click: { lo: 1300, hi: 17500, n: 60, even: true, t: 0.04, s: 0.4, tone: [-60, -60, -60, -40, -26, -10, -3, -2, -9] },
+  spring: { lo: 700, hi: 14000, n: 60, even: true, twin: 0.5, t: 0.11, s: 0.5, tone: [-60, -50, -34, -20, -10, -5, -4, -8, -16] },
+  iron: { lo: 260, hi: 13000, n: 96, even: true, t: 0.075, s: 0.4, tone: [-50, -36, -24, -14, -8, -6, -7, -11, -20] },
   // boxes and frames that small parts are screwed into
-  housing: { lo: 240, hi: 10000, n: 120, t: 0.05, s: 0.45, tone: [-44, -28, -14, -7, -3, -4, -9, -16, -28] },
-  bezel: { lo: 300, hi: 12000, n: 130, t: 0.036, s: 0.5, tone: [-50, -40, -24, -13, -7, -2, -8, -15, -28] },
-  bakelite: { lo: 700, hi: 15000, n: 110, t: 0.017, s: 0.3, tone: [-60, -50, -32, -16, -7, -3, -4, -9, -18] },
-  cap: { lo: 900, hi: 13000, n: 70, t: 0.02, s: 0.35, tone: [-60, -50, -32, -15, -6, -3, -6, -12, -22] },
-  cabinet: { lo: 62, hi: 9500, n: 150, twin: 0.2, t: 0.15, s: 0.45, tone: [-9, -4, -3, -5, -8, -10, -14, -20, -30] },
-  frame: { lo: 480, hi: 15000, n: 110, even: true, t: 0.055, s: 0.5, tone: [-60, -44, -26, -13, -6, -4, -5, -9, -17] },
+  housing: { lo: 240, hi: 10000, n: 72, t: 0.05, s: 0.45, tone: [-44, -28, -14, -7, -3, -4, -9, -16, -28] },
+  bezel: { lo: 300, hi: 12000, n: 78, t: 0.036, s: 0.5, tone: [-50, -40, -24, -13, -7, -2, -8, -15, -28] },
+  bakelite: { lo: 700, hi: 15000, n: 66, t: 0.017, s: 0.3, tone: [-60, -50, -32, -16, -7, -3, -4, -9, -18] },
+  cap: { lo: 900, hi: 13000, n: 60, t: 0.02, s: 0.35, tone: [-60, -50, -32, -15, -6, -3, -6, -12, -22] },
+  cabinet: { lo: 62, hi: 9500, n: 90, twin: 0.2, t: 0.15, s: 0.45, tone: [-9, -4, -3, -5, -8, -10, -14, -20, -30] },
+  frame: { lo: 480, hi: 15000, n: 66, even: true, t: 0.055, s: 0.5, tone: [-60, -44, -26, -13, -6, -4, -5, -9, -17] },
   tube: { lo: 260, hi: 9000, n: 60, even: true, twin: 0.5, t: 0.26, s: 0.6, tone: [-60, -32, -15, -8, -6, -8, -12, -18, -28] },
   // glazing: acrylic is dull where glass would sing
-  acrylic: { lo: 100, hi: 5500, n: 90, t: 0.045, s: 0.35, tone: [-18, -8, -3, -3, -7, -13, -22, -32, -44] },
-  pane: { lo: 400, hi: 12000, n: 80, even: true, t: 0.05, s: 0.4, tone: [-50, -34, -20, -10, -6, -4, -7, -12, -22] },
+  acrylic: { lo: 100, hi: 5500, n: 60, t: 0.045, s: 0.35, tone: [-18, -8, -3, -3, -7, -13, -22, -32, -44] },
+  pane: { lo: 400, hi: 12000, n: 60, even: true, t: 0.05, s: 0.4, tone: [-50, -34, -20, -10, -6, -4, -7, -12, -22] },
   // timber, cork and paper
-  desk: { lo: 58, hi: 6500, n: 120, t: 0.14, s: 0.25, tone: [-6, -3, -5, -10, -14, -20, -26, -34, -44] },
-  wood: { lo: 90, hi: 9000, n: 120, t: 0.12, s: 0.3, tone: [-14, -7, -4, -5, -8, -12, -18, -25, -34] },
+  desk: { lo: 58, hi: 6500, n: 72, t: 0.19, s: 0.25, tone: [-6, -3, -5, -10, -14, -20, -26, -34, -44] },
+  wood: { lo: 90, hi: 9000, n: 72, t: 0.12, s: 0.3, tone: [-14, -7, -4, -5, -8, -12, -18, -25, -34] },
   pencil: { lo: 900, hi: 14000, n: 60, t: 0.012, s: 0.3, tone: [-60, -50, -30, -16, -8, -4, -4, -8, -16] },
   cork: { lo: 70, hi: 2800, n: 50, t: 0.024, s: 0.4, tone: [-7, -3, -5, -11, -19, -30, -42, -52, -60] },
-  card: { lo: 260, hi: 16000, n: 120, t: 0.028, s: 0.3, tone: [-40, -26, -16, -11, -8, -7, -7, -7, -12] },
-  paper: { lo: 120, hi: 9500, n: 200, t: 0.034, s: 0.3, tone: [-24, -12, -5, -4, -6, -9, -14, -20, -30] },
+  card: { lo: 260, hi: 16000, n: 72, t: 0.028, s: 0.3, tone: [-40, -26, -16, -11, -8, -7, -7, -7, -12] },
+  paper: { lo: 120, hi: 9500, n: 120, t: 0.034, s: 0.3, tone: [-24, -12, -5, -4, -6, -9, -14, -20, -30] },
   // soft things
   skin: { lo: 70, hi: 2600, n: 40, t: 0.02, s: 0.4, tone: [-8, -3, -4, -9, -16, -26, -40, -50, -60] },
   rubber: { lo: 60, hi: 3000, n: 50, t: 0.03, s: 0.5, tone: [-6, -3, -5, -10, -18, -28, -40, -50, -60] },
   strap: { lo: 600, hi: 10000, n: 60, t: 0.022, s: 0.3, tone: [-60, -44, -24, -11, -4, -4, -9, -16, -26] },
   // the railcar and what it runs on
-  leaf: { lo: 68, hi: 6000, n: 120, twin: 0.2, t: 0.085, s: 0.4, tone: [-8, -3, -3, -6, -10, -15, -22, -30, -40] },
-  track: { lo: 200, hi: 9000, n: 100, even: true, t: 0.05, s: 0.4, tone: [-50, -28, -12, -6, -4, -6, -10, -16, -26] },
-  rail: { lo: 330, hi: 6500, n: 90, even: true, twin: 0.4, t: 0.24, s: 0.6, tone: [-60, -34, -14, -6, -3, -6, -12, -20, -30] },
+  leaf: { lo: 68, hi: 6000, n: 72, twin: 0.2, t: 0.085, s: 0.4, tone: [-8, -3, -3, -6, -10, -15, -22, -30, -40] },
+  track: { lo: 200, hi: 9000, n: 60, even: true, t: 0.05, s: 0.4, tone: [-50, -28, -12, -6, -4, -6, -10, -16, -26] },
+  rail: { lo: 330, hi: 6500, n: 60, even: true, twin: 0.4, t: 0.24, s: 0.6, tone: [-60, -34, -14, -6, -3, -6, -12, -20, -30] },
   wheel: { lo: 420, hi: 8000, n: 40, even: true, twin: 0.6, t: 0.3, s: 0.5, tone: [-60, -50, -22, -9, -4, -5, -9, -16, -26] },
-  ground: { lo: 34, hi: 420, n: 40, t: 0.11, s: 0.3, tone: [0, -2, -9, -20, -40, -60, -60, -60, -60] },
-  carbody: { lo: 28, hi: 1400, n: 90, t: 0.1, s: 0.35, tone: [-3, -2, -5, -10, -17, -28, -40, -60, -60] },
+  ground: { lo: 46, hi: 520, n: 40, t: 0.11, s: 0.3, tone: [-5, 0, -5, -15, -36, -60, -60, -60, -60] },
+  carbody: { lo: 28, hi: 1400, n: 60, t: 0.1, s: 0.35, tone: [-9, -2, -2, -7, -14, -24, -38, -60, -60] },
   disc: { lo: 600, hi: 9000, n: 50, even: true, t: 0.12, s: 0.5, tone: [-60, -60, -30, -14, -7, -4, -6, -12, -22] },
-  clockcase: { lo: 380, hi: 12000, n: 90, t: 0.045, s: 0.45, tone: [-50, -36, -24, -15, -7, -4, -5, -8, -16] },
+  clockcase: { lo: 420, hi: 14000, n: 70, t: 0.075, s: 0.45, tone: [-50, -40, -30, -20, -8, -4, -3, -5, -11] },
 };
 // The same kind of thing, another one of it: there are sixteen signs and no two plates are alike.
 const B = (name, i) => (i === undefined ? body(name, STUFF[name]) : body(name + '#' + i, STUFF[name]));
@@ -561,7 +568,7 @@ const leaves = (secs, dens, o = {}) => {
     const d = Math.max(4, dens(t));
     t += -Math.log(1 - rnd()) / d;
     if (t >= secs - 0.002) break;
-    touch(F, t, from(0.05, 0.32) * (o.ms || 1), heavy(0.9) * Math.exp(0.4 * big(t)) * (rnd() < 0.5 ? -1 : 1) * Math.pow(d, -0.25));
+    touch(F, t, from(0.05, 0.32) * (o.ms || 1), heavy(0.4) * Math.exp(0.25 * big(t)) * (rnd() < 0.5 ? -1 : 1) * Math.pow(d, -0.25));
   }
   const f = (x) => {
     high(x, o.bottom || 1500);
@@ -602,8 +609,8 @@ const outdoors = (chs, send) => {
     ])
       place.early.push({ ms, g, d, side, skew: from(0.2, 0.7) });
     for (let c = 0; c < 2; c++)
-      for (let k = 0; k < 44; k++) {
-        const t = 0.04 + 0.33 * Math.pow((k + rnd()) / 44, 1.3);
+      for (let k = 0; k < 30; k++) {
+        const t = 0.04 + 0.33 * Math.pow((k + rnd()) / 30, 1.3);
         place.late[c].push([t, (rnd() < 0.5 ? -1 : 1) * Math.pow(10, (-60 * (t - 0.04)) / 0.34 / 20) * from(0.5, 1)]);
       }
     seed = keep;
@@ -616,11 +623,11 @@ const outdoors = (chs, send) => {
       for (let i = o; i < n; i++) out[i] += g * (clear[i - o] * (1 - e.d) + dull[i - o] * e.d);
     }
   }
-  // The scatter is dull, so a quarter of the samples carry all of it.
-  const q = 4,
+  // The scatter is dull, so a sixth of the samples carry all of it.
+  const q = 6,
     m = Math.floor(n / q),
     small = new Float32Array(m);
-  for (let i = 0; i < m; i++) small[i] = (dull[i * q] + dull[i * q + 1] + dull[i * q + 2] + dull[i * q + 3]) / 4;
+  for (let i = 0; i < m; i++) small[i] = (dull[i * q] + dull[i * q + 1] + dull[i * q + 2] + dull[i * q + 3] + dull[i * q + 4] + dull[i * q + 5]) / 6;
   for (let c = 0; c < 2; c++) {
     const wet = new Float32Array(m + 1),
       out = c ? R : L;
@@ -628,10 +635,10 @@ const outdoors = (chs, send) => {
       const o = Math.round((t * SR) / q);
       for (let i = o; i < m; i++) wet[i] += g * small[i - o];
     }
-    const a = send * 0.42;
+    const a = send * 0.3;
     for (let i = 0; i < m * q; i++) {
-      const k = i >> 2,
-        u = (i & 3) / q;
+      const k = Math.floor(i / q),
+        u = (i - k * q) / q;
       out[i] += a * (wet[k] + (wet[k + 1] - wet[k]) * u);
     }
   }
@@ -718,11 +725,12 @@ const bellModes = () => {
   sow(40931);
   const flare = from(2.36, 2.5),
     depth = from(1.5, 1.72),
-    life = 2.6;
+    life = 2.5;
+  // the low note stays two seconds and more; everything above it has half a second, the highest less
   const add = (f, db) =>
-    t.push([f * near(1, 0.015), db + 1.5 * gauss(), (life / (1 + Math.pow((f * BELL_HZ) / 3900, 3))) * near(1, 0.2)]);
-  for (let m = 2; m < 7; m++) add(Math.pow(m / 2, flare), [-9, -2, 0, -12, -20][m - 2]);
-  for (let m = 2; m < 6; m++) add(Math.pow((m + depth) / 2, flare), [-6, -9, -16, -20][m - 2]);
+    t.push([f * near(1, 0.015), db + 1.5 * gauss(), (f < 1.5 ? life : 0.62 * Math.pow(f / 2.7, -0.55)) * near(1, 0.2)]);
+  for (let m = 2; m < 7; m++) add(Math.pow(m / 2, flare), [-11, -1, 0, -7, -14][m - 2]);
+  for (let m = 2; m < 6; m++) add(Math.pow((m + depth) / 2, flare), [-6, -8, -13, -18][m - 2]);
   // the crown and the loop it hangs by
   add(from(3.1, 4.6), -9);
   add(from(5.6, 8.2), -9);
@@ -744,8 +752,8 @@ const barModes = (i, f) =>
     f,
     [
       [1, 0, 2.3 * Math.pow(f / 700, -0.5)],
-      [2.756, -9, 0.5],
-      [5.404, -15, 0.2],
+      [2.756, -3, 0.8],
+      [5.404, -9, 0.3],
       [8.933, -22, 0.09],
       [13.34, -28, 0.05],
       [18.64, -33, 0.03],
@@ -755,7 +763,7 @@ const barModes = (i, f) =>
 // A wire with a clip on it: nearly a string, a little stiff.
 const wireModes = (i) => {
   const t = [],
-    f = 470 + 55 * i;
+    f = 880 + 90 * i;
   for (let n = 1; n < 15; n++) t.push([n * Math.sqrt(1 + 0.0009 * n * n), -1.6 * (n - 1) - (n % 3 ? 0 : 6), 0.28 * Math.pow(n, -0.7)]);
   return ringing('wire' + i, f, t, { apart: [0.5, 3] });
 };
@@ -822,7 +830,7 @@ const slide = (shutting) => {
   const st = stage(2.0),
     x = tape(2.0);
   // the valve lets its air go and the solenoid knocks
-  blow(x, 0, 0.26, { amp: (u) => 0.5 * ease(u / 0.05) * Math.pow(1 - u, 1.7), top: (u) => 7500 - 3500 * u, bottom: 1100, gust: 30, depth: 0.3 });
+  blow(x, 0, 0.19, { amp: (u) => 0.4 * ease(u / 0.06) * Math.pow(1 - u, 2.6), top: (u) => 6500 - 4500 * u, bottom: 900, gust: 30, depth: 0.4 });
   clack(x, 0.006, 0.25, { ms: 0.2, n: 2, gap: 0.004, in: [['iron', 1], ['leaf', 0.5]] });
   if (!shutting) clack(x, from(0.095, 0.115), 0.5, { ms: 0.25, n: 2, gap: 0.007, in: [['latch', 0.7], ['leaf', 1]], edge: 0.1 });
   for (let l = 0; l < 2; l++) {
@@ -833,11 +841,17 @@ const slide = (shutting) => {
       side = l ? 1 : -1,
       v = (u) => DOOR_V(u * 1.15);
     rub(F, 0.15, 0.97, { folds: 11, depth: 0.5, tail: 0.9, ms: (u) => 0.9 - 0.5 * v(u), rate: (u) => 120 + 1500 * v(u), size: (u) => Math.pow(v(u), 1.3) });
+    // the balls of each roller come round in turn, quicker as the leaf does: that is the note that climbs and falls
+    for (let t = 0.16; t < 1.1; ) {
+      const s = DOOR_V(t);
+      if (s > 0.03) touch(F, t, 0.7, 0.55 * Math.pow(s, 1.1) * near(1, 0.35), 0.4);
+      t += near(1, 0.07) / (16 + 70 * s);
+    }
     low(F, (t) => 500 + 2600 * DOOR_V(t));
     ring(y, 0, F, B('track', l), 0.9, 0.5);
     ring(y, 0, F, B('leaf', l), 1.2, 0.5);
     // the rumble of the rollers climbs and falls with the speed
-    blow(y, 0.15, 0.97, { amp: (u) => 0.55 * Math.pow(v(u), 1.2), top: (u) => 140 + 620 * v(u), bottom: 50, gust: 13, depth: 0.5 });
+    blow(y, 0.15, 0.97, { amp: (u) => 0.25 * Math.pow(v(u), 1.2), top: (u) => 120 + 500 * v(u), bottom: 50, gust: 13, depth: 0.6 });
     // where it changes from fast to slow the cushion takes hold
     clack(y, 0.63 + lag, 0.1, { ms: 0.5, n: 2, gap: 0.01, in: [['leaf', 1], ['track', 0.5]] });
     const p0 = shutting ? 0.55 * side : 0.08 * side,
@@ -846,21 +860,21 @@ const slide = (shutting) => {
     // the end of the way: rubber first, then the weight of the leaf behind it
     const z = tape(0.5),
       end = from(1.085, 1.105);
-    thump(z, 0.002, shutting ? 0.8 : 1, shutting ? 7 : 4.5, 'rubber', 0.3);
-    thump(z, 0.004, shutting ? 0.5 : 0.75, 2.6, damped('leaf', 0.6), 0.3);
+    thump(z, 0.002, shutting ? 1.3 : 1.6, shutting ? 7 : 4.5, 'rubber', 0.3);
+    thump(z, 0.004, shutting ? 0.9 : 1.3, 2.6, damped('leaf', 0.6), 0.3);
     clack(z, 0.012, 0.07, { ms: 0.4, n: 3, gap: 0.011, in: [['pane', 1], ['frame', 0.5]] });
     put(st, z, end + lag, p1, 1);
   }
   if (shutting) clack(x, from(1.2, 1.26), 0.55, { ms: 0.22, n: 2, gap: 0.008, in: [['latch', 0.8], ['leaf', 1], ['iron', 0.5]], edge: 0.1 });
   // what is left in the cylinder sighs out
-  blow(x, 1.14, 0.8, { amp: (u) => 0.16 * ease(u / 0.08) * Math.pow(1 - u, 2.2), top: (u) => 3200 - 2200 * u, bottom: 500, gust: 12, depth: 0.35 });
+  blow(x, 1.1, 0.85, { amp: (u) => 0.05 * ease(u / 0.3) * Math.pow(1 - u, 2), top: (u) => 1900 - 1300 * u, bottom: 300, gust: 12, depth: 0.5 });
   after(x, 1.12, 0.6, 0.06, 0.5, ['pane', 'latch', 'leaf']);
   put(st, x, 0, 0, 1);
   return st;
 };
 // One bogie over a rail joint: each wheel drops into the gap and is caught by the next rail. `far` thins it out for
 // a train that is some way off.
-const bogie = (speed, level = 1) => {
+const bogie = (speed, level = 1, far = false) => {
   const gap = 2.1 / clamp(speed || 10, 1.5, 40),
     x = tape(gap + 0.85);
   for (let k = 0; k < 2; k++) {
@@ -870,7 +884,7 @@ const bogie = (speed, level = 1) => {
     thump(x, t + 0.002, a * 0.8, from(2, 3), 'carbody', 0.3);
     clack(x, t, a * 0.42, { ms: from(0.45, 0.7), n: 2, gap: 0.006, loss: 0.3, in: [['rail', 1], [B('wheel', k), 0.6]], edge: 0.05 });
     // the fishplate and its bolts
-    after(x, t, a * 0.5, 0.01, 0.12, ['iron', 'rail']);
+    if (!far) after(x, t, a * 0.5, 0.01, 0.12, ['iron', 'rail']);
   }
   return x;
 };
@@ -899,7 +913,7 @@ const engine = (secs, rpm, load) => {
     cyl = [],
     hunt = stroll(secs, 0.9, true),
     lean = stroll(secs, 0.35, true);
-  for (let c = 0; c < 6; c++) cyl.push({ a: near(1, 0.16), late: from(-0.0006, 0.0006), tick: from(0.5, 1.4) });
+  for (let c = 0; c < 6; c++) cyl.push({ a: near(1, 0.25), late: from(-0.0012, 0.0012), tick: from(0.5, 1.4) });
   // the governor hunts, so the turns are not quite even; fit them to the ring afterwards
   const when = [];
   let t = 0;
@@ -911,8 +925,8 @@ const engine = (secs, rpm, load) => {
     wide = load ? 0.0052 : 0.0075;
   for (let k = 0; k < when.length; k++) {
     const c = cyl[k % 6],
-      at = (((when[k] * fit + c.late + 0.0003 * gauss()) % secs) + secs) % secs,
-      a = c.a * near(1, 0.12) * Math.exp(0.12 * lean(at));
+      at = (((when[k] * fit + c.late + (load ? 0.0005 : 0.001) * gauss()) % secs) + secs) % secs,
+      a = c.a * Math.exp(0.15 * gauss() + 0.12 * lean(at));
     if (at < secs - 0.03) {
       // the charge burning: a fast rise and a slower fall
       touch(P, at, wide * 1000 * 0.45, a, 0.2);
@@ -923,7 +937,7 @@ const engine = (secs, rpm, load) => {
       if (rnd() < (load ? 0.35 : 0.5)) bounce(Rt, at + from(0.002, 0.009), from(0.2, 0.5), heavy(0.7) * a, { n: 1 + Math.floor(rnd() * 3), gap: from(0.002, 0.005), loss: 0.5, grit: 0.7 });
     }
   }
-  const pipe = body(load ? 'pipe/load' : 'pipe', { lo: load ? 62 : 44, hi: load ? 1500 : 1100, n: 34, t: 0.045, s: 0.42, tone: load ? [-3, 0, -3, -8, -15, -26, -40, -60, -60] : [0, -1, -6, -12, -20, -32, -46, -60, -60] }),
+  const pipe = body(load ? 'pipe/load' : 'pipe', { lo: load ? 62 : 44, hi: load ? 1500 : 1100, n: 34, t: 0.045, s: 0.42, tone: load ? [-12, -3, 0, -3, -9, -17, -30, -50, -60] : [-8, -2, -1, -4, -10, -19, -34, -60, -60] }),
     mono = new Float32Array(n);
   ring(mono, 0, P, pipe, 1, 0.3, 1, true);
   // the gas itself, rushing at each stroke
@@ -942,7 +956,7 @@ const engine = (secs, rpm, load) => {
   ring(block, 0, T, damped('iron', 0.5), 1, 0.4, 1, true);
   ring(rattle, 0, Rt, B('cabinet').filter((m, i) => i % 3 === 0), 1, 0.4, 1, true);
   ring(rattle, 0, Rt, B('pane').filter((m, i) => i % 3 === 0), 0.4, 0.4, 1, true);
-  const g = load ? 0.022 : 0.012,
+  const g = load ? 0.09 : 0.06,
     tk = load ? 0.07 : 0.09,
     rt = load ? 0.035 : 0.05;
   for (let i = 0; i < n; i++) {
@@ -962,17 +976,17 @@ const TAKES = {
   tick: {
     takes: 6,
     lufs: -45,
-    send: 0.12,
+    send: 0.08,
     about: 'A fingertip coming down on an enamelled steel plate.',
     make(take) {
       const x = tape(0.07),
         F = tape(0.02);
       // the pad of the finger lands over three milliseconds, so the plate under it hardly rings
-      thump(x, 0.002, 1, from(2.2, 3.4), 'skin', 0.3);
-      touch(F, 0.0005, from(1.3, 2.2), 1, 0.3);
+      thump(x, 0.002, 0.4, from(2.2, 3.4), 'skin', 0.3);
+      touch(F, 0.0005, from(1, 1.6), 1, 0.3);
       // the ridges of the skin and the edge of a nail are the only hard things in it
-      touch(F, from(0.001, 0.0024), from(0.2, 0.4), from(0.03, 0.09), 0.8);
-      ring(x, 0.002, F, damped('enamel', 0.5), 0.55, 0.7, near(1, 0.03));
+      touch(F, from(0.001, 0.0024), from(0.16, 0.3), from(0.2, 0.45), 0.8);
+      ring(x, 0.002, F, damped('enamel', 0.4), 1.6, 0.7);
       const D = tape(0.03);
       rub(D, 0.003, 0.02, { ms: 0.3, rate: () => 900, size: (u) => 0.05 * (1 - u), folds: 60 });
       ring(x, 0.002, D, B('skin'), 1, 0.5);
@@ -1046,7 +1060,7 @@ const TAKES = {
     about: 'One narrow steel blade of a louvre sign falling against its stop.',
     make(take) {
       const x = tape(0.3);
-      clack(x, 0.002, 1, { ms: from(0.1, 0.16), n: 2 + Math.floor(rnd() * 2), gap: from(0.004, 0.009), loss: 0.28, in: [[B('blade', take), 1], ['housing', 0.3]], edge: 0.2, tune: near(1, 0.04) });
+      clack(x, 0.002, 1, { ms: from(0.06, 0.1), n: 2 + Math.floor(rnd() * 3), gap: from(0.004, 0.009), loss: 0.36, in: [[B('blade', take), 1], ['housing', 0.2]], edge: 0.2, tune: near(1, 0.04) });
       return [x];
     },
   },
@@ -1084,18 +1098,18 @@ const TAKES = {
       // the finger drags over the edge of the card, and lets it go
       rub(F, 0.002, snap, { ms: 0.2, folds: 50, rate: (u) => 700 + 2500 * u, size: (u) => 0.12 * u * u });
       ring(x, 0, F, B('card'), 1, 0.5);
-      clack(x, snap, 1, { ms: 0.4, n: 3, gap: 0.007, loss: 0.5, in: [['card', 1], ['contact', 0.12]], edge: 0.25 });
+      clack(x, snap, 1, { ms: 0.16, n: 3, gap: 0.007, loss: 0.5, in: [['card', 1], ['contact', 0.15]], edge: 0.4 });
       // the card shivers against the clip
       let a = 0.35;
-      for (let t = snap + from(0.012, 0.02), k = 0; k < 4; k++) {
-        clack(x, t, a, { ms: 0.5, n: 1, in: [['card', 1], ['contact', 0.1]] });
-        t += from(0.009, 0.016);
-        a *= 0.55;
+      for (let t = snap + from(0.012, 0.02), k = 0; k < 7; k++) {
+        clack(x, t, a, { ms: from(0.2, 0.4), n: 1, in: [['card', 1], ['contact', 0.1]], edge: 0.3 });
+        t += from(0.011, 0.02) * (1 + 0.25 * k);
+        a *= from(0.55, 0.8);
       }
       // and the wire it hangs on takes a little of it
       const W = tape(0.01);
       touch(W, 0.0005, 0.6, 1, 0.3);
-      ring(x, snap, W, wireModes(take % 3), 0.13, 0.6);
+      ring(x, snap, W, wireModes(take % 3), 0.035, 0.6);
       return [x];
     },
   },
@@ -1109,11 +1123,12 @@ const TAKES = {
         F = tape(0.7),
         down = from(0.3, 0.36);
       // lifted: it bends, and every fibre along the bend says so
-      rub(F, 0.004, 0.17, { ms: (u) => 0.15 + 0.3 * u, folds: 40, depth: 1, tail: 1.1, rate: (u) => 400 + 2600 * hill(u, 0.35), size: (u) => 0.5 * Math.pow(hill(u, 0.3), 1.5) });
+      rub(F, 0.004, 0.17, { ms: (u) => 0.07 + 0.14 * u, folds: 40, depth: 1, tail: 1.1, rate: (u) => 400 + 2600 * hill(u, 0.35), size: (u) => 0.5 * Math.pow(hill(u, 0.3), 1.5) });
       // laid down: the air under it has to get out, then it is flat
-      rub(F, down, 0.16, { ms: (u) => 0.2 + 0.5 * u, folds: 30, depth: 0.9, tail: 1.1, rate: (u) => 2200 * Math.pow(1 - u, 1.5) + 200, size: (u) => 0.6 * ease(u / 0.08) * Math.pow(1 - u, 2) });
-      ring(x, 0, F, B('paper'), 1, 0.5);
-      edge(x, 0, F, 0.4);
+      rub(F, down, 0.16, { ms: (u) => 0.08 + 0.3 * u, folds: 30, depth: 0.9, tail: 1.1, rate: (u) => 2200 * Math.pow(1 - u, 1.5) + 200, size: (u) => 0.6 * ease(u / 0.08) * Math.pow(1 - u, 2) });
+      ring(x, 0, F, B('paper'), 0.5, 0.5);
+      ring(x, 0, F, B('card'), 1, 0.5);
+      edge(x, 0, F, 0.6);
       blow(x, down - 0.03, 0.12, { amp: (u) => 0.012 * hill(u, 0.5), top: () => 700, gust: 20 });
       thump(x, down + 0.012, 0.1, from(5, 8), 'desk', 0.5);
       return [x];
@@ -1140,7 +1155,7 @@ const TAKES = {
       for (let k = 0, n = 2 + Math.floor(rnd() * 4 * size); k < n; k++) {
         const t = shut + from(0.07, 0.34) * Math.sqrt(size),
           a = from(0.03, 0.14);
-        blow(x, t, 0.006, { amp: (u) => a * 0.6 * Math.pow(1 - u, 2), top: () => 6000, bottom: 1500, gust: 90 });
+        blow(x, t, 0.008, { amp: (u) => a * 0.2 * hill(u, 0.3), top: () => 4500, bottom: 1500, gust: 90 });
         bubble(x, t + from(0.003, 0.012), from(0.7, 1.7), a);
       }
       this.level = 6 * Math.log10(size);
@@ -1154,7 +1169,7 @@ const TAKES = {
     about: 'The small bronze hand bell on the counter, struck once.',
     make() {
       const x = tape(1.75);
-      peal(x, 0.002, 1, 0.12, 0.1);
+      peal(x, 0.002, 1, 0.1, 0.2);
       return [x];
     },
   },
@@ -1173,7 +1188,7 @@ const TAKES = {
           y = tape(2.6),
           a = near(1, 0.12) * (i === 3 ? 1.1 : 1);
         // a hard rubber head: half a millisecond on the steel
-        touch(F, 0.0005, from(0.42, 0.6), 1, 0.2);
+        touch(F, 0.0005, from(0.3, 0.42), 1, 0.2);
         ring(y, 0, F, barModes(i, f), 1, 0.3);
         // the pipe under the bar is tuned to it and swells a moment after the blow
         const pipe = y.slice(),
@@ -1185,15 +1200,18 @@ const TAKES = {
           y1 = v;
           pipe[k] = v;
         }
-        lay(dry, y, at, a * 0.6);
-        lay(dry, pipe, at, a * 0.9);
+        lay(dry, y, at, a * 0.8);
+        lay(dry, pipe, at, a * 0.45);
         // the frame the bars lie on
         thump(dry, at, a * 0.05, 1.2, 'wood', 0.3);
       });
       // the amplifier has been on since before the first bar, and hums a little
       const air = blow(null, 0, 3.3, { amp: (u) => 0.0012 * ease(u / 0.01) * ease((1 - u) / 0.2), top: () => 4000, bottom: 200, gust: 3, depth: 0.1 });
       lay(dry, air, 0, 1);
-      tannoy(dry, 2.2);
+      let most = 0;
+      for (let i = 0; i < dry.length; i++) most = Math.max(most, Math.abs(dry[i]));
+      for (let i = 0; i < dry.length; i++) dry[i] /= most;
+      tannoy(dry, 0.9);
       put(st, dry, 0, 0.15, 1);
       // the hill behind the station says it again, dull and late
       const far = low(low(dry.slice(), 1500), 2200);
@@ -1263,9 +1281,9 @@ const TAKES = {
       const x = tape(0.18),
         F = tape(0.03),
         drop = from(0.012, 0.02);
-      rub(F, 0.002, drop, { ms: 0.3, folds: 60, rate: () => 1500, size: (u) => 0.05 * u });
+      rub(F, 0.002, drop, { ms: 0.3, folds: 60, rate: () => 1500, size: (u) => 0.012 * u });
       ring(x, 0, F, B('bakelite'), 1, 0.5);
-      clack(x, drop, 1, { ms: from(0.14, 0.2), n: 1 + Math.floor(rnd() * 2), gap: 0.003, in: [['click', 0.5], ['bakelite', 1], ['bezel', 0.7]], edge: 0.2 });
+      clack(x, drop, 1, { ms: from(0.16, 0.24), n: 1 + Math.floor(rnd() * 2), gap: 0.003, in: [['click', 0.25], ['bakelite', 0.8], ['bezel', 1]], edge: 0.2 });
       return [x];
     },
   },
@@ -1318,39 +1336,45 @@ const TAKES = {
         n = Math.floor(stop * SR),
         q = new Float32Array(n),
         base = from(1900, 2300),
-        drift = stroll(stop, 6),
         wob = stroll(stop, 23),
-        grip = stroll(stop, 9),
         w = hiss(n),
-        second = from(1.48, 1.62);
+        // three ways the disc can ring, none a multiple of another, each taking hold and letting go on its own
+        sing = [1, from(1.38, 1.56), from(2.15, 2.5)].map((ratio, j) => ({
+          ratio,
+          level: [1, 0.55, 0.3][j],
+          grip: stroll(stop, 3.5 + 2 * j),
+          drift: stroll(stop, 5),
+          shy: j ? from(0.2, 0.7) : -0.3,
+          y1: 0,
+          y2: 0,
+          b1: 0,
+          g: 0,
+        }));
       // The pad holds the disc and lets it go some thousands of times a second. Nothing keeps time for it but the
-      // disc itself, so the note is rough noise held in a narrow slot that wanders, and drops as the wheel stops.
-      let y1 = 0,
-        y2 = 0,
-        z1 = 0,
-        z2 = 0,
-        b1 = 0,
-        c1 = 0,
-        r = 0,
-        g = 0;
+      // disc itself, so each note is rough noise held in a narrow slot that wanders, comes and goes, and drops as
+      // the wheel stops.
+      let r = 0;
       for (let i = 0; i < n; i++) {
         if (!(i & 15)) {
           const u = i / n,
             t = i / SR,
-            f = base * (1 - 0.07 * u - 0.3 * Math.pow(u, 7)) * Math.exp(0.012 * drift(t) + 0.004 * wob(t)),
-            bw = 5 + 30 * Math.pow(u, 3);
+            bw = 9 + 50 * Math.pow(u, 3);
           r = Math.exp((-Math.PI * bw) / SR);
-          b1 = 2 * r * Math.cos((TAU * f) / SR);
-          c1 = 2 * r * Math.cos((TAU * f * second) / SR);
-          g = Math.sqrt(1 - r * r) * ease(u / 0.12) * Math.pow(1 - u, 0.6) * Math.exp(0.7 * grip(t)) * (1 + 0.5 * Math.pow(u, 4) * Math.sin(TAU * t * (70 - 45 * u)));
+          for (const v of sing) {
+            const f = base * v.ratio * (1 - 0.05 * u - 0.3 * Math.pow(u, 7)) * Math.exp(0.022 * v.drift(t) + 0.005 * wob(t)),
+              on = clamp(1.3 * v.grip(t) - v.shy, 0, 1.6);
+            v.b1 = 2 * r * Math.cos((TAU * f) / SR);
+            v.g = Math.sqrt(1 - r * r) * v.level * on * on * ease(u / 0.1) * Math.pow(1 - u, 0.7) * (1 + 0.6 * Math.pow(u, 4) * Math.sin(TAU * t * (70 - 45 * u)));
+          }
         }
-        const y = b1 * y1 - r * r * y2 + g * w[i],
-          z = c1 * z1 - r * r * z2 + g * w[i];
-        y2 = y1;
-        y1 = y;
-        z2 = z1;
-        z1 = z;
-        q[i] = Math.tanh(1.6 * y) + 0.3 * z;
+        let sum = 0;
+        for (const v of sing) {
+          const y = v.b1 * v.y1 - r * r * v.y2 + v.g * w[i];
+          v.y2 = v.y1;
+          v.y1 = y;
+          sum += y;
+        }
+        q[i] = Math.tanh(0.9 * sum) / 0.9;
       }
       // the disc and the wheel carry it
       const D = q.slice();
@@ -1366,7 +1390,7 @@ const TAKES = {
       hinge(x, stop + 0.02, 0.3, 0.07, 'cabinet', 70, 40);
       after(x, stop, 0.9, 0.05, 0.5, ['cabinet', 'pane', 'iron']);
       // the driver lets the brake pipe go
-      blow(x, stop + 0.2, 1.05, { amp: (u) => 0.3 * ease(u / 0.04) * Math.pow(1 - u, 1.8), top: (u) => 5200 - 3600 * u, bottom: 700, gust: 14, depth: 0.35 });
+      blow(x, stop + 0.2, 1.05, { amp: (u) => 0.1 * ease(u / 0.14) * Math.pow(1 - u, 2.2), top: (u) => 3600 - 2800 * u, bottom: 400, gust: 14, depth: 0.5 });
       clack(x, stop + 0.19, 0.12, { ms: 0.2, n: 2, gap: 0.004, in: [['iron', 1]] });
       put(st, x, 0, 0, 1);
       return st;
@@ -1607,76 +1631,15 @@ const TAKES = {
         // it reaches one tree before the other
         const late = (c ? 1 : -1) * across * 0.09,
           g = (t) => Math.pow(hill(t / secs - late, peak), 1.6),
-          L = leaves(secs, (t) => 30 + 7000 * g(t), { bottom: 1700, top: 8500 }),
+          L = leaves(secs, (t) => 30 + 6000 * g(t), { bottom: 1300, top: 6000 }),
           soft = blow(null, 0, secs, { amp: (u) => 0.5 * g(u * secs), top: (u) => 500 + 1500 * g(u * secs), bottom: 150, gust: 5, depth: 0.5 }),
           grass = blow(null, 0, secs, { amp: (u) => 0.1 * g(u * secs), top: (u) => 5000 + 3000 * g(u * secs), bottom: 2500, gust: 8, depth: 0.5 });
-        for (let i = 0; i < L.length; i++) L[i] = L[i] * 4 * Math.pow(g(i / SR), 0.5) + (soft[i] || 0) + (grass[i] || 0);
+        for (let i = 0; i < L.length; i++) L[i] = L[i] * 2.2 * Math.sqrt(g(i / SR)) + 1.6 * (soft[i] || 0) + 0.6 * (grass[i] || 0);
         st[c].set(L.subarray(0, st[c].length));
       }
       return st;
     },
   },
-  pass: {
-    takes: 1,
-    lufs: -21,
-    send: 0,
-    sure: true,
-    about: 'The railcar pulling out past the listener and away down the line; only a stand-in for the live one made from the loops.',
-    make() {
-      const secs = 9,
-        st = stage(secs),
-        n = st[0].length,
-        idle = loopOf('engine_idle'),
-        load = loopOf('engine_load'),
-        roll = loopOf('roll');
-      // it starts beside the listener and gains 1.8 m/s every second, as train.js has it
-      const pos = (t) => 0.9 * t * t,
-        dist = (t) => Math.hypot(5, pos(t));
-      let pi = 0,
-        pl = 0,
-        pr = 0,
-        ll = 0,
-        lr = 0;
-      for (let i = 0; i < n; i++) {
-        const t = i / SR,
-          v = 1.8 * t,
-          near_ = 5 / dist(t),
-          pan = clamp((pos(t) / dist(t)) * 0.85, -1, 1),
-          gl = Math.cos(((pan + 1) * Math.PI) / 4),
-          gr = Math.sin(((pan + 1) * Math.PI) / 4),
-          pull = ease(t / 1.2),
-          read = (b, p) => {
-            const m = b[0].length,
-              k = Math.floor(p) % m,
-              u = p - Math.floor(p);
-            return (b[0][k] + b[1][k]) * 0.5 * (1 - u) + (b[0][(k + 1) % m] + b[1][(k + 1) % m]) * 0.5 * u;
-          };
-        pi += 1;
-        pl += 0.72 + 0.045 * v;
-        pr += Math.max(0.05, v / 10);
-        const s = near_ * (read(idle, pi) * (1 - pull) * 0.5 + read(load, pl) * pull + read(roll, pr) * 0.9 * Math.min(1, Math.pow(v / 10, 1.4)));
-        // distance takes the top off as well as the level
-        const k = 1 - Math.exp((-TAU * (600 + 9000 * near_)) / SR);
-        ll += k * (s * gl - ll);
-        lr += k * (s * gr - lr);
-        st[0][i] = ll;
-        st[1][i] = lr;
-      }
-      // four bogies, and a joint every ten metres of rail
-      for (const off of [1.5, 13.5, 17.5, 29.5])
-        for (let j = 8; j < 80; j += 10) {
-          if (j + off > pos(secs - 0.9)) break;
-          const t = Math.sqrt((j + off) / 0.9),
-            d = 5 / dist(t),
-            x = bogie(1.8 * t, 1);
-          low(x, 500 + 8000 * d);
-          put(st, x, t, clamp((pos(t) / dist(t)) * 0.85, -1, 1), 0.9 * d);
-        }
-      for (let c = 0; c < 2; c++) for (let i = 0, m = Math.floor(0.6 * SR); i < m; i++) st[c][n - 1 - i] *= i / m;
-      return st;
-    },
-  },
-
   // ---- the loops --------------------------------------------------------------------------------------------------
   engine_idle: {
     loop: true,
@@ -1708,13 +1671,13 @@ const TAKES = {
           // grit and small flats on the tread ring the rail and the wheel
           F = new Float32Array(n),
           y = new Float32Array(n);
-        rub(F, 0, secs - 0.01, { ms: 0.25, folds: 6, depth: 0.5, tail: 1.2, rate: () => 420, size: () => 1 });
-        ring(y, 0, F, B('rail').filter((m, i) => i % 3 === c), 1, 0.4, 1, true);
-        ring(y, 0, F, B('wheel', c).filter((m, i) => i % 2 === 0), 0.7, 0.4, 1, true);
+        rub(F, 0, secs, { ms: 0.25, folds: 6, depth: 0.5, tail: 0.7, rate: () => 520, size: () => 1, round: true });
+        ring(y, 0, F, damped('rail', 0.22).filter((m, i) => i % 3 === c), 1, 0.4, 1, true);
+        ring(y, 0, F, B('wheel', c).filter((m, i) => i % 2 === 0).map((m) => ({ f: m.f, g: m.g, t: m.t * 0.12 })), 0.3, 0.4, 1, true);
         // the sleepers go by under each wheel, 0.6 m apart
         for (let i = 0; i < n; i++) {
           const sl = 1 + 0.1 * Math.sin((TAU * 16.6667 * i) / SR + c);
-          st[c][i] = roar[i] * 0.5 + rumble[i] * sl + y[i] * 9;
+          st[c][i] = roar[i] * 0.5 + rumble[i] * sl + y[i] * 4;
         }
       }
       return st;
@@ -1730,8 +1693,8 @@ const TAKES = {
         st = stage(secs, true),
         n = st[0].length;
       for (let c = 0; c < 2; c++) {
-        const lowest = bed(secs, { amp: () => 3, top: () => 75, bottom: 22, gust: 2.5, depth: 0.35 }),
-          mid = bed(secs, { amp: () => 0.5, top: () => 420, bottom: 90, gust: 5, depth: 0.35 }),
+        const lowest = bed(secs, { amp: () => 1.4, top: () => 120, bottom: 30, gust: 2.5, depth: 0.35 }),
+          mid = bed(secs, { amp: () => 0.8, top: () => 480, bottom: 110, gust: 5, depth: 0.35 }),
           air = bed(secs, { amp: () => 0.07, top: () => 2600, bottom: 700, gust: 3, depth: 0.5 }),
           // the floor and the walls hum along with whatever shakes them
           F = hiss(n),
@@ -1791,16 +1754,16 @@ const TAKES = {
           drift = from(-0.25, 0.25),
           peak = from(0.25, 0.45),
           // the water runs up the wall and the stones: a wash that brightens as it climbs and dulls as it falls back
-          wash = blow(null, 0, dur, { amp: (u) => 0.14 * s * Math.pow(hill(u, peak), 1.4), top: (u) => 500 + 2600 * Math.pow(hill(u, peak), 1.2), bottom: 200, gust: 15, depth: 0.65 }),
+          wash = blow(null, 0, dur, { amp: (u) => 0.1 * s * Math.pow(hill(u, peak), 1.2), top: (u) => 380 + 2300 * Math.pow(hill(u, peak), 1.5), bottom: 150, gust: 15, depth: 0.65 }),
           plop = new Float32Array(Math.ceil((dur + 0.7) * SR));
         // and it folds air under itself all the way, a bubble at a time; that is the lapping
-        for (let k = 0, m = Math.round(from(9, 20) * s); k < m; k++) {
+        for (let k = 0, m = Math.round(from(12, 26) * s); k < m; k++) {
           const u = clamp(peak + 0.24 * gauss(), 0.02, 1.1),
-            mm = clamp(1.5 * Math.exp(0.55 * gauss()), 0.6, 5.5);
-          bubble(plop, u * dur, mm, 0.035 * s * Math.pow(mm / 1.5, 1.2) * from(0.4, 1.3), { stir: 0.12, life: 0.5 });
+            mm = clamp(1.6 * Math.exp(0.6 * gauss()), 0.6, 6);
+          bubble(plop, u * dur, mm, 0.04 * s * Math.pow(mm / 1.5, 1.1) * from(0.4, 1.3), { stir: 0.12, life: 0.5 });
         }
         // now and then it finds a hole between two stones
-        if (rnd() < 0.4) bubble(plop, dur * from(0.3, 0.6), from(6, 10), 0.09 * s, { stir: 0.2, life: 0.35, rise: from(-0.1, 0.25) });
+        if (rnd() < 0.4) bubble(plop, dur * from(0.3, 0.6), from(6, 10), 0.05 * s, { stir: 0.2, life: 0.35, rise: from(-0.1, 0.25) });
         // what runs off the stones afterwards
         for (let k = 0, m = Math.round(from(3, 10) * s); k < m; k++) bubble(plop, dur * from(0.7, 1) + from(0, 0.5), from(0.5, 1.1), from(0.004, 0.014), { life: 0.6 });
         put(st, wash, t, (q) => pan + (drift * q) / dur, 1);
@@ -1825,12 +1788,12 @@ const TAKES = {
       for (let c = 0; c < 2; c++) {
         // the same gusts reach the second tree a little later
         const g = (t) => clamp(0.42 + 0.3 * g1(t - c * 0.5) + 0.16 * g2(t - c * 0.3), 0.04, 1.2),
-          L = leaves(secs, (t) => 150 + 4200 * Math.pow(g(t), 1.8), { bottom: 1800, top: 8500, round: true }),
-          soft = bed(secs, { amp: () => 1, top: () => 900, bottom: 160, gust: 0.8, depth: 0.5 }),
+          L = leaves(secs, (t) => 150 + 4200 * Math.pow(g(t), 1.8), { bottom: 2300, top: 7500, round: true }),
+          soft = bed(secs, { amp: () => 1, top: () => 420, bottom: 120, gust: 0.8, depth: 0.5 }),
           grass = bed(secs, { amp: () => 1, top: () => 7000, bottom: 2800, gust: 1.5, depth: 0.5 });
         for (let i = 0; i < n; i++) {
           const w = g(i / SR);
-          st[c][i] = L[i] * 3 * Math.sqrt(w) + soft[i] * 0.12 * w + grass[i] * 0.03 * w;
+          st[c][i] = L[i] * 3 * Math.sqrt(w) + soft[i] * 0.07 * w + grass[i] * 0.02 * w;
         }
       }
       return st;
@@ -1844,7 +1807,8 @@ const TAKES = {
     make(take) {
       const secs = 8,
         x = new Float32Array(Math.round(secs * SR)),
-        y = tape(0.4);
+        y = tape(0.4),
+        R = tape(0.04);
       for (let k = 0; k < 8; k++) {
         const t = 0.3 + k + 0.004 * gauss(),
           a = near(1, 0.14) * (k % 2 ? 0.85 : 1);
@@ -1852,6 +1816,10 @@ const TAKES = {
         // the magnet pulls the pawl, the wheel goes on one tooth and is caught; the case and its glass say the rest
         clack(y, 0.001, 0.35, { ms: 0.2, n: 1, in: [['contact', 1], ['clockcase', 0.6]] });
         clack(y, from(0.012, 0.019), 1, { ms: 0.14, n: 2 + Math.floor(rnd() * 2), gap: 0.004, loss: 0.4, in: [['click', 0.6], ['clockcase', 1], ['pane', k % 2 ? 0.25 : 0.4]], edge: 0.15, tune: k % 2 ? 0.94 : 1 });
+        // the train of wheels takes up its slack, tooth by tooth
+        rub(R, 0.002, 0.036, { ms: 0.12, folds: 90, rate: (u) => 3000 * (1 - u) + 400, size: (u) => 0.14 * Math.pow(1 - u, 1.3) });
+        ring(y, 0.012, R, B('clockcase'), 1, 0.5);
+        R.fill(0);
         // the hand quivers on its arbor
         clack(y, from(0.04, 0.07), 0.1, { ms: 0.3, n: 3, gap: 0.008, in: [['clockcase', 1]] });
         lay(x, y, t, a, true);
@@ -1924,33 +1892,128 @@ const TAKES = {
         }
       };
       // a quiet stretch at the start and end, so the join is in silence
-      chirps(from(0.8, 1.6), -0.5, 1, 4300);
-      twoNote(from(3.6, 4.6), 0.6, 0.7, 4600);
-      chirps(from(6.4, 7.2), -0.35, 0.6, 3900);
+      chirps(from(0.8, 1.6), -0.5, 1, 3500);
+      twoNote(from(3.6, 4.6), 0.6, 0.7, 4100);
+      chirps(from(6.4, 7.2), -0.35, 0.6, 3100);
       gull(from(8.6, 9.6), 0.15, 0.5);
       run(from(11.8, 12.6), -0.75, 0.6);
-      chirps(from(13.6, 14.2), 0.4, 0.8, 4700);
-      twoNote(from(15.6, 16.4), 0.65, 0.5, 4500);
-      chirps(from(17.8, 18.3), -0.5, 0.45, 4200);
+      chirps(from(13.6, 14.2), 0.4, 0.8, 3800);
+      twoNote(from(15.6, 16.4), 0.65, 0.5, 3900);
+      chirps(from(17.8, 18.3), -0.5, 0.45, 3400);
       // and the air they all sing in is never quite still
       for (let c = 0; c < 2; c++) lay(st[c], bed(secs, { amp: () => 0.002, top: () => 3000, bottom: 400, gust: 1, depth: 0.4 }), 0, 1);
       return st;
     },
   },
+  // ---- built from the loops, so it comes after them ----------------------------------------------------------------
+  pass: {
+    takes: 1,
+    lufs: -21,
+    send: 0,
+    sure: true,
+    about: 'The railcar pulling out past the listener and away down the line; only a stand-in for the live one made from the loops.',
+    make() {
+      const secs = 9,
+        st = stage(secs),
+        n = st[0].length,
+        idle = loopOf('engine_idle'),
+        load = loopOf('engine_load'),
+        roll = loopOf('roll'),
+        // it starts beside the listener and gains 1.8 m/s every second, as train.js has it
+        pos = (t) => 0.9 * t * t,
+        dist = (t) => Math.hypot(5, pos(t)),
+        side = (t) => clamp((pos(t) / dist(t)) * 0.85, -1, 1);
+      let pl = 0,
+        pr = 0,
+        ll = 0,
+        lr = 0,
+        gi = 0,
+        gp = 0,
+        gw = 0,
+        gl = 0,
+        gr = 0,
+        k = 0,
+        rl = 0,
+        rr = 0;
+      for (let i = 0; i < n; i++) {
+        if (!(i & 63)) {
+          const t = i / SR,
+            v = 1.8 * t,
+            close = 5 / dist(t),
+            pan = side(t),
+            pull = ease(t / 1.2);
+          gi = close * (1 - pull) * 0.5;
+          gp = close * pull;
+          gw = close * 0.9 * Math.min(1, Math.pow(v / 10, 1.4));
+          gl = Math.cos(((pan + 1) * Math.PI) / 4);
+          gr = Math.sin(((pan + 1) * Math.PI) / 4);
+          // the engine climbs with the speed, the wheels turn with it
+          rl = 0.72 + 0.045 * v;
+          rr = Math.max(0.05, v / 10);
+          // distance takes the top off as well as the level
+          k = 1 - Math.exp((-TAU * (600 + 9000 * close)) / SR);
+        }
+        pl += rl;
+        pr += rr;
+        const a = Math.floor(pl),
+          b = Math.floor(pr),
+          s =
+            gi * idle[i % idle.length] +
+            gp * (load[a % load.length] * (1 - pl + a) + load[(a + 1) % load.length] * (pl - a)) +
+            gw * (roll[b % roll.length] * (1 - pr + b) + roll[(b + 1) % roll.length] * (pr - b));
+        ll += k * (s * gl - ll);
+        lr += k * (s * gr - lr);
+        st[0][i] = ll;
+        st[1][i] = lr;
+      }
+      // four bogies, and a joint every ten metres of rail
+      for (const off of [1.5, 13.5, 17.5, 29.5])
+        for (let j = 8; j < 80; j += 10) {
+          if (j + off > pos(secs - 0.9)) break;
+          const t = Math.sqrt((j + off) / 0.9),
+            d = 5 / dist(t),
+            x = bogie(1.8 * t, 1, true);
+          low(x, 500 + 8000 * d);
+          put(st, x, t, side(t), 0.9 * d);
+        }
+      for (let c = 0; c < 2; c++) for (let i = 0, m = Math.floor(0.6 * SR); i < m; i++) st[c][n - 1 - i] *= i / m;
+      return st;
+    },
+  },
 };
 
-// A loop that another take is built from is made once and kept.
+// The loops that another take is built from are kept, as one channel, when they are first made.
 let kept = {};
-const loopOf = (name) => kept[name] || (kept[name] = make(name, 0, {}));
+const KEEP = { engine_idle: 1, engine_load: 1, roll: 1 };
+const loopOf = (name) => {
+  if (!kept[name]) {
+    const s = seed,
+      h = hand,
+      st = strain;
+    make(name, 0, {});
+    seed = s;
+    hand = h;
+    strain = st;
+  }
+  return kept[name];
+};
 
 const make = (name, take, params) => {
   const T = TAKES[name];
   sow(hash(name) ^ Math.imul((take | 0) + 1, 0x9e3779b1));
   // What a hand or a loose thing does varies; what is driven or falls by its own weight hardly does.
   hand = T.loop ? 1 : Math.exp(clamp(gauss(), -2, 2) * (T.sure ? 0.06 : 0.26));
+  strain = T.loop ? 1 : near(1, 0.03);
   T.level = 0;
   let chs = T.make(take | 0, params || {});
-  if (T.loop) return finish(chs, T.lufs, true);
+  if (T.loop) {
+    finish(chs, T.lufs, true);
+    if (KEEP[name] && !take) {
+      const m = (kept[name] = new Float32Array(chs[0].length));
+      for (let i = 0; i < m.length; i++) m[i] = (chs[0][i] + chs[1][i]) * 0.5;
+    }
+    return chs;
+  }
   if (T.send) {
     // room for what the place sends back
     const n = chs[0].length + Math.ceil(0.36 * SR);
