@@ -1,8 +1,8 @@
 // What stands on the platform and beside the line: the wooden shelter, the utility poles and their wires, the fence.
 import * as M from './main.js';
-import { surf, dress, Bag, rbox, rod, lathe, log, loft, plaque, roundRect, pipe, geo, stain } from './kit.js';
+import { surf, dress, Bag, rbox, rod, lathe, log, plaque, roundRect, pipe, geo, stain } from './kit.js';
 import { MAT } from './quay.js';
-const { THREE, scene, rr, rnd, LV, rail, beside, TOP, QL } = M;
+const { THREE, scene, rr, LV, rail, beside, TOP, QL } = M;
 const V = (x, y, z) => new THREE.Vector3(x, y, z),
   P2 = LV[2],
   fine = QL.name !== 'phone';

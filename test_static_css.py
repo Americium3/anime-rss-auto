@@ -30,7 +30,7 @@ class StylesheetCase(unittest.TestCase):
 
     def test_glass_rule_selector_is_clean(self):
         css = _css_without_comments()
-        m = re.search(r"([^{}]*)\{\s*-webkit-backdrop-filter:\s*blur\(var\(--glass-blur\)\)", css)
+        m = re.search(r"\}([^{}]*)\{[^{}]*-webkit-backdrop-filter:\s*blur\(var\(--glass-blur\)\)", css)
         self.assertIsNotNone(m)
         # The one frosted surface is the scrim between the station and an open board.
         self.assertEqual(m.group(1).strip(), ".drawer-open .scrim")

@@ -9,7 +9,7 @@ import { wade } from './water.js';
 import { LEFT } from './walk.js';
 import { Rig, Sheet } from './rig.js';
 import { KIND, build, casing, stand, pin, ringOf, petal, flesh, enamelled, glass, paper, trim, tube, glaze, screw } from './case.js';
-import { bolt, clamp, flange, post, holes, wear, band, reach, sheetSign, button, louvre, stock, ticket, clip, studs, chase, dial, clock } from './enamel.js';
+import { clamp, flange, post, holes, wear, band, reach, sheetSign, button, louvre, stock, ticket, clip, studs, chase, dial, clock } from './enamel.js';
 const { THREE, scene, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, STILL } = M;
 
 const tick = (window.__tick = window.__tick || []),

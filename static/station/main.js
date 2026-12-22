@@ -1,7 +1,7 @@
 // A seaside stop at midday. Everything on screen is geometry, light and wind.
 import * as THREE from './vendor/three.js';
 import { fonts } from './type.js';
-import { Q, quality, setup, surf, dress, shared, part } from './kit.js';
+import { Q, quality, setup, dress, shared, part } from './kit.js';
 import { SUN, NOISE, sunSetup, skySetup } from './light.js';
 import { hills, clouds } from './far.js';
 await fonts;

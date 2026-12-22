@@ -213,8 +213,7 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
       set = null,
       ready = false,
       near = false,
-      dead = false,
-      up = 0;
+      dead = false;
     const get = async (n, file, o) => {
         const r = await fetch(`${base}ride-${file}.webp`);
         if (!r.ok) throw new Error(`${file}: ${r.status}`);

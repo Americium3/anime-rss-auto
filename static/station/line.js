@@ -1,8 +1,8 @@
 // The causeway and the track on it: squared stone laid course by course, crushed stone, wooden sleepers, steel.
 import * as M from './main.js';
 import { land } from './land.js';
-import { surf, dress, Bag, rbox, rod, lathe, geo } from './kit.js';
-const { THREE, scene, rail, beside, RX, TOP, RAIL, rr, rnd, QL } = M;
+import { surf, dress, Bag, rbox, lathe, geo } from './kit.js';
+const { THREE, scene, rail, beside, TOP, RAIL, rr, rnd, QL } = M;
 
 const fine = QL.name !== 'phone',
   END = 420,

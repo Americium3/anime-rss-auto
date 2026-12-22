@@ -2,7 +2,7 @@
 // from the top of the rail, the front is at z = 0 and looks along +z, the platform is on the +x side. Both cars, all doors
 // and all wheels are copies of one model; train.js says where each copy stands.
 import * as M from './main.js';
-import { Bag, rbox, rod, lathe, pipe, plaque, roundRect, circle, geo, dress, shared, glsl, RIG } from './kit.js';
+import { Bag, rbox, rod, lathe, pipe, plaque, roundRect, geo, dress, shared, glsl, RIG } from './kit.js';
 import { Rig } from './rig.js';
 import { text, HAND } from './type.js';
 const { THREE, scene, renderer, QL, tex, RX, RAIL } = M;
