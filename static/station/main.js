@@ -65,6 +65,7 @@ const look = (k = 1) => {
 };
 look();
 cam.updateMatrixWorld();
+cam.layers.enable(2);
 const at = (px, py, d) => new THREE.Vector3(((px - VX) / F) * d, EYE + ((HY - py) / F) * d, -d),
   col = (c) => new THREE.Color(c);
 const time = shared.uTime;
@@ -101,6 +102,7 @@ const mesh = (g, m, x = 0, y = 0, z = 0, p = scene, cast = 1) => {
   const q = new THREE.Mesh(g, m);
   q.position.set(x, y, z);
   if (cast) q.layers.enable(3);
+  if (!m.transparent) q.layers.enable(5);
   p.add(q);
   return q;
 };
@@ -215,6 +217,7 @@ export {
   col,
   tex,
   lam,
+  dress,
   mesh,
   box,
   rep,

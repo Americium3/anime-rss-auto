@@ -22,22 +22,31 @@ const lens = new Lens(renderer, QL),
   };
 fit();
 const ticks = window.__tick;
+// every view of a frame shows the same moment, so where things stand is worked out once
+scene.matrixWorldAutoUpdate = false;
 const paint = () => {
-  lens.time('sun', () => drawSun(renderer, scene, STILL));
+  const all = STILL && !window.__one;
+  scene.updateMatrixWorld();
+  lens.time('sun', () => drawSun(renderer, scene, all));
   lens.time('sea', flow);
-  lens.time('under', under);
+  lens.time('under', () => under(all));
+  renderer.autoClear = false;
+  lens.time('first', () => lens.first(scene, cam));
+  lens.time('ao', () => lens.shade());
+  lens.time('shadow', () => lens.shadow());
   lens.time('main', () => {
     renderer.setRenderTarget(lens.main);
+    if (lens.ao) renderer.clear(true, false, false);
     renderer.render(scene, cam);
     renderer.setRenderTarget(null);
   });
-  lens.time('ao', () => lens.shade(cam));
+  renderer.autoClear = true;
   lens.time('lens', () => lens.finish());
 };
 const draw = () => {
   for (const f of ticks) f(time.value);
-  // contact shade is measured on the frame before, so a still picture needs a few
-  if (STILL && QL.ao) for (let i = 0; i < 12; i++) paint();
+  // both shades are gathered a little at a time, so a still picture needs a few rounds
+  if (STILL && QL.ao && !window.__one) for (let i = 0; i < 24; i++) paint();
   paint();
 };
 window.__lens = lens;

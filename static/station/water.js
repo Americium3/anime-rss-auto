@@ -183,9 +183,11 @@ const cut = (c, s) => {
   e[14] = cl.w;
   c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
 };
-export const under = () => {
-  const on = shared.uAOk.value.z;
-  shared.uAOk.value.z = 0;
+let round = 0;
+export const under = (all) => {
+  round++;
+  const { z, w } = shared.uAOk.value;
+  shared.uAOk.value.z = shared.uAOk.value.w = 0;
   const fog = scene.fog;
   cam.updateMatrixWorld();
   bedC.matrixWorld.copy(cam.matrixWorld);
@@ -193,8 +195,11 @@ export const under = () => {
   cut(bedC, -1);
   scene.fog = null;
   renderer.setClearColor('#5fc4cf', 1);
-  renderer.setRenderTarget(bedT);
-  renderer.render(scene, bedC);
+  // the two views take turns
+  if (all || round % 2) {
+    renderer.setRenderTarget(bedT);
+    renderer.render(scene, bedC);
+  }
   U.bedI.value.multiplyMatrices(bedC.matrixWorld, bedC.projectionMatrixInverse);
   U.bedM.value.multiplyMatrices(bedC.projectionMatrix, bedC.matrixWorldInverse);
   scene.fog = fog;
@@ -211,12 +216,14 @@ export const under = () => {
   mirC.projectionMatrix.copy(cam.projectionMatrix);
   mirC.projectionMatrix.elements[8] *= -1;
   cut(mirC, 1);
-  water.visible = false;
-  renderer.setRenderTarget(mirT);
-  renderer.render(scene, mirC);
-  water.visible = true;
+  if (all || !(round % 2)) {
+    water.visible = false;
+    renderer.setRenderTarget(mirT);
+    renderer.render(scene, mirC);
+    water.visible = true;
+  }
   renderer.setRenderTarget(null);
-  shared.uAOk.value.z = on;
+  Object.assign(shared.uAOk.value, { z, w });
 };
 
 // ---------------------------------------------------------------- the surface
@@ -253,14 +260,16 @@ export const water = new THREE.Mesh(
       vec2 r=(x-vec2(${X0.toFixed(4)},${Z0.toFixed(4)}))/vec2(${RW.toFixed(1)},${RD.toFixed(1)});
       if(r.x>0.&&r.y>0.&&r.x<1.&&r.y<1.){vec2 e=vec2(${(1 / nx).toFixed(6)},${(1 / nz).toFixed(6)}),k=vec2(ring(r+vec2(e.x,0.))-ring(r-vec2(e.x,0.)),ring(r+vec2(0.,e.y))-ring(r-vec2(0.,e.y)))*${(nx / RW / 2).toFixed(3)};s+=k/(1.+2.4*length(k));}
       vec3 n=normalize(vec3(-s.x,1.,-s.y));
-      float sun=sunlit(p,vec3(0.,1.,0.));
+      float sun=sunAt(p,vec3(0.,1.,0.));
 
       // down through it: the bed is seen bent, and every metre of water takes the red out first
       float f0,f1;vec3 g=bedAt(u,f0);float dp=clamp(-g.y,0.,1.2);
       vec3 to=g+vec3(-n.x,0.,-n.z)*dp*.30;vec4 q=bedM*vec4(to,1.);vec2 u1=clamp(q.xy/q.w*.5+.5,.001,.999);
-      vec3 g1=bedAt(u1,f1);if(f0>.5){u1=u;f1=1.;}
+      vec3 g1=bedAt(u1,f1);
+      // bend no further than the shallower of the two places allows, or a wall is torn from its own foot
+      to=g+vec3(-n.x,0.,-n.z)*min(dp,clamp(-g1.y,0.,1.2))*.30;q=bedM*vec4(to,1.);u1=clamp(q.xy/q.w*.5+.5,.001,.999);g1=bedAt(u1,f1);if(f0>.5){u1=u;f1=1.;}
       float th=f1>.5?30.:distance(g1,p);
-      vec3 T=exp(-vec3(.80,.085,.06)*th),body=mix(L(vec3(.27,.84,.90)),L(vec3(.15,.63,.88)),smoothstep(8.,90.,d))*mix(.66,1.,sun);
+      vec3 T=exp(-vec3(1.75,.12,.075)*th),body=mix(L(vec3(.27,.84,.90)),L(vec3(.15,.63,.88)),smoothstep(8.,90.,d))*mix(.66,1.,sun);
       vec3 dn=texture2D(bed,u1).rgb*T+body*(1.-T)*1.02;
       // light coming through the back of a wave
       dn+=L(vec3(.45,.95,.88))*max(0.,s.y*.9+.02)*.55*sun;
@@ -288,6 +297,7 @@ export const water = new THREE.Mesh(
   }),
 );
 water.renderOrder = -1;
+water.layers.enable(5);
 water.frustumCulled = false;
 scene.add(water);
 export const size = (w, h) => {

@@ -76,11 +76,11 @@ const lay = (b, mat, g, s, l, y, o = {}) => {
   b.add(mat, g, [p.x, p.y, p.z], { ...o, q: turn.setFromAxisAngle(AX, rail(s).h).clone() });
 };
 
-const wet = surf('rock', { wet: 1, tint: '#f3ecec', dirt: 0.35 }),
+const wet = surf('rock', { wet: 1, tint: '#efe6e0', dirt: 0.35, bump: 1.4 }),
   cap = surf('granite', { wear: 0.8, dirt: 0.3 }),
   turf = surf('turf', { dirt: 0.2, side: THREE.DoubleSide }),
   bed = surf('gravel', { tint: '#efe6e2', bump: 1.1, dirt: 0.25 }),
-  wood = surf('plank', { tint: '#b48b74', rough: 1.15, bump: 1.6, wear: 0.35, dirt: 0.5 }),
+  wood = surf('plank', { tint: '#8a7466', scale: 0.8, rough: 1.15, bump: 2.0, wear: 0.35, dirt: 0.5 }),
   rust = surf('concrete', { tint: '#a8674b', bump: 0.8, scale: 0.25, rough: 1.0, dirt: 0.6 }),
   shine = surf('paint', { metal: 1, tint: '#eef2f6', rough: 0.45, dirt: 0 }),
   bag = new Bag(),
@@ -139,7 +139,7 @@ const stone = (w, h, nx, ny) => {
     }
   }
   // mortar behind them, and plain wall where nobody can count the stones
-  under.add(surf('concrete', { tint: '#8d8590', wet: 1, bump: 2 }), sweep([[1.45, -1.1], [1.375, TOP - 0.02]], 0, 62, { flat: 1 }));
+  under.add(surf('concrete', { tint: '#6f6b66', wet: 1, bump: 2 }), sweep([[1.45, -1.1], [1.375, TOP - 0.02]], 0, 62, { flat: 1 }));
   under.add(wet, sweep([[1.5, -1.1], [1.42, TOP]], 62, END, { flat: 1 }));
   under.add(wet, sweep([[-4.35, TOP], [-4.6, -1.1]], 0, END, { flat: 1 }));
   for (let s = 0; s < 74; s += 1.06) {

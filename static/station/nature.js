@@ -1,6 +1,7 @@
 // Sakura, grass, flowers and every petal in the air or on the water.
 import * as M from './main.js';
 import { caster } from './light.js';
+import { GLN } from './kit.js';
 const {
   THREE,
   scene,
@@ -473,6 +474,8 @@ const spots = (n, x0, x1, z0, z1, lo) => {
 }
 
 // ---- petals in the wind, on the water, and past the lens
+// they keep off whatever is printed: signs.js has marked those pixels with a 1
+const CLEAR = { stencilWrite: true, stencilRef: 1, stencilFunc: GLN.NOTEQUAL };
 const pet = tex(256, 256, (x) => {
   x.translate(128, 236);
   petal(x, 216, 92);
@@ -515,6 +518,7 @@ const pet = tex(256, 256, (x) => {
   const m = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     alphaToCoverage: true,
+    ...CLEAR,
     uniforms: { t: breeze, m: { value: pet }, sun: { value: SUN }, ax: { value: VX / LW }, hk: { value: LH / 900 } },
     vertexShader: `attribute vec4 a,b;varying vec2 u;varying float l;uniform float t,ax,hk;mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q*k.x*k.x+c,q*k.x*k.y+k.z*s,q*k.z*k.x-k.y*s,q*k.x*k.y-k.z*s,q*k.y*k.y+c,q*k.y*k.z+k.x*s,q*k.z*k.x+k.y*s,q*k.y*k.z-k.x*s,q*k.z*k.z+c);}
    uniform vec3 sun;void main(){float d=mix(4.4,36.,pow(a.z,1.2)),wide=d*(cameraPosition.y>0.?1.55:1.)*1.05;float life=mix(9.,17.,b.x),ph=fract(t/life+a.w);float y=mix(d*.52*hk+3.8,-.02,ph+.05*sin(ph*19.+a.x*6.));float gust=.6+.4*sin(t*.31+a.x*3.);float x=mix(-wide*ax*1.55,wide*(1.-ax)*1.9,fract(a.x+ph*.42+t*.004))+sin(t*mix(.7,1.5,b.y)+a.y*20.)*.55*gust;float z=-d+cos(t*.8+a.y*30.)*.5;
@@ -524,6 +528,7 @@ const pet = tex(256, 256, (x) => {
   });
   const q = new THREE.Mesh(g, m);
   q.frustumCulled = false;
+  q.renderOrder = 2;
   scene.add(q);
   M.fits.push((L) => {
     m.uniforms.ax.value = L.VX / L.LW;
@@ -618,6 +623,7 @@ const pet = tex(256, 256, (x) => {
         depthTest: false,
         depthWrite: false,
         fog: false,
+        ...CLEAR,
       }),
     );
     m.renderOrder = 60;

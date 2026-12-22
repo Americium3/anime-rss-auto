@@ -1,0 +1,45 @@
+// Helpers for the test page: load with  await import('/__bench.js')
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const ready = async () => {
+  const t0 = performance.now();
+  while (!document.body.dataset.ready && performance.now() - t0 < 25000) await nap(200);
+};
+// the canvas as a file in SHOTS
+window.__shot = async (n) => {
+  await ready();
+  const b = await new Promise((r) => document.querySelector('canvas').toBlob(r, 'image/jpeg', 0.92));
+  await fetch('/__shot/' + n + '.jpg', { method: 'POST', body: b });
+  return [innerWidth, innerHeight, b.size, document.body.dataset.ready].join();
+};
+// milliseconds on the graphics card, pass by pass (mean of 60 frames), and on the main thread
+window.__ms = async (t = 14, n = 60) => {
+  await ready();
+  window.__one = 1;
+  for (let i = 0; i < 30; i++) __draw(t);
+  __lens.ms = {};
+  const c = [];
+  for (let i = 0; i < n; i++) {
+    const a = performance.now();
+    __draw(t);
+    c.push(performance.now() - a);
+    if (i % 6 === 5) await nap(0);
+  }
+  await nap(120);
+  __draw(t);
+  window.__one = 0;
+  const mid = (a) => {
+      // the mean without the worst twentieth, which is other programs
+      a = a.sort((x, y) => x - y).slice(0, Math.ceil(a.length * 0.95));
+      return a.reduce((x, y) => x + y, 0) / a.length;
+    },
+    o = {};
+  let s = 0;
+  // a pass that had to wait for the main thread looks slow, so the fastest tenth is told as well
+  const low = {};
+  for (const k in __lens.ms) {
+    s += o[k] = mid(__lens.ms[k]);
+    low[k] = +__lens.ms[k].sort((x, y) => x - y)[Math.floor(__lens.ms[k].length * 0.1)].toFixed(2);
+  }
+  for (const k in o) o[k] = +o[k].toFixed(2);
+  return JSON.stringify({ ...o, gpu: +s.toFixed(2), cpu: +mid(c).toFixed(2), low });
+};

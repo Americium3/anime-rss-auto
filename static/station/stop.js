@@ -10,11 +10,11 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z),
 // Timber as it is seen from the camera: at sixteen metres a real grain is far thinner than a pixel, so what is cut for
 // the shelter and the poles is coarser than life.
 const W = {
-  post: surf('plank', { scale: 1.1, bump: 1.4, tint: '#f0c39c', wear: 0.4, dirt: 0.35, env: 1.3 }),
-  beam: surf('plank', { scale: 1.3, bump: 1.4, tint: '#f6c79f', wear: 0.4, dirt: 0.4, env: 1.5 }),
-  board: surf('plank', { scale: 1.3, bump: 1.4, tint: '#ffd6aa', wear: 0.3, dirt: 0.4, env: 1.7 }),
-  pole: surf('timber', { bump: 1.5, dirt: 0.25 }),
-  arm: surf('plank', { scale: 1.3, bump: 1.4, tint: '#cdb8a4', wear: 0.4, dirt: 0.3 }),
+  post: surf('plank', { room: 1, scale: 1.1, bump: 1.4, tint: '#e9d3c1', wear: 0.4, dirt: 0.35, env: 1.3 }),
+  beam: surf('plank', { room: 1, scale: 1.3, bump: 1.4, tint: '#eed8c5', wear: 0.4, dirt: 0.4, env: 1.5 }),
+  board: surf('plank', { room: 1, scale: 1.3, bump: 1.4, tint: '#fae6d1', wear: 0.3, dirt: 0.4, env: 1.7 }),
+  pole: surf('timber', { bump: 1.5, dirt: 0.25, silver: 1 }),
+  arm: surf('plank', { scale: 1.3, bump: 1.4, tint: '#cfc5bb', wear: 0.4, dirt: 0.3 }),
 };
 const china = surf('paint', { rough: 0.5, tint: '#f4f1ea', coat: 1, coatRough: 0.08, dirt: 0.15 }),
   steel = MAT.zinc,
@@ -60,20 +60,20 @@ const bolt = (b, x, y, z, s = 1, r = [0, 0, 0]) => {
     bag.add(MAT.granite, rbox(0.34, 0.16, 0.34, 0.03), [x, 0.08, z], { tint: '#d8d4d0' });
     bag.add(W.post, rbox(ph, h - 0.1, ph, 0.022), [x, 0.14 + (h - 0.1) / 2, z], { tint: tone() });
     // the foot drinks rain: a dark collar, and a steel shoe with its bolt
-    bag.add(W.post, rbox(ph + 0.004, 0.26, ph + 0.004, 0.022), [x, 0.29, z], { tint: '#6d5a4c', worn: 0.2 });
+    bag.add(W.post, rbox(ph + 0.004, 0.26, ph + 0.004, 0.022), [x, 0.29, z], { tint: '#6b625b', worn: 0.2 });
     bag.add(steel, rbox(ph + 0.02, 0.05, ph + 0.02, 0.006), [x, 0.19, z], { tint: '#a99c90' });
     if (fine) bolt(small, x, 0.5, z + ph / 2, 0.8);
   }
   // the long beam: its ends run past the posts, and wooden pegs hold it
-  bag.add(W.beam, rbox(w + 0.7, 0.2, 0.15, 0.016), [0, h - 0.02, front], { grain: 'x', tint: '#dcb089' });
-  bag.add(W.beam, rbox(w + 0.5, 0.16, 0.13, 0.014), [0, h - 0.14, back], { grain: 'x', tint: '#c79c78' });
+  bag.add(W.beam, rbox(w + 0.7, 0.2, 0.15, 0.016), [0, h - 0.02, front], { grain: 'x', tint: '#d4bfac' });
+  bag.add(W.beam, rbox(w + 0.5, 0.16, 0.13, 0.014), [0, h - 0.14, back], { grain: 'x', tint: '#beaa99' });
   for (const x of [-w / 2, -w / 6.2, w / 6.2, w / 2]) {
-    for (const k of [-0.05, 0.05]) small.add(W.beam, rod(0.02, 0.05, 10), [x + k, h - 0.02, front + 0.075], { r: [Math.PI / 2, 0, 0], tint: '#8a6242' });
+    for (const k of [-0.05, 0.05]) small.add(W.beam, rod(0.02, 0.05, 10), [x + k, h - 0.02, front + 0.075], { r: [Math.PI / 2, 0, 0], tint: '#7f6c5d' });
     // a tie from each front post to the wall, and a curved brace under the beam
-    bag.add(W.beam, rbox(0.12, 0.15, d + 0.1, 0.012), [x, h - 0.2, 0.05], { grain: 'z', tint: '#c49a76' });
+    bag.add(W.beam, rbox(0.12, 0.15, d + 0.1, 0.012), [x, h - 0.2, 0.05], { grain: 'z', tint: '#bca896' });
     for (const s of [-1, 1]) {
       if (Math.abs(x + s * 0.3) > w / 2 + 0.1) continue;
-      bag.add(W.beam, rbox(0.52, 0.085, 0.085, 0.01), [x + s * 0.27, h - 0.29, front], { r: [0, 0, s * 0.78], grain: 'x', tint: '#d2a47c' });
+      bag.add(W.beam, rbox(0.52, 0.085, 0.085, 0.01), [x + s * 0.27, h - 0.29, front], { r: [0, 0, s * 0.78], grain: 'x', tint: '#c9b39f' });
     }
   }
   // ---- the back wall, board by board, with the dark of the lining in the gaps
@@ -111,22 +111,22 @@ const bolt = (b, x, y, z, s = 1, r = [0, 0, 0]) => {
   for (const s of [-1, 1])
     wall(d - 0.1, (z, bw, dx, tint) => bag.add(W.board, rbox(0.028, top - 0.06, bw, 0.005), [(s * w) / 2 + dx, (top + 0.06) / 2, z], { tint }));
   // a skirting board and a rail under the windows tie the boards together
-  bag.add(W.beam, rbox(w - 0.2, 0.14, 0.03, 0.006), [0, 0.13, back + 0.03], { grain: 'x', tint: '#8d6b50' });
-  bag.add(W.beam, rbox(w - 0.2, 0.09, 0.035, 0.008), [0, y0 - 0.05, back + 0.032], { grain: 'x', tint: '#c79b74' });
+  bag.add(W.beam, rbox(w - 0.2, 0.14, 0.03, 0.006), [0, 0.13, back + 0.03], { grain: 'x', tint: '#857568' });
+  bag.add(W.beam, rbox(w - 0.2, 0.09, 0.035, 0.008), [0, y0 - 0.05, back + 0.032], { grain: 'x', tint: '#bea996' });
   // ---- windows: a wooden frame, putty, and glass that shows what is behind it and what is in front of it
   const glass = dress(new THREE.MeshPhysicalMaterial({ color: '#d9f0f2', roughness: 0.03, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 5, depthWrite: false }));
   for (const x of holes) {
     const W2 = hw * 2,
       H2 = y1 - y0;
     for (const s of [-1, 1]) {
-      bag.add(W.beam, rbox(W2 + 0.1, 0.075, 0.075, 0.01), [x, 1.42 + (s * H2) / 2, back + 0.03], { grain: 'x', tint: '#e6bd97' });
-      bag.add(W.beam, rbox(0.075, H2, 0.075, 0.01), [x + s * hw, 1.42, back + 0.03], { tint: '#ddb48e' });
+      bag.add(W.beam, rbox(W2 + 0.1, 0.075, 0.075, 0.01), [x, 1.42 + (s * H2) / 2, back + 0.03], { grain: 'x', tint: '#e0ccba' });
+      bag.add(W.beam, rbox(0.075, H2, 0.075, 0.01), [x + s * hw, 1.42, back + 0.03], { tint: '#d6c3b1' });
       // the casing covers where the boards were cut
-      bag.add(W.beam, rbox(0.2, H2 + 0.16, 0.03, 0.006), [x + s * (hw + 0.13), 1.42, back + 0.024], { tint: '#cfa47e' });
+      bag.add(W.beam, rbox(0.2, H2 + 0.16, 0.03, 0.006), [x + s * (hw + 0.13), 1.42, back + 0.024], { tint: '#c7b2a0' });
     }
-    bag.add(W.beam, rbox(0.045, H2, 0.05, 0.008), [x, 1.42, back + 0.03], { tint: '#d8ae88' });
-    bag.add(W.beam, rbox(W2, 0.04, 0.045, 0.008), [x, 1.56, back + 0.03], { grain: 'x', tint: '#d8ae88' });
-    bag.add(W.beam, rbox(W2 + 0.2, 0.035, 0.13, 0.008), [x, y0 - 0.02, back + 0.07], { grain: 'x', tint: '#e8c4a0' });
+    bag.add(W.beam, rbox(0.045, H2, 0.05, 0.008), [x, 1.42, back + 0.03], { tint: '#d1bdaa' });
+    bag.add(W.beam, rbox(W2, 0.04, 0.045, 0.008), [x, 1.56, back + 0.03], { grain: 'x', tint: '#d1bdaa' });
+    bag.add(W.beam, rbox(W2 + 0.2, 0.035, 0.13, 0.008), [x, y0 - 0.02, back + 0.07], { grain: 'x', tint: '#e4d3c2' });
     const g = new THREE.Mesh(new THREE.PlaneGeometry(W2, H2), glass);
     g.position.set(0.1 + x, P2 + 1.42, -17.6 + back + 0.03);
     scene.add(g);
@@ -141,28 +141,60 @@ const bolt = (b, x, y, z, s = 1, r = [0, 0, 0]) => {
     deep = d + 1.3;
   for (let i = 0; i < 9; i++) bag.add(W.beam, rbox(0.075, 0.12, deep - 0.1, 0.01), R(-w / 2 - 0.2 + (i * (w + 0.4)) / 8, 0, 0.1), { r: [slope, 0, 0], grain: 'z', tint: tone() });
   for (let i = 0; i < 7; i++) bag.add(W.beam, rbox(w + 0.9, 0.035, 0.07, 0.006), R(0, 0.078, 0.1 - deep / 2 + 0.1 + (i * (deep - 0.2)) / 6), { r: [slope, 0, 0], grain: 'x', tint: tone() });
+  // the sheet has two sides and an edge: seen from the front it is a wavy line of cut steel
   const wave = (() => {
-    const n = fine ? 480 : 160,
+    const n = fine ? 560 : 200,
       P = [],
       N = [],
       I = [],
-      L = w + 1;
+      L = w + 1,
+      A = 0.026,
+      K = 6.28318531 / 0.155;
     for (let i = 0; i <= n; i++) {
       const x = (i / n - 0.5) * L,
-        a = (x / 0.125) * 6.28318531,
-        dy = (Math.cos(a) * 0.02 * 6.28318531) / 0.125,
-        l = Math.hypot(1, dy);
-      for (const s of [-1, 1]) {
-        P.push(x, Math.sin(a) * 0.02, (s * deep) / 2);
-        N.push(-dy / l, 1 / l, 0);
-      }
-      if (i) I.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
+        y = Math.sin(x * K) * A,
+        dy = Math.cos(x * K) * A * K,
+        l = Math.hypot(1, dy),
+        z = deep / 2,
+        t = 0.007;
+      P.push(x, y, -z, x, y, z, x, y, z, x, y - t, z, x, y - t, z, x, y - t, -z);
+      N.push(-dy / l, 1 / l, 0, -dy / l, 1 / l, 0, 0, 0, 1, 0, 0, 1, dy / l, -1 / l, 0, dy / l, -1 / l, 0);
+      if (i)
+        for (const k of [0, 2, 4]) {
+          const a = i * 6 + k,
+            b = a - 6;
+          I.push(b, b + 1, a, a, b + 1, a + 1);
+        }
     }
     return geo(P, N, I);
   })();
-  bag.add(roofing, wave, R(0, 0.118, 0.1), { r: [slope, 0, 0] });
-  bag.add(white, rbox(w + 1.02, 0.17, 0.035, 0.006), R(0, 0.02, 0.1 + deep / 2 + 0.01), { r: [slope, 0, 0] });
-  for (const s of [-1, 1]) bag.add(white, rbox(0.035, 0.17, deep, 0.006), R((s * (w + 1)) / 2, 0.02, 0.1), { r: [slope, 0, 0] });
+  bag.add(roofing, wave, R(0, 0.122, 0.14), { r: [slope, 0, 0] });
+  bag.add(white, rbox(w + 1.0, 0.15, 0.03, 0.006), R(0, 0.0, 0.1 + deep / 2 - 0.02), { r: [slope, 0, 0] });
+  for (const s of [-1, 1]) bag.add(white, rbox(0.035, 0.16, deep, 0.006), R((s * (w + 0.98)) / 2, 0.02, 0.1), { r: [slope, 0, 0] });
+  // a half-round gutter hangs under the edge on strap brackets and empties into a pipe at the left-hand post
+  {
+    const [, gy, gz] = R(0, 0.045, 0.1 + deep / 2 + 0.075),
+      zincy = surf('zinc', { metal: 1, rough: 1, dirt: 0.25, side: THREE.DoubleSide, tint: '#e9eef2' }),
+      half = [];
+    for (let i = 0; i <= 14; i++) {
+      const a = Math.PI + (i / 14) * Math.PI;
+      half.push([Math.cos(a) * 0.066, Math.sin(a) * 0.066]);
+    }
+    for (let i = 14; i >= 0; i--) half.push([half[i][0] * 0.94, half[i][1] * 0.94 + 0.001]);
+    bag.add(zincy, plaque(half, w + 1.06, 0.001, 1), [0, gy, gz], { r: [0, Math.PI / 2, 0], grain: 'x' });
+    bag.add(zincy, rod(0.008, w + 1.06, 8), [0, gy + 0.001, gz + 0.066], { r: [0, 0, Math.PI / 2] });
+    for (let i = 0; i < 9; i++) {
+      const x = -w / 2 - 0.4 + (i * (w + 0.8)) / 8,
+        ring = [];
+      for (let j = 0; j <= 10; j++) ring.push([x, gy - Math.sin((j / 10) * Math.PI) * 0.071, gz + Math.cos((j / 10) * Math.PI) * 0.071]);
+      bag.add(steel, pipe(ring, 0.0085, 6, 16), undefined, { tint: '#b9b3ae' });
+      bag.add(steel, rbox(0.03, 0.10, 0.007, 0.002), [x, gy + 0.02, gz - 0.072], { tint: '#b9b3ae' });
+    }
+    const px = -w / 2 - 0.02,
+      f = front + 0.17;
+    bag.add(zincy, pipe([[px, gy - 0.05, gz], [px, gy - 0.16, gz], [px, gy - 0.27, gz - 0.10], [px, gy - 0.42, f + 0.04], [px, gy - 0.54, f], [px, gy - 0.9, f], [px, 0.34, f], [px, 0.2, f + 0.02], [px, 0.12, f + 0.1]], 0.036, 14, 60));
+    for (const y of [0.5, 1.25, 1.9]) bag.add(steel, lathe([[0.037, -0.016], [0.044, -0.016], [0.044, 0.016], [0.037, 0.016]], 16), [px, y, f], { tint: '#a89f98' });
+  }
   // ---- seats of moulded plastic on a steel rail
   const shell = (() => {
     // the line of a seat from its front lip to the top of the back, then the edges turned down
@@ -269,7 +301,7 @@ const pole = (x, y, z, h, ry, k) => {
     base = new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z),
     r = (v) => FEET + (HEAD - FEET) * (v / h);
   bag.base = small.base = base;
-  bag.add(W.pole, log(FEET, HEAD, h, { k: near ? 40 : 14, rows: near ? 40 : 6, seed: k + 1 }), [0, 0, 0], { tint: k % 2 ? '#f0e6dc' : '#fff' });
+  bag.add(W.pole, log(FEET, HEAD, h, { k: near ? 40 : 14, rows: near ? 40 : 6, seed: k + 1 }), [0, 0, 0], { tint: k % 2 ? '#f9f5f0' : '#fff' });
   bag.add(steel, lathe([[HEAD + 0.02, 0], [HEAD + 0.02, 0.03], [0.05, 0.07], [0, 0.075]], 20), [0, h - 0.01, 0]);
   const tips = [],
     band = (v, t = 0.05) => bag.add(steel, lathe([[r(v) + 0.004, -t / 2], [r(v) + 0.014, -t / 2], [r(v) + 0.014, t / 2], [r(v) + 0.004, t / 2]], 24), [0, v, 0], { tint: '#c9bdb0' });
@@ -279,7 +311,7 @@ const pole = (x, y, z, h, ry, k) => {
   ]) {
     const v = h - dy,
       zf = r(v) + 0.07;
-    bag.add(W.arm, rbox(w, 0.13, 0.13, 0.014), [0, v, zf], { grain: 'x', tint: '#f3e3d0' });
+    bag.add(W.arm, rbox(w, 0.13, 0.13, 0.014), [0, v, zf], { grain: 'x', tint: '#f9f2e9' });
     if (near) {
       bolt(small, 0, v, zf + 0.065, 1.5);
       band(v);

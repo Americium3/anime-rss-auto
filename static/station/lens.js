@@ -1,6 +1,6 @@
 // What happens to the picture between the scene and the screen: contact shade, bloom, a soft shoulder, a little sharpening.
 import * as THREE from './vendor/three.js';
-import { pass, raw, shared } from './kit.js';
+import { pass, raw, shared, glsl, GLN } from './kit.js';
 
 const target = (o = {}) =>
   new THREE.WebGLRenderTarget(4, 4, {
@@ -13,10 +13,14 @@ export class Lens {
   constructor(renderer, ql) {
     this.r = renderer;
     this.ql = ql;
-    const depth = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+    const depth = new THREE.DepthTexture(4, 4, GLN.UINT_24_8);
+    depth.format = GLN.DEPTH_STENCIL;
     this.main = new THREE.WebGLRenderTarget(4, 4, {
       type: THREE.HalfFloatType,
       samples: ql.msaa,
+      stencilBuffer: true,
+      // nothing reads it afterwards, and on Windows resolving it goes through the main processor
+      resolveStencilBuffer: false,
       depthTexture: depth,
       minFilter: THREE.LinearFilter,
     });
@@ -31,14 +35,20 @@ export class Lens {
       c: { value: this.main.texture },
       b: { value: null },
       a: { value: null },
+      pv: { value: new THREE.Matrix4() },
+      cw: { value: new THREE.Matrix4() },
     });
+    this.last = new THREE.Matrix4();
+    this.solid = new THREE.MeshBasicMaterial({ colorWrite: false, fog: false });
     if (ql.ao) {
       // the history keeps the shade in r and the distance it was measured at in g
       this.ao = [0, 1].map(() => target({ format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
       this.aoFull = target({ format: THREE.RedFormat, type: THREE.UnsignedByteType });
       shared.uAO.value = this.aoFull.texture;
-      const POS = `uniform highp sampler2D z;uniform mat4 ip;uniform vec4 px;
-        vec3 at(vec2 u){float d=textureLod(z,u,0.).r;vec4 p=ip*vec4(vec3(u,d)*2.-1.,1.);return p.xyz/p.w;}`;
+      const POS = `uniform highp sampler2D z;uniform mat4 ip,pv;uniform vec4 px;
+        vec3 at(vec2 u){float d=textureLod(z,u,0.).r;vec4 p=ip*vec4(vec3(u,d)*2.-1.,1.);return p.xyz/p.w;}
+        // where this point was on screen in the frame before
+        vec2 was(vec3 p){vec4 q=pv*vec4(p,1.);return q.xy/q.w*.5+.5;}`;
       // Ground-truth ambient occlusion: for a few directions, how high the horizon rises on either side. The view stands
       // still, so a few directions a frame add up to many within a tenth of a second.
       this.mAO = raw(
@@ -70,10 +80,10 @@ export class Lens {
             s+=pl*((cn+2.*h0*sin(nn)-cos(2.*h0-nn))+(cn+2.*h1*sin(nn)-cos(2.*h1-nn)))*.25;
           }
           s=clamp(s*.5,0.,1.);
-          vec2 g=textureLod(h,u,0.).rg;float same=step(abs(g.g+p.z),.04-p.z*.012);
+          vec2 g=textureLod(h,was(p),0.).rg;float same=step(abs(g.g+p.z),.04-p.z*.012);
           o=vec4(mix(s,g.r,same*(k<1.?0.:k<24.?1.-1./(k+1.):.955)),-p.z,0.,1.);
         }`,
-        { z: U.z, ip: U.ip, pr: U.pr, px: U.px, h: U.h, k: U.k },
+        { z: U.z, ip: U.ip, pr: U.pr, px: U.px, h: U.h, k: U.k, pv: U.pv },
       );
       // to full size, taking only neighbours that lie at the same distance
       this.mUp = raw(
@@ -82,6 +92,26 @@ export class Lens {
           for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){vec2 v=texelFetch(a,clamp(i+ivec2(x,y),ivec2(0),ivec2(s)-1),0).rg;vec2 e=vec2(x,y)-f;float g=exp(-dot(e,e)*.8)*exp(-abs(v.g-d)*18./(1.+d*.25));w+=g;r+=g*v.r;}
           float x=r/w;o=vec4(x*x*.35+x*.65);}`,
         { z: U.z, ip: U.ip, px: U.px, a: U.a },
+      );
+    }
+    if (ql.pcss) {
+      // the shade of the sun in r, the distance it was gathered at in g
+      this.sun = [0, 1].map(() => target({ format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+      const sm = {};
+      for (const k of ['shA', 'shB', 'szA', 'szB', 'shMA', 'shMB', 'shK']) sm[k] = shared[k];
+      this.mSun = raw(
+        `precision highp float;precision highp sampler2DShadow;uniform highp sampler2D z,h;uniform mat4 ip,pv,cw;in vec2 u;out vec4 o;
+        ${glsl.pcss}
+        vec3 at(ivec2 i){float d=texelFetch(z,i,0).r;vec4 p=ip*vec4(vec3((vec2(i)+.5)/vec2(textureSize(z,0)),d)*2.-1.,1.);return p.xyz/p.w;}
+        void main(){
+          ivec2 i=ivec2(gl_FragCoord.xy);vec3 p=at(i);if(p.z<-140.){o=vec4(1.,-p.z,0.,1.);return;}
+          vec3 l=at(i-ivec2(1,0)),r=at(i+ivec2(1,0)),d=at(i-ivec2(0,1)),t=at(i+ivec2(0,1));
+          vec3 dx=abs(l.z-p.z)<abs(r.z-p.z)?p-l:r-p,dy=abs(d.z-p.z)<abs(t.z-p.z)?p-d:t-p,n=mat3(cw)*normalize(cross(dx,dy));
+          float s=sunlit((cw*vec4(p,1.)).xyz,n);
+          vec4 q=pv*vec4(p,1.);vec2 g=textureLod(h,q.xy/q.w*.5+.5,0.).rg;float same=step(abs(g.g+p.z),.02-p.z*.008);
+          o=vec4(mix(s,g.r,same*(k<1.?0.:k<24.?1.-1./(k+1.):.96)),-p.z,0.,1.);
+        }`,
+        { z: U.z, ip: U.ip, pv: U.pv, cw: U.cw, k: U.k, h: { value: null }, ...sm },
       );
     }
     this.mips = Array.from({ length: 6 }, () => target());
@@ -127,6 +157,7 @@ export class Lens {
       this.aoFull.setSize(w, h);
       shared.uAOk.value.set(1 / w, 1 / h, 0, 0);
     }
+    this.sun?.forEach((t) => t.setSize(w, h));
     this.mips.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
     this.k = 0;
   }
@@ -141,23 +172,54 @@ export class Lens {
     while (this.open.length && gl.getQueryParameter(this.open[0][1], gl.QUERY_RESULT_AVAILABLE)) {
       const [n, p] = this.open.shift(),
         v = gl.getQueryParameter(p, gl.QUERY_RESULT) / 1e6;
-      this.ms[n] = this.ms[n] === undefined ? v : this.ms[n] * 0.9 + v * 0.1;
+      (this.ms[n] = this.ms[n] || []).push(v);
       gl.deleteQuery(p);
     }
   }
-  shade(cam) {
-    if (!this.ao) return;
-    const u = this.u;
+  // Everything solid, depth only. It saves the big pass from shading what will be hidden, and the two shades below are
+  // gathered from it, so they belong to the frame that uses them.
+  first(scene, cam) {
+    const r = this.r,
+      was = scene.overrideMaterial,
+      see = cam.layers.mask,
+      u = this.u;
+    r.setRenderTarget(this.main);
+    r.clear();
+    if (!this.ao && !this.sun) return;
+    scene.overrideMaterial = this.solid;
+    cam.layers.set(5);
+    this.main.resolveDepthBuffer = true;
+    r.render(scene, cam);
+    this.main.resolveDepthBuffer = false;
+    cam.layers.mask = see;
+    scene.overrideMaterial = was;
+    r.setRenderTarget(null);
     u.ip.value.copy(cam.projectionMatrixInverse);
     u.pr.value.copy(cam.projectionMatrix);
+    u.cw.value.copy(cam.matrixWorld);
     u.k.value = this.k;
+    if (!this.k) this.last.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    u.pv.value.multiplyMatrices(this.last, cam.matrixWorld);
+    this.last.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.k++;
+  }
+  shade() {
+    if (!this.ao) return;
+    const u = this.u;
     u.h.value = this.ao[0].texture;
     pass(this.ao[1], this.mAO);
     this.ao.reverse();
-    this.k++;
     u.a.value = this.ao[0].texture;
     pass(this.aoFull, this.mUp);
     shared.uAOk.value.z = 1;
+  }
+  shadow() {
+    if (!this.sun) return;
+    this.mSun.uniforms.h.value = this.sun[0].texture;
+    pass(this.sun[1], this.mSun);
+    this.sun.reverse();
+    shared.uSM.value = this.sun[0].texture;
+    shared.uAOk.value.w = 1;
   }
   finish() {
     const r = this.r,

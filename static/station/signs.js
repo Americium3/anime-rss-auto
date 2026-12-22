@@ -4,7 +4,7 @@
 import * as M from './main.js';
 import { text, title, lettersFor, HAND } from './type.js';
 import { gust } from './nature.js';
-import { surf, Bag, log, lathe, stain } from './kit.js';
+import { surf, Bag, log, lathe, stain, GLN } from './kit.js';
 const { THREE, scene, lam, mesh, box, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, concrete, STILL } =
   M;
 
@@ -187,8 +187,17 @@ const ticketShape = (w, h, r) => {
   s.lineTo(-a, -b);
   return s;
 };
+// What is printed has to stay readable: a shadow that falls on a board darkens it by a sixth at most, and the board marks
+// the pixels it covers, so that petals pass behind it and never through a letter.
+const signed = (m) => {
+  if (m.stencilWrite) return m;
+  M.dress(m, {}, { id: 'sign', light: 'gSun=.84+.16*gSun;' });
+  return Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilZPass: GLN.REPLACE });
+};
+const CURVE = M.QL.name === 'phone' ? 10 : 24;
+const enamel = signed(lam('#f6f8fc'));
 // An enamelled board: a bevelled edge, and a printed face that can be reprinted.
-const board = (shape, w, h, t, rim = white, glow = 0.1) => {
+const board = (shape, w, h, t, rim = enamel, glow = 0.1) => {
   const g = new THREE.Group();
   mesh(
     new THREE.ExtrudeGeometry(shape, {
@@ -196,20 +205,20 @@ const board = (shape, w, h, t, rim = white, glow = 0.1) => {
       bevelEnabled: true,
       bevelSize: t * 0.16,
       bevelThickness: t * 0.16,
-      bevelSegments: 2,
-      curveSegments: 10,
+      bevelSegments: 5,
+      curveSegments: CURVE,
     }),
-    rim,
+    signed(rim),
     0,
     0,
     -t,
     g,
   );
-  const fg = new THREE.ShapeGeometry(shape, 10),
+  const fg = new THREE.ShapeGeometry(shape, CURVE),
     p = fg.attributes.position,
     u = fg.attributes.uv;
   for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h + 0.5);
-  g.face = mesh(fg, lam('#fff', { emissive: '#fff', emissiveIntensity: glow }), 0, 0, t * 0.16 + 0.002, g, 0);
+  g.face = mesh(fg, signed(lam('#fff', { emissive: '#fff', emissiveIntensity: glow })), 0, 0, t * 0.16 + 0.002, g, 0);
   g.rim = rim;
   return g;
 };
@@ -289,7 +298,7 @@ const plate = (px, py, d, w, h, paint, o = {}) => {
   return setup(g, w, h, paint, o);
 };
 const leg = (x, y0, y1, z, r, m = steel, p = scene) =>
-  mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 14), m, x, (y0 + y1) / 2, z, p);
+  mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 28), m, x, (y0 + y1) / 2, z, p);
 const stands = (g, kind, at, dur, o = {}) => {
   const e = { g, kind, at, for: dur, on: () => true, ...o };
   ups.push(e);
@@ -375,12 +384,12 @@ const focus = {};
   for (const s of [-1, 1]) {
     const x = s * (W0 / 2 - 10) * U;
     leg(x, -EYE - 0.5, Y(70), -0.07, 8.5 * U, steel, g);
-    mesh(new THREE.CylinderGeometry(24 * U, 27 * U, 1.4, 20), foot, x, -EYE - 0.57, -0.07, g);
-    mesh(new THREE.SphereGeometry(10 * U, 16, 12), lam(PINK), x, Y(66), -0.07, g);
+    mesh(new THREE.CylinderGeometry(24 * U, 27 * U, 1.4, 36), foot, x, -EYE - 0.57, -0.07, g);
+    mesh(new THREE.SphereGeometry(10 * U, 28, 20), lam(PINK), x, Y(66), -0.07, g);
   }
   box((W0 - 18) * U, 9 * U, 9 * U, steel, 0, Y(82), -0.07, g);
   const put = (py, w, h, paint, o = {}) => {
-    const q = board(round(w * U, h * U, 12 * U), w * U, h * U, 9 * U, white);
+    const q = board(round(w * U, h * U, 12 * U), w * U, h * U, 9 * U, enamel);
     q.position.set(0, Y(py), o.z || 0);
     g.add(q);
     return setup(q, w, h, paint);
@@ -840,7 +849,7 @@ const pole = { days: [] };
     hh = hand(24, 5.5, NAVY, 6),
     mh = hand(35, 4, NAVY, 8),
     sh = hand(36, 1.8, DEEP, 10);
-  mesh(new THREE.CylinderGeometry(4 * U, 4 * U, 5 * U, 16), lam(DEEP), 0, 0, 9 * U, c).rotation.x = Math.PI / 2;
+  mesh(new THREE.CylinderGeometry(4 * U, 4 * U, 5 * U, 28), lam(DEEP), 0, 0, 9 * U, c).rotation.x = Math.PI / 2;
   tick.push((t) => {
     const d = STILL ? new Date(2026, 3, 7, 12, 8, 20 + (t % 30)) : new Date(),
       s = d.getSeconds() + (STILL ? 0 : d.getMilliseconds() / 1000),

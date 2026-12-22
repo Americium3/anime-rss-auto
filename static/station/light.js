@@ -8,7 +8,7 @@ export const NOISE = `float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p
 
 // ---------------------------------------------------------------- shadows
 // The near map covers the steps and the signs, the far one the platform, the trees and the line. Both are drawn here
-// rather than by three, so that every shader on the station can ask the same question: sunlit(where, which way it faces).
+// rather than by three, so that every shader on the station can ask the same question of them.
 // In colour they keep the plain depth, which is what tells how far away the thing is that casts the shadow: a shadow is
 // crisp where it touches its caster and goes soft with distance.
 const FARZ = 110;
@@ -51,34 +51,48 @@ export const sunSetup = (ql) => {
     shMA: { value: a.m },
     shMB: { value: b.m },
     shK: { value: new THREE.Vector4(1 / (a.h * 2), 1 / (b.h * 2), a.texel, b.texel) },
-    shR: { value: 0 },
   });
-  glsl.sun = `uniform highp sampler2DShadow shA,shB;uniform highp sampler2D szA,szB;uniform mat4 shMA,shMB;uniform vec4 shK;uniform float shR;
+  const HEAD = `uniform highp sampler2DShadow shA,shB;uniform mat4 shMA,shMB;uniform vec4 shK;
   const vec3 SUND=vec3(${SUN.toArray()
     .map((v) => v.toFixed(5))
     .join()});
-  float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
-  vec2 vog(int i,float n,float a){float r=sqrt((float(i)+.5)/n),t=float(i)*2.3999632+a;return vec2(cos(t),sin(t))*r;}
-  ${
-    soft
-      ? `float soft(highp sampler2DShadow s,highp sampler2D z,vec3 c,float k,float tx){
-    float a=6.2831853*fract(ign(gl_FragCoord.xy)+shR),R=.34*k,d=0.,n=0.;
-    for(int i=0;i<10;i++){float b=textureLod(z,c.xy+vog(i,10.,a)*R,0.).r;if(b<c.z-.0004){d+=b;n++;}}
+  float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}`,
+    // the same walk through both maps for either way of filtering
+    WALK = (call, bias) => `
+    float sl=clamp(1.-dot(n,SUND),0.,1.);
+    vec3 c=(shMA*vec4(p+n*shK.z*(.6+2.2*sl)+SUND*${bias},1.)).xyz,e=abs(c-.5);
+    if(max(e.x,e.y)<.49)return ${call('A', 'x', 'z')};
+    c=(shMB*vec4(p+n*shK.w*(.6+2.2*sl)+SUND*${bias}*2.,1.)).xyz;e=abs(c-.5);
+    if(max(e.x,max(e.y,e.z))<.495)return ${call('B', 'y', 'w')};
+    return 1.;`;
+  // Two ways to ask. sunlit() looks into the map itself, a few taps: for the mirror, the bed of the bay, and whatever is
+  // too thin to be in the first pass. sunAt() reads the finished shade that lens.js has gathered for this pixel, if the
+  // surface it was gathered for is this one.
+  glsl.sun = `${HEAD}uniform vec4 uAOk;uniform highp sampler2D uSM;
+  float soft(highp sampler2DShadow s,vec3 c,float k){
+    float o=0.;for(int i=0;i<6;i++){float r=sqrt((float(i)+.5)/6.),t=float(i)*2.3999632+.4;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*k*1.5,c.z));}return o/6.;}
+  float sunlit(vec3 p,vec3 n){if(dot(n,SUND)<-.02)return 0.;${WALK((m, k, t) => `soft(sh${m},c,shK.${k}*shK.${t})`, '.006')}}
+  float sunAt(vec3 p,vec3 n){
+    float z=1./gl_FragCoord.w,tol=.012+z*.0015+1.5*fwidth(z);
+    if(uAOk.w<.5)return sunlit(p,n);
+    ivec2 i=ivec2(gl_FragCoord.xy);vec2 m=texelFetch(uSM,i,0).rg,q;float d=abs(m.g-z),e;
+    if(d<tol)return m.r;
+    q=texelFetch(uSM,i+ivec2(1,0),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
+    q=texelFetch(uSM,i-ivec2(1,0),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
+    q=texelFetch(uSM,i+ivec2(0,1),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
+    q=texelFetch(uSM,i-ivec2(0,1),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
+    return d<tol*2.?m.r:sunlit(p,n);}`;
+  // A few taps a frame, turned by a new angle each time: over some twenty frames they add up to a wide clean penumbra,
+  // narrow where a thing touches its shadow and broad far from it.
+  glsl.pcss = `${HEAD}uniform highp sampler2D szA,szB;uniform float k;
+  float soft(highp sampler2DShadow s,highp sampler2D z,vec3 c,float w,float tx){
+    float a=6.2831853*fract(ign(gl_FragCoord.xy)+k*.61803399),j=fract(ign(gl_FragCoord.yx+17.)+k*.75487767),R=.34*w,d=0.,n=0.;
+    for(int i=0;i<5;i++){float r=sqrt((float(i)+j)/5.),t=float(i)*2.3999632+a,b=textureLod(z,c.xy+vec2(cos(t),sin(t))*r*R,0.).r;if(b<c.z-.0004){d+=b;n++;}}
     if(n<.5)return 1.;
-    float p=clamp((c.z-d/n)*${(FARZ - 5).toFixed(1)}*.040*k,tx*k*1.1,R),o=0.;
-    for(int i=0;i<22;i++)o+=texture(s,vec3(c.xy+vog(i,22.,a+1.7)*p,c.z));
-    return smoothstep(.02,.98,o/22.);}`
-      : `float soft(highp sampler2DShadow s,highp sampler2D z,vec3 c,float k,float tx){
-    float o=0.,p=tx*k*1.5;for(int i=0;i<6;i++)o+=texture(s,vec3(c.xy+vog(i,6.,.4)*p,c.z));return o/6.;}`
-  }
-  float sunlit(vec3 p,vec3 n){
-    float nl=dot(n,SUND);if(nl<-.02)return 0.;
-    float sl=clamp(1.-nl,.0,1.);
-    vec3 c=(shMA*vec4(p+n*shK.z*(.6+2.2*sl)+SUND*.006,1.)).xyz,e=abs(c-.5);
-    if(max(e.x,e.y)<.49)return soft(shA,szA,c,shK.x,shK.z);
-    c=(shMB*vec4(p+n*shK.w*(.6+2.2*sl)+SUND*.012,1.)).xyz;e=abs(c-.5);
-    if(max(e.x,max(e.y,e.z))<.495)return soft(shB,szB,c,shK.y,shK.w);
-    return 1.;}`;
+    float p=clamp((c.z-d/n)*${(FARZ - 5).toFixed(1)}*.040*w,tx*w*1.1,R),o=0.;
+    for(int i=0;i<6;i++){float r=sqrt((float(i)+j)/6.),t=float(i)*2.3999632+a+1.7;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*p,c.z));}
+    return o/6.;}
+  float sunlit(vec3 p,vec3 n){${WALK((m, k, t) => `soft(sh${m},sz${m},c,shK.${k},shK.${t})`, '.012')}}`;
 };
 // what draws a thing into the shadow maps; `more` may bend the vertices or cut holes (alpha)
 export const caster = (more = {}) =>
@@ -106,13 +120,13 @@ export const drawSun = (renderer, scene, all) => {
   scene.overrideMaterial = plain;
   renderer.setClearColor('#fff', 1);
   casc.forEach((c, i) => {
-    if (!all && turn % 2 !== i) return;
+    // the steps and signs on every other frame, the trees and the line on every sixth: they only sway
+    if (!all && (i ? turn % 6 !== 1 : turn % 2)) return;
     renderer.setRenderTarget(c.t);
     renderer.clear();
     renderer.render(scene, c.cam);
   });
   turn++;
-  if (!all) shared.shR.value = (turn * 0.61803399) % 1;
   renderer.setClearColor(col, al);
   renderer.setRenderTarget(null);
   scene.overrideMaterial = was;

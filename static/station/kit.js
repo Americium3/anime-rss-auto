@@ -3,14 +3,16 @@
 import * as THREE from './vendor/three.js';
 
 export const Q = new URLSearchParams(location.search);
+// WebGL's own numbers, for the few constants that vendor/three.js does not export
+export const GLN = { DEPTH_STENCIL: 1027, UINT_24_8: 1020, NOTEQUAL: 517, REPLACE: 7681 };
 
 // ---------------------------------------------------------------- how much this machine gets
 const PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820;
 const STEPS = {
   phone: { tex: 512, shadow: 1536, pcss: 0, ao: 0, msaa: 4, mirror: 0.4, wave: 128, blades: 0.22, rays: 0, dpr: 2 },
   mid: { tex: 1024, shadow: 2048, pcss: 0, ao: 1, msaa: 4, mirror: 0.5, wave: 256, blades: 0.5, rays: 0, dpr: 1.5 },
-  high: { tex: 1024, shadow: 3072, pcss: 1, ao: 1, msaa: 4, mirror: 0.6, wave: 256, blades: 0.8, rays: 1, dpr: 2 },
-  ultra: { tex: 2048, shadow: 4096, pcss: 1, ao: 1, msaa: 4, mirror: 0.75, wave: 256, blades: 1, rays: 1, dpr: 2 },
+  high: { tex: 1024, shadow: 3072, pcss: 1, ao: 1, msaa: 4, mirror: 0.5, wave: 256, blades: 0.8, rays: 1, dpr: 2 },
+  ultra: { tex: 2048, shadow: 4096, pcss: 1, ao: 1, msaa: 4, mirror: 0.5, wave: 256, blades: 1, rays: 1, dpr: 2 },
 };
 const guess = (gl) => {
   if (PHONE) return 'phone';
@@ -53,6 +55,18 @@ const SURF = {
      float H(vec2 u){return fb(u,vec2(5.),1,4)*1.6+fb(u,vec2(70.),9,4)*.55-pore(u)*1.1-crack(u)*1.3;}`,
     C: `float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u);a=vec3(.55,.525,.50)*(1.+b*.34+f*.16);a=mix(a,a*vec3(.93,.95,1.05),sat(vn(u*4.,vec2(4.),31)*1.6-.6)*.7);vec3 g=wo(u*320.,vec2(320.),33);a*=1.+(g.z-.5)*.09;a*=1.-.36*k;a*=1.-.42*c;r=.86+f*.1;c0=(1.-.7*k)*(1.-.6*c);`,
   },
+  // Concrete poured against boards. Their joints stand as thin fins, their grain is printed in the face, every board has
+  // left its own shade, and the ties that held them have left round holes in rows, some of them weeping rust.
+  cast: {
+    m: 2.4,
+    H: `float crack(vec2 u){vec2 q=u+vec2(fb(u,vec2(9.),41,4),fb(u,vec2(9.),47,4))*.045;float r=abs(gn(q*3.,vec2(3.),43));return smoothstep(.007,.001,r)*smoothstep(.74,.84,vn(u*5.,vec2(5.),44));}
+     float pore(vec2 u){vec3 a=wo(u*64.,vec2(64.),3),b=wo(u*150.,vec2(150.),5);return max(step(.965,a.z)*smoothstep(.22,.10,a.x),step(.94,b.z)*smoothstep(.36,.12,b.x)*.55);}
+     vec4 bd(vec2 u){float y=u.y*12.+gn(u*vec2(5.,1.),vec2(5.,1.),51)*.05,j=floor(y),f=fract(y),x=u.x+hs(vec2(1.,j),vec2(64.,12.),52),e=min(f,1.-f),q=abs(fract(x)-.5);return vec4(hs(vec2(0.,j),vec2(64.,12.),53+int(step(.5,fract(x)))),max(smoothstep(.050,.012,e),smoothstep(.0032,.001,q)),j,f);}
+     float gr(vec2 u){vec4 b=bd(u);return fb(vec2(u.x+b.x*3.,u.y),vec2(3.,96.),55,4);}
+     vec2 tie(vec2 u,out float id){vec2 q=u*vec2(2.,3.)-vec2(.25,.5),i=floor(q),d=(q-i-.5)*vec2(1.2,.8);id=hs(i,vec2(2.,3.),66);return d;}
+     float H(vec2 u){vec4 b=bd(u);float id;vec2 t=tie(u,id);float d=length(t);return fb(u,vec2(5.),1,4)*1.2+(b.x-.5)*3.0+gr(u)*1.25+b.y*2.8+fb(u,vec2(70.),9,3)*.5-pore(u)*2.2-crack(u)*1.8-smoothstep(.027,.019,d)*9.+smoothstep(.040,.030,d)*smoothstep(.022,.030,d)*1.6;}`,
+    C: `vec4 d=bd(u);float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u),g=gr(u),id;vec2 t=tie(u,id);float h0=smoothstep(.027,.020,length(t));a=vec3(.560,.585,.600)*(1.+b*.30+f*.16)*(.90+.18*d.x)*(1.+g*.17);a=mix(a,a*vec3(1.07,.99,.87),sat(vn(u*4.,vec2(4.),31)*1.6-.7));a*=1.-.34*d.y;a*=1.-.5*k;a*=1.-.5*c;float ru=step(.55,id)*smoothstep(.026,.006,abs(t.x+gn(vec2(u.y*9.,id*9.),vec2(9.,64.),67)*.008))*smoothstep(-.42,-.02,t.y)*step(t.y,.0);a=mix(a,a*vec3(.62,.38,.22),ru*.62);a=mix(a,vec3(.16,.15,.15),h0*.9);r=.86+f*.1;c0=(1.-.6*k)*(1.-.6*c)*(1.-.35*d.y)*(1.-.75*h0);`,
+  },
   granite: {
     m: 1.6,
     H: `float pit(vec2 u){vec3 k=wo(u*60.,vec2(60.),8);return step(.93,k.z)*smoothstep(.3,.1,k.x);}
@@ -65,15 +79,17 @@ const SURF = {
     H: `float H(vec2 u){float a=fb(u,vec2(4.),1,6),r=1.-abs(gn(u*9.+vec2(a),vec2(9.),5))*1.6;vec2 q=u*vec2(34.,34.)+a*1.4;float ch=pow(.5+.5*sin((q.x+q.y)*6.2831853),3.)*sat(vn(u*7.,vec2(7.),8)*2.2-1.);return a*13.+r*4.+ch*1.5+fb(u,vec2(64.),15,4)*2.6;}`,
     C: `float b=fb(u,vec2(3.),21,5),f=fb(u,vec2(60.),25,4);a=vec3(.66,.635,.63)*(1.+b*.26+f*.22);vec3 A=wo(u*220.,vec2(220.),2);a*=1.+(A.z-.5)*.2;a=mix(a,a*vec3(1.05,.98,.88),sat(vn(u*5.,vec2(5.),31)*2.-.9)*.8);r=.88;c0=sat(.75+h*.03);`,
   },
-  // Sawn boards, grain along v. The rings of one wide log are cut lengthwise: arches down the middle, straight lines to
-  // the sides. Each ring starts pale and ends in a hard dark line, which is what makes it read as wood from afar.
+  // Sawn boards, grain along v. The rings of one wide log are cut lengthwise: tall arches down the middle, straight
+  // lines to the sides. Rings differ in width and strength, each begins pale and ends in a thin dark line with one sharp
+  // edge, and all of them give way to a knot.
   plank: {
     m: 1.5,
     H: `${CHECKS}
-     vec3 kn(vec2 u){vec2 w;vec3 k=wo(u*vec2(5.,2.),vec2(5.,2.),71,w);vec2 d=w*vec2(.30,.75);float r=length(d)/(.028+.03*k.z);return vec3(step(.62,k.z),r,sign(w.x));}
-     float ring(vec2 u,out float late){vec3 k=kn(u);float p=k.x*exp(-k.y*k.y*.16),y=u.y*6.2831853,dx=abs(fract(u.x-.32)-.5),h=.10+.055*sin(y)+.03*sin(2.*y+1.)+.02*gn(u*vec2(3.,4.),vec2(3.,4.),5);float R=sqrt(dx*dx+h*h)+fb(u,vec2(7.,2.),9,3)*.012+p*.030;float f=fract(R*46.);late=smoothstep(.25,.90,f)*smoothstep(1.,.95,f);return f;}
-     float H(vec2 u){float l;ring(u,l);vec3 k=kn(u);return l*.75+vn(u*vec2(560.,14.),vec2(560.,14.),13)*.35-checks(u,vec2(9.,2.),17,.55,.0035)*3.5+k.x*smoothstep(1.,.4,k.y)*.8;}`,
-    C: `float l;ring(u,l);vec3 k=kn(u);float b=fb(u,vec2(5.,1.),23,4),f=vn(u*vec2(560.,14.),vec2(560.,14.),13),c=checks(u,vec2(9.,2.),17,.55,.0035);a=mix(vec3(.70,.50,.31),vec3(.33,.18,.085),l*.85);a*=(.84+.32*f)*(1.+b*.5);float K=k.x*smoothstep(1.15,.75,k.y);a=mix(a,mix(vec3(.13,.06,.03),vec3(.27,.14,.07),.5+.5*sin(k.y*16.)),K*.9);a=mix(a,vec3(.05,.03,.02),c);r=.62+.16*f-.1*l;c0=1.-.75*c;`,
+     vec3 kn(vec2 u,out float side){vec2 w;vec3 k=wo(u*vec2(9.,3.),vec2(9.,3.),71,w);vec2 d=w*vec2(.111,.333);float a=atan(d.y*.7,d.x);side=sign(w.x);return vec3(step(.52,k.z),length(d*vec2(1.,.72))/(.0105+.0105*fract(k.z*37.))*(1.+.10*sin(a*3.+k.z*40.)),k.z);}
+     float ring(vec2 u,out float late){float sd;vec3 k=kn(u,sd);float x=fract(u.x-.32+k.x*sd*exp(-k.y*k.y*.10)*.016)-.5,y=u.y*6.2831853,h=.10+.055*sin(y)+.028*sin(2.*y+1.);float R=sqrt(x*x+h*h)+fb(u,vec2(5.,1.),9,3)*.006+vn(u*vec2(60.,5.),vec2(60.,5.),8)*.0016;float t=R*47.+1.5*vn(vec2(R*13.,.5),vec2(64.,1.),61)+.8*vn(vec2(R*37.,.5),vec2(64.,1.),62),j=floor(t),f=t-j;late=pow(f,2.6)*smoothstep(1.,.94,f)*(.30+.70*hs(vec2(j,0.),vec2(64.,1.),63));return f;}
+     float fibre(vec2 u){return vn(u*vec2(420.,7.),vec2(420.,7.),13)*.55+vn(u*vec2(170.,3.),vec2(170.,3.),14)*.45;}
+     float H(vec2 u){float l,sd;ring(u,l);vec3 k=kn(u,sd);return l*.9+fibre(u)*.8-checks(u,vec2(9.,2.),17,.62,.0030)*3.5+k.x*smoothstep(1.,.4,k.y)*.8;}`,
+    C: `float l,sd;ring(u,l);vec3 k=kn(u,sd);float b=fb(u,vec2(5.,1.),23,4),q=fb(u,vec2(26.,1.),24,3),f=fibre(u),c=checks(u,vec2(9.,2.),17,.62,.0030);a=mix(vec3(.50,.375,.262),vec3(.215,.135,.083),sat(l*1.0));a*=(.72+.56*f)*(1.+b*.42+q*.38);a=mix(a,vec3(dot(a,vec3(.35,.45,.2)))*vec3(1.05,1.02,.98),sat(.30+b*1.3));float K=k.x*smoothstep(1.12,.80,k.y);a=mix(a,a*.62,k.x*smoothstep(2.4,1.0,k.y)*.6);a=mix(a,mix(vec3(.075,.040,.024),vec3(.20,.115,.066),sat(k.y*.8+.18*sin(k.y*13.))),K*.94);a=mix(a,vec3(.03,.02,.015),c);r=.50+.26*f-.10*l;c0=1.-.75*c;`,
   },
   // A round post that has stood in the weather for years: silver outside, brown where the rain does not reach, split
   // along its length by drying. One tile goes once round the post and is four times as tall as it is wide (tall).
@@ -81,12 +97,13 @@ const SURF = {
     m: 1,
     tall: 4,
     H: `${CHECKS}
-     vec3 kn(vec2 u){vec2 w;vec3 k=wo(u*vec2(3.,3.),vec2(3.,3.),75,w);vec2 d=vec2(w.x/3.,w.y*4./3.*.7);float a=atan(d.y,d.x);return vec3(step(.66,k.z),length(d)/(.020+.020*fract(k.z*37.))*(1.+.16*sin(a*3.+k.z*40.)+.10*sin(a*5.+k.z*90.)),k.z);}
+     vec3 kn(vec2 u){vec2 w;vec3 k=wo(u*vec2(4.,4.),vec2(4.,4.),75,w);vec2 d=vec2(w.x/4.,w.y*.7);float a=atan(d.y,d.x);return vec3(step(.55,k.z),length(d)/(.022+.022*fract(k.z*37.))*(1.+.16*sin(a*3.+k.z*40.)+.10*sin(a*5.+k.z*90.)),k.z);}
      vec2 flow(vec2 u){vec3 k=kn(u);return u+vec2(gn(u*vec2(3.,3.),vec2(3.,3.),5)*.020+k.x*exp(-k.y*k.y*.12)*.022,0.);}
-     float fib(vec2 u){return fb(flow(u),vec2(30.,2.),9,5);}
-     float split(vec2 u){vec2 q=flow(u);return max(checks(q,vec2(7.,2.),31,.22,.0120),checks(q,vec2(23.,7.),37,.40,.0042)*.8);}
+     float fib(vec2 u){vec2 q=flow(u);return fb(q,vec2(30.,2.),9,5)*(.45+1.1*vn(q*vec2(6.,3.),vec2(6.,3.),12))+fb(q,vec2(7.,1.),19,2)*.45;}
+     float deep(vec2 u,float w){return checks(u,vec2(5.,1.),31,.30,w);}
+     float split(vec2 u){vec2 q=flow(u);return max(max(deep(q,.0170),checks(q,vec2(13.,3.),35,.62,.0075)),checks(q,vec2(27.,8.),37,.62,.0034)*.8);}
      float H(vec2 u){vec3 k=kn(u);return fib(u)*3.2+vn(flow(u)*vec2(170.,9.),vec2(170.,9.),13)*.9-split(u)*11.-k.x*smoothstep(1.25,.4,k.y)*1.6;}`,
-    C: `vec2 q=flow(u);float g=fib(u),f=vn(q*vec2(170.,9.),vec2(170.,9.),13),b=fb(u,vec2(3.,4.),23,4),c=split(u),e=checks(q,vec2(7.,2.),31,.22,.034);vec3 k=kn(u);a=mix(vec3(.105,.066,.042),vec3(.43,.345,.265),sat(.50+g*2.1));a=mix(a,vec3(dot(a,vec3(.4,.4,.2)))*vec3(1.04,1.03,1.05),sat(.35+b*1.9)*.75);a*=.72+.50*f;a=mix(a,vec3(.12,.066,.036),e*.6);float K=k.x*smoothstep(1.3,.75,k.y);a=mix(a,mix(vec3(.040,.024,.015),vec3(.12,.07,.042),sat(k.y*.9+.25*sin(k.y*9.))),K*.92);a=mix(a,vec3(.012,.008,.006),c);r=.80+.12*f;c0=1.-.88*c;`,
+    C: `vec2 q=flow(u);float g=fib(u),f=vn(q*vec2(170.,9.),vec2(170.,9.),13),b=fb(u,vec2(3.,4.),23,4),c=split(u),e=deep(q,.040);vec3 k=kn(u);a=mix(vec3(.105,.066,.042),vec3(.43,.345,.265),sat(.50+g*2.1));a=mix(a,vec3(dot(a,vec3(.4,.4,.2)))*vec3(1.04,1.03,1.05),sat(.35+b*1.9)*.75);a*=.72+.50*f;a=mix(a,vec3(.12,.066,.036),e*.6);float K=k.x*smoothstep(1.3,.75,k.y);a=mix(a,mix(vec3(.040,.024,.015),vec3(.12,.07,.042),sat(k.y*.9+.25*sin(k.y*9.))),K*.92);a=mix(a,vec3(.012,.008,.006),c);r=.80+.12*f;c0=1.-.88*c;`,
   },
   // cherry bark: satin bands round the trunk, dotted with long pores that lie across it
   bark: {
@@ -188,12 +205,13 @@ const noise = () => {
 export const shared = {
   uNoise: { value: null },
   uAO: { value: null },
-  uAOk: { value: new THREE.Vector4(1, 1, 0, 0) }, // 1/width, 1/height, on
+  uAOk: { value: new THREE.Vector4(1, 1, 0, 0) }, // 1/width, 1/height, contact shade is ready, sun shade is ready
+  uSM: { value: null },
   uCaus: { value: null },
   uTime: { value: 0 },
 };
 // light.js puts the GLSL of the sun's shadow here before the first material is made
-export const glsl = { sun: 'float sunlit(vec3 p,vec3 n){return 1.;}' };
+export const glsl = { sun: '' };
 export const setup = (renderer, ql) => {
   R = renderer;
   QL = ql;
@@ -205,7 +223,9 @@ const VARY = 'varying vec3 vLp;varying vec3 vLn;varying vec3 vWp;varying vec4 vT
 const cache = new Map();
 /* surf('concrete', { tint, rough, bump, metal, wear, wet, ... })
    Texture comes from the part's own space, along the axis its face looks to: no seams, and no two parts alike.
-   wear: how pale the bevels are rubbed. wet: the tide reaches it (algae, a damp band, caustics). */
+   wear: how pale the bevels are rubbed. wet: the tide reaches it (algae, a damp band, caustics).
+   run: rain has drawn streaks down it from the ledge above. silver: grey where the sun has bleached it.
+   room: it may stand under the roof of the shelter, where the sunny platform lights it from below. */
 export const surf = (name, o = {}) => {
   const key = name + JSON.stringify(o, (k, v) => (v && v.isTexture ? v.uuid : v));
   if (cache.has(key)) return cache.get(key);
@@ -221,6 +241,9 @@ export const surf = (name, o = {}) => {
       coatRough = 0.06,
       env = 1,
       dirt = 0.5,
+      run = 0,
+      silver = 0,
+      room = 0,
       ...rest
     } = o,
     t = bake(name),
@@ -229,6 +252,9 @@ export const surf = (name, o = {}) => {
       ? new THREE.MeshPhysicalMaterial({ ...P, clearcoat: coat, clearcoatRoughness: coatRough })
       : new THREE.MeshStandardMaterial(P);
   if (wet) m.defines = { ...m.defines, WET: '' };
+  if (run) m.defines = { ...m.defines, RUN: '' };
+  if (silver) m.defines = { ...m.defines, SILVER: '' };
+  if (room) m.defines = { ...m.defines, ROOM: '' };
   dress(m, {
     tA: { value: t.a },
     tB: { value: t.b },
@@ -240,7 +266,8 @@ export const surf = (name, o = {}) => {
 // Put the station's light on any standard material. `more` adds pieces of GLSL: vars, vhead, vnormal, vert for the vertex
 // side, head, map, rough, normal, light, out for the fragment side; give it an `id` so that programs are not mixed up.
 export const dress = (m, own = {}, more = {}) => {
-  m.customProgramCacheKey = () => 'st' + (own.tA ? 't' : 'p') + (m.defines?.WET === '' ? 'w' : '') + (more.id || '');
+  m.customProgramCacheKey = () =>
+    'st' + (own.tA ? 't' : 'p') + ['WET', 'RUN', 'SILVER', 'ROOM'].filter((k) => m.defines?.[k] === '').join('') + (more.id || '');
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own, shared);
     s.vertexShader = s.vertexShader
@@ -276,7 +303,7 @@ export const dress = (m, own = {}, more = {}) => {
         '#include <common>',
         `#include <common>
         ${VARY}${more.vars || ''}
-        uniform sampler2D uNoise,uAO,uCaus;uniform vec4 uAOk;uniform float uTime;
+        uniform sampler2D uNoise,uAO,uCaus;uniform float uTime;
         #define WA ${WA.toFixed(3)}
         ${own.tA ? 'uniform sampler2D tA,tB;uniform vec4 sK;' : ''}
         float gSun=1.,gCav=1.;vec4 gMac;${glsl.sun}${more.head || ''}`,
@@ -297,10 +324,24 @@ export const dress = (m, own = {}, more = {}) => {
         diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.60,.58,.66),vec3(1.),smoothstep(.18,.62,gMac.b*.7+sA.a*.5)),sK.w);`
             : 'diffuseColor.rgb*=vTint.rgb;'
         }
+        #ifdef RUN
+        // rain off the ledge above: dark threads that gather in places, now and then a white one of lime
+        {float led=vWp.z>-10.6?.89:2.47,h=max(0.,led-vWp.y),sx=(vWp.x+vWp.z)*.9;
+        float wh=smoothstep(.42,.66,texture2D(uNoise,vec2(sx*.17,.4)).r),
+          s1=smoothstep(.56,.74,texture2D(uNoise,vec2(sx*1.15,vWp.y*.018)).a)*smoothstep(1.7,.2,h/(.4+1.2*texture2D(uNoise,vec2(sx*.7,.7)).b))*(.25+.75*wh),
+          s2=smoothstep(.62,.78,texture2D(uNoise,vec2(sx*.8+.5,vWp.y*.012+.2)).a)*smoothstep(.9,.05,h)*(1.-wh),s3=smoothstep(.09,.0,h);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.39,.40),clamp(s1*.9+s3*.55,0.,1.)*(1.-abs(vLn.y)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.80,.78),s2*.5*(1.-abs(vLn.y)));}
+        #endif
         #ifdef WET
-        float tideY=vWp.y+(gMac.g-.5)*.34,algae=smoothstep(.46,.02,tideY)*(vWp.y<0.?.42-.34*vLn.y:1.),damp=smoothstep(.20,.06,tideY);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.31,.19)*(.45+${own.tA ? 'sA.a' : '.5'}),algae*(.35+.45*gMac.a));
-        diffuseColor.rgb*=mix(1.,vWp.y<-.02?.92:.66,damp);
+        // the tide: a dark glossy band, a thin line of weed at the water, green fading out below it
+        float tideY=vWp.y+(gMac.g-.5)*.16+(gMac.a-.5)*.05,damp=smoothstep(.17,.10,tideY),weed=smoothstep(.065,.03,tideY)*smoothstep(-.30,-.02,tideY),grow=${own.tA ? '.35+1.3*sA.a' : '1.'};
+        diffuseColor.rgb*=mix(vec3(1.),vWp.y<-.02?vec3(.90,.98,.96):vec3(.50,.50,.49),damp);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.135,.045)*grow,weed*(vWp.y<0.?.45-.35*vLn.y:.82)*(1.-.75*step(.5,vLn.y)));
+        #endif
+        #ifdef SILVER
+        // the camera never turns, so directions seen from it are the world's
+        {float q=smoothstep(-.35,.85,dot(normalize(vNormal),vec3(-.75,.25,.61)));vec3 g=vec3(dot(diffuseColor.rgb,vec3(.35,.45,.2)));diffuseColor.rgb=mix(diffuseColor.rgb*vec3(1.,.93,.86),g*vec3(1.22,1.23,1.27)+.012,q*.85);}
         #endif
         ${more.map || ''}`,
       )
@@ -309,7 +350,7 @@ export const dress = (m, own = {}, more = {}) => {
         `#include <roughnessmap_fragment>
         ${own.tA ? 'roughnessFactor=clamp(roughnessFactor*sB.b*1.35,.04,1.);' : ''}
         #ifdef WET
-        roughnessFactor=mix(roughnessFactor,.16,damp*step(.0,vWp.y));
+        roughnessFactor=mix(roughnessFactor,.14,damp*step(.0,vWp.y)*.9);
         #endif
         ${more.rough || ''}`,
       )
@@ -326,10 +367,10 @@ export const dress = (m, own = {}, more = {}) => {
       )
       .replace(
         '#include <lights_fragment_begin>',
-        `gSun=sunlit(vWp,inverseTransformDirection(geoN,viewMatrix));
+        `gSun=sunAt(vWp,inverseTransformDirection(geoN,viewMatrix));
         #ifdef WET
         // under water the sun arrives gathered into lines by the waves above
-        if(vWp.y<.02)gSun*=mix(1.,.34+.62*texture2D(uCaus,(vWp.xz-vWp.y*vec2(.8,-.5))/WA).r,smoothstep(.02,-.09,vWp.y));
+        if(vWp.y<.02)gSun*=mix(1.,.36+.60*min(2.3,texture2D(uCaus,(vWp.xz-vWp.y*vec2(.8,-.5))/WA).r),smoothstep(.02,-.09,vWp.y));
         #endif
         ${more.light || ''}\n` +
           THREE.ShaderChunk.lights_fragment_begin.replace(
@@ -349,6 +390,12 @@ export const dress = (m, own = {}, more = {}) => {
         #ifdef WET
         // light thrown back up by the waves, moving on whatever stands over them
         if(vWp.y>.0&&vWp.y<1.9){vec3 Nw=inverseTransformDirection(geoN,viewMatrix);vec2 cu=vec2(vWp.x+vWp.z*.7,vWp.y*1.7)*.8/WA;float c=.25*(texture2D(uCaus,cu,1.5).r+texture2D(uCaus,cu+vec2(.004,.002),1.5).r+texture2D(uCaus,cu+vec2(-.002,.004),1.5).r+texture2D(uCaus,cu-vec2(.002,.006),1.5).r);reflectedLight.directDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(.40,.46,.46)*max(0.,c-.6)*smoothstep(1.9,.1,vWp.y)*(1.-abs(Nw.y))*step(-.2,Nw.z);}
+        #endif
+        #ifdef ROOM
+        {vec3 q=smoothstep(vec3(-2.62,2.5,-18.9),vec3(-2.30,2.6,-18.6),vWp)*smoothstep(vec3(2.82,5.05,-16.1),vec3(2.50,4.9,-16.9),vWp),Nw=inverseTransformDirection(normal,viewMatrix);
+        // what the bright slabs in front throw in under the roof, and the sky through the windows on whatever faces them
+        vec3 up=vec3(1.55,1.38,1.16)*(.42-.40*Nw.y+.38*Nw.z)*mix(1.,.62,smoothstep(3.6,5.,vWp.y)),wn=vec3(.55,.80,1.)*max(0.,-Nw.z)*1.4;
+        reflectedLight.indirectDiffuse+=BRDF_Lambert(diffuseColor.rgb)*(max(up,0.)+wn)*q.x*q.y*q.z*mix(.55,1.,ao)*1.9;}
         #endif
         ${more.out || ''}}`,
       );
@@ -705,6 +752,7 @@ export class Bag {
       if (o.small) q.layers.set(2);
       if (o.cast !== false) q.layers.enable(3);
       if (o.under) q.layers.enable(4);
+      if (!mat.transparent) q.layers.enable(5);
       parent.add(q);
       out.push(q);
     }

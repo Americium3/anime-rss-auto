@@ -1,7 +1,7 @@
 // The quay: a step under water, a landing, the platform, and the stairs between them. Cast panels with open joints,
 // granite copings, slabs laid one by one.
 import * as M from './main.js';
-import { surf, Bag, rbox, lathe, rod, ball, pipe, plaque } from './kit.js';
+import { surf, Bag, rbox, lathe, rod, ball, pipe, plaque, stain } from './kit.js';
 const { scene, LV, PX0, PX1, Q1, Q2, rr, QL } = M;
 
 const fine = QL.name !== 'phone',
@@ -9,9 +9,9 @@ const fine = QL.name !== 'phone',
   wetBag = new Bag(),
   small = new Bag();
 export const MAT = {
-  cast: surf('concrete', { tint: '#fbf6f2', wear: 0.55, bump: 1.2, dirt: 0.42 }),
-  wetCast: surf('concrete', { tint: '#fbf6f2', wear: 0.4, wet: 1, bump: 1.2, dirt: 0.42 }),
-  slab: surf('concrete', { tint: '#fffaf4', wear: 0.8, scale: 0.8, dirt: 0.3 }),
+  cast: surf('cast', { wear: 0.4, bump: 1.5, dirt: 0.3, run: 1 }),
+  wetCast: surf('cast', { wear: 0.35, wet: 1, bump: 1.5, dirt: 0.3, run: 1 }),
+  slab: surf('concrete', { tint: '#fff4e6', wear: 0.6, scale: 0.8, dirt: 0.4, bump: 1.3 }),
   granite: surf('granite', { wear: 0.7, dirt: 0.3 }),
   wetGranite: surf('granite', { wear: 0.5, wet: 1, dirt: 0.3 }),
   zinc: surf('zinc', { metal: 1, rough: 0.9, dirt: 0.15 }),
@@ -24,8 +24,8 @@ export const MAT = {
 const m = MAT,
   hue = () => {
     // no two castings come out of the yard quite the same
-    const v = rr(0.9, 1),
-      w = rr(-0.018, 0.018);
+    const v = rr(0.8, 1),
+      w = rr(-0.03, 0.03);
     return `rgb(${[v + w, v, v - w].map((q) => Math.round(Math.min(1, q) * 255)).join()})`;
   };
 
@@ -40,16 +40,6 @@ const panels = (b, mat, x0, x1, z, y0, y1, o = {}) => {
     const x = x0 + w * (i + 0.5);
     b.add(mat, rbox(w - 0.014, h, 0.1, 0.014), [x, (y0 + y1) / 2, z - 0.05 + rr(-0.003, 0.003)], { tint: hue() });
     if (!fine) continue;
-    const top = Math.min(y1 - 0.24, y1 * 0.8),
-      low = Math.max(y0 + 0.2, (o.low ?? y0) + 0.3);
-    for (const sx of [-1, 1])
-      for (const y of top - low > 0.35 ? [top, low] : [(top + low) / 2]) {
-        small.add(mat, lathe([[0, -0.009], [0.019, -0.009], [0.0235, 0], [0.027, 0.0014], [0.029, 0]], 14), [x + sx * w * 0.29, y, z + 0.0015], {
-          r: [Math.PI / 2, 0, 0],
-          tint: '#cfc7c8',
-          worn: 0,
-        });
-      }
     if (o.weep && i % 2 === 0) {
       // weep pipe, and the dark tongue under it
       small.add(m.zinc, lathe([[0.024, -0.05], [0.031, -0.05], [0.031, 0.036], [0.024, 0.036], [0.024, -0.05]], 16), [x, o.weep, z], {
@@ -90,7 +80,7 @@ const paveArea = (b, mat, x0, x1, z0, z1, y, w, d, o = {}) => {
       });
     }
   }
-  b.add(mat, rbox(x1 - x0, 0.05, z0 - z1, 0.002), [(x0 + x1) / 2, y - t - 0.004, (z0 + z1) / 2], { tint: '#777079', worn: 0 });
+  b.add(mat, rbox(x1 - x0, 0.05, z0 - z1, 0.002), [(x0 + x1) / 2, y - t - 0.004, (z0 + z1) / 2], { tint: '#66703f', worn: 0 });
 };
 
 // ---- the step the tide covers: granite setts, mossy in the joints
@@ -241,11 +231,29 @@ for (const s of [-1, 1]) handrail(bag, m.inox, s * (W / 2 + 0.068), -8.72, LV[1]
     wetBag.add(m.wetZinc, rod(0.012, 0.09, 10), [lx + s * 0.2, 0.62, Z1 + 0.045], { r: [Math.PI / 2, 0, 0] });
   }
   for (let y = -0.62; y < LV[1]; y += 0.27) wetBag.add(m.wetZinc, rod(0.013, 0.4, 10), [lx, y, lz], { r: [0, 0, Math.PI / 2] });
-  // rubber fenders where a boat would lie
-  for (const x of [Q2 + 0.75, PX1 - 1.75]) {
-    const g = plaque([[-0.075, 0], [0.075, 0], [0.058, 0.09], [0.03, 0.118], [-0.03, 0.118], [-0.058, 0.09]], 1.0, 0.012, 2);
-    wetBag.add(surf('paint', { rough: 2, bump: 6, wet: 1, dirt: 0.5 }), g, [x, 0.36, Z1 + 0.004], { r: [Math.PI / 2, 0, 0], tint: '#2c2d38', worn: 0.3 });
-    for (const y of [0.0, 0.7]) small.add(m.zinc, lathe([[0, 0], [0.017, 0], [0.017, 0.01], [0, 0.012]], 6), [x, y, Z1 + 0.124], { r: [Math.PI / 2, 0, 0] });
+  // rubber fenders where a boat would lie: a D of black rubber, held to the wall by steel strips and their bolts
+  const D = [[-0.12, 0], [0.12, 0], [0.12, 0.022], [0.088, 0.026]];
+  for (let i = 1; i < 16; i++) D.push([Math.cos((i / 16) * Math.PI) * 0.084, 0.045 + Math.sin((i / 16) * Math.PI) * 0.092]);
+  D.push([-0.088, 0.026], [-0.12, 0.022]);
+  const g = plaque(D, 1.06, 0.014, 3),
+    rubber = surf('paint', { rough: 1.55, bump: 5, wet: 1, dirt: 0.4, tint: '#50525c' });
+  for (const x of [Q2 + 0.78, Q2 + 3.55, PX1 - 2.1]) {
+    wetBag.add(rubber, g, [x, 0.34, Z1 + 0.004], { r: [Math.PI / 2, 0, 0], worn: 0.5 });
+    for (const s of [-1, 1]) {
+      wetBag.add(m.wetZinc, rbox(0.034, 1.02, 0.009, 0.003), [x + s * 0.104, 0.34, Z1 + 0.031], { tint: '#b9aca0' });
+      for (let k = 0; k < 4; k++)
+        small.add(m.zinc, lathe([[0, 0], [0.015, 0], [0.015, 0.01], [0.009, 0.015], [0, 0.0155]], 6), [x + s * 0.104, -0.06 + k * 0.27, Z1 + 0.035], { r: [Math.PI / 2, 0, 0], tint: '#a98f7c' });
+    }
+  }
+  for (const [x, y] of [[lx - 0.2, 0.56], [lx + 0.2, 0.56]]) stain(small, [x, y - 0.12, Z1 + 0.004], 0.12, 0.34, { k: Math.round(x * 9) & 3, parent: scene });
+  // barnacles, in patches where the tide turns
+  if (fine) {
+    const shell = lathe([[0.010, 0], [0.0085, 0.004], [0.0045, 0.009], [0.0035, 0.0085], [0.002, 0.004]], 7);
+    for (let c = 0; c < 34; c++) {
+      const cx = rr(Q2 + 0.1, PX1 - 0.1),
+        cy = rr(-0.06, 0.05);
+      for (let i = 0; i < 16; i++) wetBag.add(m.wetCast, shell, [cx + rr(-0.09, 0.09), cy + rr(-0.03, 0.035), Z1 + 0.001], { r: [Math.PI / 2, 0, 0], s: rr(0.7, 1.7), tint: '#fffaf0', worn: 0 });
+    }
   }
 }
 
