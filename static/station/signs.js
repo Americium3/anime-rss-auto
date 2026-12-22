@@ -5,8 +5,9 @@ import * as M from './main.js';
 import { text, title, lettersFor, HAND } from './type.js';
 import { gust } from './wind.js';
 import { surf, Bag, log, lathe, stain } from './kit.js';
+import { wade } from './water.js';
 import { Rig, Sheet } from './rig.js';
-import { KIND, build, stand, pin, ringOf, petal, flesh, signed, enamelled as printed1, paper, trim, tube } from './case.js';
+import { KIND, build, stand, pin, ringOf, petal, flesh, signed, enamelled as printed1, glass, paper, trim, tube } from './case.js';
 const { THREE, scene, lam, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, STILL } = M;
 
 const tick = (window.__tick = window.__tick || []),
@@ -308,7 +309,7 @@ const badge = (d, r, on) => {
     disc = new THREE.Group();
   on.add(g);
   g.add(blossom, disc);
-  blossom.cell = pin(rig, sheet, petals(r * U).getPoints().slice(0, -1).map((p) => [p.x, p.y]).reverse(), r, U, blossom, RES, { walls: 5, glow: 0.22 });
+  blossom.cell = pin(rig, sheet, petals(r * U).getPoints().slice(0, -1).map((p) => [p.x, p.y]).reverse(), r, U, blossom, RES, { cells: 5, glow: 0.2 });
   disc.cell = pin(rig, sheet, ringOf(r * 0.8 * U), r, U, disc, RES, { glow: 0.16 });
   const paint = (x, a, c, s) => {
     const q = x.createRadialGradient(a / 2, a / 2, 0, a / 2, a / 2, a / 2);
@@ -316,7 +317,12 @@ const badge = (d, r, on) => {
     x.fillStyle = q;
     x.fillRect(0, 0, a, a);
     if (c.length > 2) dot(x, a / 2, a / 2, r * 0.55, '#ea4c84');
-    small(x, s, a / 2, a / 2, r * (s.length > 1 ? 0.92 : 1.08), '#fff', { max: r * (c.length > 2 ? 0.98 : 1.3) });
+    // the number is cut into the metal and filled: its upper edge lies in shadow
+    const z = r * (s.length > 1 ? 0.92 : 1.08),
+      o = { max: r * (c.length > 2 ? 0.98 : 1.3) };
+    small(x, s, a / 2 - 0.45, a / 2 - 0.55, z, c.length > 2 ? '#a81e55' : c[0] === '#3aa6ea' ? '#13578f' : '#4b5a74', o);
+    small(x, s, a / 2 + 0.3, a / 2 + 0.4, z, 'rgba(255,255,255,.45)', o);
+    small(x, s, a / 2, a / 2, z, '#fff', o);
   };
   g.set = (b) => {
     const key = JSON.stringify(b || 0);
@@ -532,7 +538,7 @@ const slots = [];
       const U = (D / F) * sz,
         K = KIND[r],
         by = HY + (EYE - base[r]) / (D / F),
-        rise = [19, 14, 25][r],
+        rise = [23, 15, 26][r],
         // on the narrow platform the upper rows make room for the handrails of the stairs
         q = q0 + Math.sign(q0) * [0, 12, 15][r] * (1 - WIDE),
         g = new THREE.Group(),
@@ -564,14 +570,20 @@ const slots = [];
           paint: (x, w, h, d) => {
             fill(x, w, h, '#fbfbf9');
             const k = K.fs / 27,
-              y = 1.6 + 0.5 * k,
+              y = 1.4 + 0.5 * k,
               t = 4.2 * k;
             // the band is let into the white: a dark hairline where the two glasses meet
             x.fillStyle = 'rgba(30,48,88,.42)';
             x.fillRect(0, y - 0.35, w, t + 0.7);
             x.fillStyle = d.good ? PINK : SKY;
             x.fillRect(0, y, w, t);
-            title(x, d.title, w / 2, y + t + 0.6 * k + K.tp / 2, w - 15 * k - 3, K.tp, K.fs, NAVY, { min: 0.5 });
+            // the case above keeps the sun from the first few millimetres
+            const g = x.createLinearGradient(0, 0, 0, 5 * k);
+            g.addColorStop(0, 'rgba(38,52,96,.30)');
+            g.addColorStop(1, 'rgba(38,52,96,0)');
+            x.fillStyle = g;
+            x.fillRect(0, 0, w, 5 * k);
+            title(x, d.title, w / 2, (y + t + h) / 2 + 0.6 * k, w - 15 * k - 4, h - y - t - 3.4 * k, K.fs, NAVY, { min: 0.5 });
           },
         },
       ];
@@ -581,11 +593,14 @@ const slots = [];
       b.face = f;
       b.position.y = (rise + K.h / 2) * U;
       // nobody hangs a case quite level
-      b.rotation.z = rr(-0.006, 0.006);
+      b.rotation.z = rr(-0.007, 0.007);
+      b.rotation.y = rr(-0.02, 0.02);
       g.rotation.z = rr(-0.004, 0.004);
       b.weight = [1, 0.7, 0.5][r];
       press(b, 'show');
       stand(rig, r, U, g, rise, ground[r] - base[r]);
+      // its two tubes stand in the water, and the waves break round them
+      if (!r) for (const s of [-1, 1]) wade(g.position.x + s * (K.w / 2 - 15) * U, g.position.z - 0.12, 0.03);
       // here and there a petal has come down on the upper edge
       if (rnd() < 0.45) {
         const p = new THREE.Group(),
@@ -1024,7 +1039,7 @@ const pole = { days: [] };
 
 // ---------------------------------------------------------------- all of it, in four draws
 const ink = sheet.pack();
-for (const m of [printed1, paper]) m.map = m.emissiveMap = ink;
+for (const m of [printed1, paper, glass]) m.map = m.emissiveMap = ink;
 const parts = rig.done();
 // the feet of the lowest row are seen through the water
 for (const m of [tube, trim]) parts.get(m)[0].layers.enable(4);

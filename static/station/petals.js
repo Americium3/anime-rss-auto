@@ -119,7 +119,10 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
   });
   // seen from above only: whichever way the triangle is wound, the light is that of its upper side
   m.fragmentShader = m.fragmentShader.replace('(gl_FrontFacing?1.:-1.)', '1.').replace('vec4(lit(),1.)', 'vec4(lit()*vec3(.66,.61,.64),1.)');
-  cloud(single(2, 3, 0.18), list, m, 3);
+  // close to the lens a petal has to have a round rim
+  const close = (l) => l[0][2] > (phone ? -7 : -13);
+  cloud(single(4, 6, 0.18), list.filter(close), m, 3);
+  cloud(single(2, 3, 0.18), list.filter((l) => !close(l)), m, 3);
 }
 
 // ---------------------------------------------------------------- the ones you can follow

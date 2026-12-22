@@ -173,7 +173,11 @@ const IX = RX - 7.2,
   floor = (x, z) => {
     const zq = Math.max(0, z + 7.55),
       d = Math.min(Math.abs(x - RX - 1.5), Math.abs(x - RX + 4.6), Math.hypot(Math.max(0, Q2 - x), zq), Math.hypot(Math.max(0, x - PX1), zq));
-    return -1.5 + 0.7 * Math.exp(-d / 0.6) + 0.05 * Math.sin(x * 1.3 + Math.sin(z)) * Math.sin(z * 1.1);
+    const deep = -1.5 + 0.7 * Math.exp(-d / 0.6) + 0.05 * Math.sin(x * 1.3 + Math.sin(z)) * Math.sin(z * 1.1),
+      // shingle has been washed up against the side of the lowest step and falls away from it slowly
+      side = Q1 + 0.12 - x,
+      heap = -0.13 - 0.34 * Math.max(0, side) - 0.13 * Math.max(0, side) ** 2 + 0.05 * Math.sin(z * 2.3 + x) * Math.min(1, side);
+    return side > 0 && z > -7.6 ? Math.max(deep, heap) : deep;
   },
   ground = (x, z) => {
     const n = Math.sin(x * 0.9 + z * 0.31) * 0.1 + Math.sin(x * 0.37 - z * 0.53) * 0.14,

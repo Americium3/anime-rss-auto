@@ -24,6 +24,8 @@ export const land = surf(
       // under standing grass little light reaches the soil
       vec3 e=mix(a.rgb*vTint.rgb*mix(1.,.62,smoothstep(.75,1.,1.-vBare)),far,smoothstep(17.,40.,dz));
       diffuseColor.rgb=mix(diffuseColor.rgb,e,gTurf);
+      // what lies under the sea has a coat of brown weed on it, and the deeper the thicker
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.47,.36)*(.75+.5*n2),smoothstep(-.02,-.42,vWp.y+(n3-.5)*.22));
       sA=mix(sA,a,gTurf);sB=mix(sB,b,gTurf);gCav=sB.a;}`,
   },
 );

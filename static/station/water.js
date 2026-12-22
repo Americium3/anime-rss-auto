@@ -90,7 +90,7 @@ const RW = 16.4,
   Z0 = -11.2,
   nx = QL.name === 'phone' ? 256 : 512,
   nz = nx >> 1;
-let ripA, ripB;
+let ripA, ripB, wallT;
 {
   const mask = new Uint8Array(nx * nz * 4);
   for (let j = 0; j < nz; j++)
@@ -107,24 +107,55 @@ let ripA, ripB;
       }),
   );
   shared.ripMask = mt;
+  // how far every place is from the nearest wall or shore, up to 1.28 m: that is where the foam lives
+  const D = new Float32Array(nx * nz).fill(9),
+    sx = RW / nx,
+    sz = RD / nz,
+    dg = Math.hypot(sx, sz);
+  for (let k = 0; k < nx * nz; k++) if (!mask[k * 4]) D[k] = 0;
+  const near = (k, i, j, a, b, d) => {
+    if (i + a >= 0 && i + a < nx && j + b >= 0 && j + b < nz) D[k] = Math.min(D[k], D[k + b * nx + a] + d);
+  };
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      near(k, i, j, -1, 0, sx), near(k, i, j, 0, -1, sz), near(k, i, j, -1, -1, dg), near(k, i, j, 1, -1, dg);
+    }
+  for (let j = nz - 1; j >= 0; j--)
+    for (let i = nx - 1; i >= 0; i--) {
+      const k = j * nx + i;
+      near(k, i, j, 1, 0, sx), near(k, i, j, 0, 1, sz), near(k, i, j, 1, 1, dg), near(k, i, j, -1, 1, dg);
+    }
+  const b = new Uint8Array(nx * nz);
+  for (let k = 0; k < b.length; k++) b[k] = Math.min(255, (D[k] / 1.28) * 255);
+  wallT = new THREE.DataTexture(b, nx, nz, THREE.RedFormat);
+  wallT.minFilter = wallT.magFilter = THREE.LinearFilter;
+  wallT.unpackAlignment = 1;
+  wallT.needsUpdate = true;
 }
+// what stands in the water: x, z and how thick it is; the swell breaks round it and sends out rings of its own
+const posts = Array.from({ length: 12 }, () => new THREE.Vector4());
+let waded = 0;
+export const wade = (x, z, r) => posts[waded++ % 12].set(x, z, r + 0.05, 1);
 const drops = Array.from({ length: 6 }, () => new THREE.Vector4()),
   ripM = raw(
-    `precision highp float;uniform sampler2D h,m;uniform vec4 d[6];in vec2 u;out vec4 o;
+    `precision highp float;uniform sampler2D h,m;uniform vec4 d[6],s[12];uniform float k;in vec2 u;out vec4 o;
     void main(){ivec2 i=ivec2(gl_FragCoord.xy),e=ivec2(${nx - 1},${nz - 1});vec2 c=texelFetch(h,i,0).rg;
       if(texelFetch(m,i,0).r<.5){o=vec4(0.);return;}
-      float s=0.;for(int k=0;k<4;k++){ivec2 q=clamp(i+ivec2(k==0?1:k==1?-1:0,k==2?1:k==3?-1:0),ivec2(0),e);s+=texelFetch(m,q,0).r<.5?c.r:texelFetch(h,q,0).r;}
-      float n=2.*c.r-c.g+.085*(s-4.*c.r);
+      float a=0.;for(int k=0;k<4;k++){ivec2 q=clamp(i+ivec2(k==0?1:k==1?-1:0,k==2?1:k==3?-1:0),ivec2(0),e);a+=texelFetch(m,q,0).r<.5?c.r:texelFetch(h,q,0).r;}
+      float n=2.*c.r-c.g+.085*(a-4.*c.r);
       vec2 b=min(u,1.-u)*vec2(${RW.toFixed(1)},${RD.toFixed(1)});n*=mix(.90,.9925,smoothstep(.0,.8,min(b.x,b.y)));
       n-=.0012*(c.r-c.g);
       vec2 p=vec2(${X0.toFixed(4)},${Z0.toFixed(4)})+u*vec2(${RW.toFixed(1)},${RD.toFixed(1)});
       for(int k=0;k<6;k++){float r=length(p-d[k].xy)/d[k].z;n+=d[k].w*(1.-r*r)*exp(-r*r);}
+      for(int j=0;j<12;j++){float r=length(p-s[j].xy)/s[j].z;if(s[j].w>0.&&r<3.)n+=.00042*sin(k*(.27+.013*float(j%3))+float(j)*1.7)*exp(-r*r);}
       o=vec4(n,c.r,0.,1.);}`,
-    { h: { value: null }, m: { value: shared.ripMask }, d: { value: drops } },
+    { h: { value: null }, m: { value: shared.ripMask }, d: { value: drops }, s: { value: posts }, k: { value: 0 } },
   );
 delete shared.ripMask;
 const seen = rings.map((r) => r.z);
-let left = 0,
+// the first call lets the rings round the posts spread before anybody sees them
+let left = 260,
   was = time.value;
 const ripple = () => {
   const dt = Math.min(0.1, Math.max(0, time.value - was));
@@ -138,6 +169,7 @@ const ripple = () => {
   });
   while (left >= 1 || n) {
     ripM.uniforms.h.value = ripA.texture;
+    ripM.uniforms.k.value = (ripM.uniforms.k.value + 1) % 60000;
     pass(ripB, ripM);
     [ripA, ripB] = [ripB, ripA];
     for (const d of drops) d.w = 0;
@@ -242,6 +274,7 @@ const U = {
   bedM: { value: new THREE.Matrix4() },
   rip: { value: ripA.texture },
   ripK: { value: 0 },
+  walls: { value: wallT },
   px: { value: new THREE.Vector2(1, 1) },
 };
 export const water = new THREE.Mesh(
@@ -249,7 +282,7 @@ export const water = new THREE.Mesh(
   new THREE.ShaderMaterial({
     uniforms: U,
     vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
-    fragmentShader: `precision highp float;varying vec3 p;uniform float uTime,ripK;uniform vec2 px;uniform sampler2D uNoise,sea,mir,bed,rip;uniform highp sampler2D bedZ;uniform mat4 bedI,bedM;
+    fragmentShader: `precision highp float;varying vec3 p;uniform float uTime,ripK;uniform vec2 px;uniform sampler2D uNoise,sea,mir,bed,rip,walls;uniform highp sampler2D bedZ;uniform mat4 bedI,bedM;
     ${glsl.sun}
     vec3 L(vec3 c){return pow(c,vec3(2.2));}
     vec3 bedAt(vec2 u,out float far){float z=texture2D(bedZ,u).r;far=step(.99999,z);vec4 q=bedI*vec4(vec3(u,z)*2.-1.,1.);return q.xyz/q.w;}
@@ -259,11 +292,14 @@ export const water = new THREE.Mesh(
       // the same sea at three sizes, each turned, with calmer and rougher patches drifting over it
       const mat2 A=mat2(.8,.6,-.6,.8),B=mat2(.6,-.8,.8,.6);const float W=${WA.toFixed(2)};
       vec4 a=texture2D(sea,x/W),b=texture2D(sea,A*x/(W*.41)+.31),c=texture2D(sea,B*x/(W*3.7)+.17);
-      float br=texture2D(uNoise,x*.021+uTime*vec2(.0035,.002)).r,gu=mix(.62,1.25,smoothstep(.32,.68,br));
+      float br=texture2D(uNoise,x*.021+uTime*vec2(.0035,.002)).r,gust=smoothstep(.44,.66,br),gu=mix(.55,1.12,gust);
       vec2 s=(a.xy*.62+(b.xy*A)*.55+(c.xy*B)*.50)*gu;
       float rough=(max(0.,a.w-dot(a.xy,a.xy))*.38+max(0.,b.w-dot(b.xy,b.xy))*.30+max(0.,c.w-dot(c.xy,c.xy))*.25)*gu*gu;
+      // cat's paws: where the breeze touches down, the skin of the water wrinkles
+      vec4 w=texture2D(sea,B*x/(W*.155)+uTime*vec2(.013,.007));s+=(w.xy*B)*.62*gust*smoothstep(26.,6.,d);
+      float wd=9.;
       vec2 r=(x-vec2(${X0.toFixed(4)},${Z0.toFixed(4)}))/vec2(${RW.toFixed(1)},${RD.toFixed(1)});
-      if(r.x>0.&&r.y>0.&&r.x<1.&&r.y<1.){vec2 e=vec2(${(1 / nx).toFixed(6)},${(1 / nz).toFixed(6)}),k=vec2(ring(r+vec2(e.x,0.))-ring(r-vec2(e.x,0.)),ring(r+vec2(0.,e.y))-ring(r-vec2(0.,e.y)))*${(nx / RW / 2).toFixed(3)};s+=k/(1.+2.4*length(k));}
+      if(r.x>0.&&r.y>0.&&r.x<1.&&r.y<1.){vec2 e=vec2(${(1 / nx).toFixed(6)},${(1 / nz).toFixed(6)}),k=vec2(ring(r+vec2(e.x,0.))-ring(r-vec2(e.x,0.)),ring(r+vec2(0.,e.y))-ring(r-vec2(0.,e.y)))*${(nx / RW / 2).toFixed(3)};s+=k/(1.+2.4*length(k));wd=texture2D(walls,r).r*1.28;if(wd>1.25)wd=9.;}
       vec3 n=normalize(vec3(-s.x,1.,-s.y));
       float sun=sunAt(p,vec3(0.,1.,0.));
 
@@ -274,23 +310,27 @@ export const water = new THREE.Mesh(
       // bend no further than the shallower of the two places allows, or a wall is torn from its own foot
       to=g+vec3(-n.x,0.,-n.z)*min(dp,clamp(-g1.y,0.,1.2))*.30;q=bedM*vec4(to,1.);u1=clamp(q.xy/q.w*.5+.5,.001,.999);g1=bedAt(u1,f1);if(f0>.5){u1=u;f1=1.;}
       float th=f1>.5?30.:distance(g1,p);
-      vec3 T=exp(-vec3(1.75,.12,.075)*th),body=mix(L(vec3(.27,.84,.90)),L(vec3(.15,.63,.88)),smoothstep(8.,90.,d))*mix(.66,1.,sun);
-      vec3 dn=texture2D(bed,u1).rgb*T+body*(1.-T)*1.02;
+      // even a hand's breadth of the sea is a little green; a fathom of it is teal
+      vec3 T=exp(-vec3(.80,.135,.105)*(th+.30*smoothstep(.0,.16,th))),body=mix(L(vec3(.16,.60,.66)),L(vec3(.13,.56,.76)),smoothstep(8.,90.,d))*mix(.80,1.,sun);
+      vec3 dn=texture2D(bed,u1).rgb*T+body*(1.-T);
       // light coming through the back of a wave
-      dn+=L(vec3(.45,.95,.88))*max(0.,s.y*.9+.02)*.55*sun;
+      dn+=L(vec3(.40,.88,.84))*max(0.,s.y*.9+.02)*.30*sun*smoothstep(.0,.6,th);
 
       // up off it
       float cs=max(dot(n,v),.0),wide=clamp(rough*3.,0.,.5);
-      float fr=.02+.98*pow(1.-clamp(mix(cs,max(cs,.22),wide),0.,1.),5.);
-      vec2 um=vec2(1.-u.x,u.y)+vec2(s.x*.085,-abs(s.y)*.10-s.y*.05)*vec2(-1.,1.)*mix(.35,1.,smoothstep(3.,16.,d));
+      float fr=.035+.965*pow(1.-clamp(mix(cs,max(cs,.22),wide),0.,1.),4.3);
+      vec2 um=vec2(1.-u.x,u.y)+vec2(s.x*.085,-abs(s.y)*.10-s.y*.05)*vec2(-1.,1.)*mix(.55,1.,smoothstep(3.,16.,d));
       um=clamp(um,.002,.998);
-      vec3 up=texture2D(mir,um,.6).rgb;
+      vec3 up=texture2D(mir,um,1.1).rgb;
       vec3 col=mix(dn,up,fr);
 
       // where it meets stone it breaks into a thin line of foam
-      float ln=th+(texture2D(uNoise,x*1.7+uTime*.03).a-.5)*.16+a.z*1.3;
-      float fo=smoothstep(.115,.02,ln)*(1.-f1);fo*=.35+.65*smoothstep(.42,.62,texture2D(uNoise,x*3.1-uTime*.05).r);
-      col=mix(col,vec3(.98,1.,1.)*mix(.72,1.06,sun),clamp(fo,0.,1.)*.80);
+      // (near by, from the map of the walls; far off, from how near the thing is that is seen through the water)
+      float n1=texture2D(uNoise,x*.9+uTime*.02).a,n2=texture2D(uNoise,x*3.3-uTime*.045).r,n3=texture2D(uNoise,x*7.9+uTime*.05).g,fo;
+      if(wd<9.){float reach=.018+.062*n1*n1+.018*sin(uTime*.85+n1*7.+x.x*1.1+x.y*.7)+a.z*.30,lace=smoothstep(.36,.66,n2*.55+n3*.45);
+        fo=(1.-smoothstep(reach*.35,max(.012,reach),wd))*(.35+.65*lace)+(1.-smoothstep(.04,.34,wd))*smoothstep(.66,.74,texture2D(uNoise,x*17.+uTime*.03).a*.5+n3*.3+n2*.2)*smoothstep(.45,.62,n1)*.45;}
+      else{float ln=th+(n1-.5)*.16+a.z*1.3;fo=(1.-smoothstep(.02,.115,ln))*(1.-f1)*(.35+.65*smoothstep(.42,.62,n2));}
+      col=mix(col,vec3(.90,.95,.96)*mix(.56,.96,sun),clamp(fo,0.,1.)*.74);
 
       // the sun in the far ripples
       vec2 gc=x*vec2(5.,2.2);vec4 t=texture2D(uNoise,gc*.13+uTime*vec2(.05,.02)),t2=texture2D(uNoise,gc*.17-uTime*vec2(.03,.045));

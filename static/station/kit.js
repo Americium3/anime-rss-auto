@@ -420,7 +420,9 @@ export const dress = (m, own = {}, more = {}) => {
         uniform sampler2D uNoise,uAO,uCaus;uniform float uTime;
         #define WA ${WA.toFixed(3)}
         ${own.tA ? 'uniform sampler2D tA,tB;uniform vec4 sK;' : ''}
-        float gSun=1.,gCav=1.;vec4 gMac;${glsl.sun}${more.head || ''}`,
+        float gSun=1.,gCav=1.;vec4 gMac;${glsl.sun}
+        // the net of light under the waves: where two sheets of it agree, a fine line is left
+        float net(vec2 x){return min(texture2D(uCaus,x/(WA*.52)).r,texture2D(uCaus,mat2(.8,.6,-.6,.8)*x/(WA*.37)+.37).r);}${more.head || ''}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -487,7 +489,7 @@ export const dress = (m, own = {}, more = {}) => {
         `gSun=sunAt(vWp,inverseTransformDirection(geoN,viewMatrix));
         #ifdef WET
         // under water the sun arrives gathered into lines by the waves above
-        if(vWp.y<.02)gSun*=mix(1.,.36+.60*min(2.3,texture2D(uCaus,(vWp.xz-vWp.y*vec2(.8,-.5))/WA).r),smoothstep(.02,-.09,vWp.y));
+        if(vWp.y<.02)gSun*=mix(1.,.80+.62*min(2.2,max(0.,net(vWp.xz-vWp.y*vec2(.8,-.5))-.62)),smoothstep(.02,-.09,vWp.y));
         #endif
         ${more.light || ''}\n` +
           THREE.ShaderChunk.lights_fragment_begin.replace(
@@ -497,7 +499,9 @@ export const dress = (m, own = {}, more = {}) => {
       )
       .replace(
         '#include <aomap_fragment>',
-        `{float ao=uAOk.z>.5?texture2D(uAO,gl_FragCoord.xy*uAOk.xy).r:1.;ao*=mix(1.,gCav,.75);
+        `{float ao=uAOk.z>.5?texture2D(uAO,gl_FragCoord.xy*uAOk.xy).r:1.;
+        ${more.rim ? '// at the rim of a thin board the shade belongs to what lies behind it: take the lightest of the neighbours\n        if(uAOk.z>.5)for(int i=0;i<4;i++)ao=max(ao,texture2D(uAO,(gl_FragCoord.xy+vec2(i<2?1.5:-1.5,i%2==0?1.5:-1.5))*uAOk.xy).r);' : ''}
+        ao*=mix(1.,gCav,.75);
         // what the sky cannot reach goes violet before it goes dark
         reflectedLight.indirectDiffuse*=pow(vec3(ao),vec3(1.12,1.22,.86));
         float so=clamp(pow(saturate(dot(normal,normalize(vViewPosition)))+ao,exp2(-16.*material.roughness-1.))-1.+ao,0.,1.);reflectedLight.indirectSpecular*=so;
@@ -506,7 +510,7 @@ export const dress = (m, own = {}, more = {}) => {
         #endif
         #ifdef WET
         // light thrown back up by the waves, moving on whatever stands over them
-        if(vWp.y>.0&&vWp.y<1.9){vec3 Nw=inverseTransformDirection(geoN,viewMatrix);vec2 cu=vec2(vWp.x+vWp.z*.7,vWp.y*1.7)*.8/WA;float c=.25*(texture2D(uCaus,cu,1.5).r+texture2D(uCaus,cu+vec2(.004,.002),1.5).r+texture2D(uCaus,cu+vec2(-.002,.004),1.5).r+texture2D(uCaus,cu-vec2(.002,.006),1.5).r);reflectedLight.directDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(.40,.46,.46)*max(0.,c-.6)*smoothstep(1.9,.1,vWp.y)*(1.-abs(Nw.y))*step(-.2,Nw.z);}
+        if(vWp.y>.0&&vWp.y<1.9){vec3 Nw=inverseTransformDirection(geoN,viewMatrix);float c=net(vec2(vWp.x+vWp.z*.7,vWp.y*1.9)*.85);reflectedLight.directDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(.40,.46,.46)*min(1.3,max(0.,c-.55))*.9*smoothstep(1.9,.1,vWp.y)*(1.-abs(Nw.y))*step(-.2,Nw.z);}
         #endif
         #ifdef ROOM
         {vec3 q=smoothstep(vec3(-2.62,2.5,-18.9),vec3(-2.30,2.6,-18.6),vWp)*smoothstep(vec3(2.82,5.05,-16.1),vec3(2.50,4.9,-16.9),vWp),Nw=inverseTransformDirection(normal,viewMatrix);

@@ -490,31 +490,83 @@ const long = (x, z) => ss(0.35, 0.75, lump(x, z, 0.75, 1)) * 0.6 + ss(0.3, 0.8, 
       }
       return g;
     },
-    m = surf('cobble', { wet: 1, weed: 0, dirt: 0.25 }),
+    // Not every stone has been in the surf long enough to be round. The rough ones keep the bumps of the rock; the broken
+    // ones have been split since, and the split is flat, with an edge.
+    rough = (g, seed) => {
+      const p = g.attributes.position,
+        v = V(0, 0, 0),
+        w = (f, a) => Math.sin(v.x * f + seed + a) * Math.sin(v.y * f * 1.2 - seed * 2 + a) * Math.sin(v.z * f * 0.9 + seed * 3);
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        v.multiplyScalar(1 + 0.11 * w(3.1, 0) + 0.07 * w(6.3, 2) + 0.035 * w(13, 4));
+        p.setXYZ(i, v.x, v.y, v.z);
+      }
+      return g;
+    },
+    split = (g, seed) => {
+      const p = g.attributes.position,
+        n = g.attributes.normal,
+        v = V(0, 0, 0),
+        cuts = [0, 1, 2].map((i) => [V(Math.sin(seed * 1.3 + i * 2.2), 0.35 + 0.5 * Math.sin(seed + i * 1.9), Math.cos(seed * 0.9 + i * 2.4)).normalize(), 0.36 + 0.17 * i]);
+      for (let i = 0; i < p.count; i += 3) {
+        const hit = [0, 0, 0];
+        for (let k = 0; k < 3; k++) {
+          v.fromBufferAttribute(p, i + k);
+          cuts.forEach(([c, d], j) => {
+            const over = v.dot(c) - d;
+            if (over <= 0) return;
+            // the break is not quite even
+            v.addScaledVector(c, -over + 0.018 * Math.sin(v.x * 11 + seed) * Math.sin(v.z * 13 - v.y * 9));
+            hit[k] = j + 1;
+          });
+          p.setXYZ(i + k, v.x, v.y, v.z);
+        }
+        const c = hit.every((h) => h) && cuts[Math.min(...hit) - 1][0];
+        if (c) for (let k = 0; k < 3; k++) n.setXYZ(i + k, c.x, c.y, c.z);
+      }
+      return g;
+    },
+    // the swash has just been here: dark and shining, up to a ragged line
+    swash = {
+      id: 'swash',
+      map: `float sw=1.-smoothstep(.0,.10,vWp.y-.15-(gMac.g-.5)*.30-(texture2D(uNoise,vWp.xz*.9).a-.5)*.22);diffuseColor.rgb*=mix(vec3(1.),vec3(.44,.45,.47),sw*(1.-damp));
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.60,.46),smoothstep(-.04,-.45,vWp.y));`,
+      rough: 'roughnessFactor=mix(roughnessFactor,.20,sw*step(.0,vWp.y)*.85);',
+    },
+    m = surf('cobble', { wet: 1, weed: 0, dirt: 0.25 }, swash),
+    raw = surf('rock', { wet: 1, weed: 0, dirt: 0.35, scale: 0.42, bump: 0.8 }, swash),
     hue = [[0.62, 0.64, 0.69], [0.92, 0.88, 0.82], [0.44, 0.45, 0.50], [0.78, 0.66, 0.55], [0.86, 0.86, 0.88], [0.60, 0.50, 0.48]],
     // [how many, size, where: from and to (metres up the shore), layers]
     sets = [
       [phone ? 60 : 150, [0.09, 0.2], [0.15, 2.1], [0, 3, 4, 5], 3, 0.62],
       [22, [0.22, 0.42], [0.25, 1.75], [0, 3, 4, 5], 4, 0.72],
       [phone ? 420 : 1500, [0.022, 0.065], [0.5, 2.15], [2, 4], 2, 0.6],
+      // rubble that has gathered along the foot of the lowest step, under water
+      [phone ? 90 : 260, [0.045, 0.19], null, [4], 3, 0.66],
     ],
     o = new THREE.Object3D(),
     c = new THREE.Color();
-  sets.forEach(([n, size, [a, b], layers, det, flat], j) => {
+  sets.forEach(([n, size, where, layers, det, flat], j) => {
     const L = [];
     for (let g = 0; L.length < n && g < n * 60; g++) {
-      const x = rr(3.4, 7.6),
-        z = rr(-4, -9.6),
-        d = bankR(x, z);
-      if (d < a || d > b || quay(x, z)) continue;
+      const sunk = !where,
+        x = sunk ? M.Q1 + 0.1 - 1.7 * Math.pow(rnd(), 1.8) : rr(3.4, 7.6),
+        z = sunk ? rr(-4.3, -7.55) : rr(-4, -9.6),
+        d = sunk ? 0 : bankR(x, z);
+      if (!sunk && (d < where[0] || d > where[1] || quay(x, z))) continue;
       // big ones keep apart from each other
       const s = size[0] + (size[1] - size[0]) * Math.pow(rnd(), 1.8);
-      if (j < 2 && L.some((q) => Math.hypot(q[0] - x, q[1] - z) < (q[2] + s) * 0.92)) continue;
+      if (j !== 2 && L.some((q) => Math.hypot(q[0] - x, q[1] - z) < (q[2] + s) * 0.92)) continue;
       L.push([x, z, s]);
     }
-    for (let v = 0; v < 2; v++) {
-      const part = L.filter((_, i) => i % 2 === v),
-        im = new THREE.InstancedMesh(smooth(pebble(det, flat, 3 + j * 5 + v * 11)), m, part.length);
+    // seven in ten are round; on a phone the rough ones and the broken ones share one shape
+    const kinds = phone ? 2 : 4;
+    for (let v = 0; v < kinds; v++) {
+      const part = L.filter((_, i) => (i % 10 < 7 ? (phone ? 0 : i % 2) : phone ? 1 : 2 + (i % 2)) === v),
+        seed = 3 + j * 5 + v * 11,
+        base = pebble(det, flat, seed),
+        round = phone ? !v : v < 2,
+        im = new THREE.InstancedMesh(round ? smooth(base) : v === kinds - 1 ? split(smooth(rough(base, seed)), seed) : smooth(rough(base, seed)), round ? m : raw, part.length);
       part.forEach(([x, z, s], i) => {
         o.position.set(x, ground(x, z) + s * flat * rr(0.05, 0.5), z);
         o.rotation.set(rr(-0.3, 0.3), rr(0, 6.283), rr(-0.3, 0.3));
