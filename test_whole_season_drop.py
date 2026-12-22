@@ -49,7 +49,8 @@ class Sweep(unittest.TestCase):
         t = {"name": name, "hash": "c" * 40, "save_path": "X:\\Bangumi\\2026.10\\Fool Night"}
         with mock.patch.object(core, "qb_get_json", return_value=[t]), \
              mock.patch.object(core, "existing_rules", return_value={}), \
-             mock.patch.object(core, "rules_by_savepath", return_value={}), \
+             mock.patch.object(core, "rules_by_savepath",
+                               return_value={"x:/bangumi/2026.10/fool night": {"affectedFeeds": []}}), \
              mock.patch.object(core, "keyword_hits", return_value=({}, set())), \
              mock.patch.object(core, "load_manual_imports", return_value={}), \
              mock.patch.object(core, "_cour_of_torrent", return_value="2026.10"), \
@@ -144,7 +145,8 @@ class SweepReadsTheTitle(unittest.TestCase):
                        "link": f"https://mikanani.me/Home/Episode/{h}"}]}
         with mock.patch.object(core, "qb_get_json", return_value=[t]), \
              mock.patch.object(core, "existing_rules", return_value={}), \
-             mock.patch.object(core, "rules_by_savepath", return_value={}), \
+             mock.patch.object(core, "rules_by_savepath",
+                               return_value={"x:/bangumi/2026.10/x": {"affectedFeeds": []}}), \
              mock.patch.object(core, "keyword_hits", return_value=({}, set())), \
              mock.patch.object(core, "load_manual_imports", return_value={}), \
              mock.patch.object(core, "_cour_of_torrent", return_value="2026.10"), \
