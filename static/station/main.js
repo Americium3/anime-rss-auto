@@ -22,14 +22,22 @@ const HY = 330,
 // The layout is 900 units tall and at least 1440 wide; whatever the window has beyond that becomes more sky and more
 // water. `L` is the live measurement. The constants below it are the window the station was built for: a later resize
 // moves the camera and whatever is pinned to an edge, it does not rebuild the quay.
+// An upright window keeps the full height and shows a part of the width: `WALK` is set, `FW` is the whole layout in
+// pixels and `PAN` the left edge of the part in view (walk.js moves it). `IL` and `IR` are what a phone's notch takes
+// away at the sides.
 export const L = {};
+const inset = (k, i) => +(Q.get('in')?.split(',')[i] ?? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--in-' + k)) || 0));
 export const measure = () => {
   const W = innerWidth,
     H = innerHeight,
-    S = Math.min(H / 900, W / 1440),
-    LW = W / S,
-    LH = H / S;
-  return Object.assign(L, { W, H, S, LW, LH, OY: (LH - 900) * 0.42, VX: 896 + Math.max(0, LW - 1440) * 0.5 });
+    WALK = H > W * 0.87,
+    [t, r, b, l] = ['t', 'r', 'b', 'l'].map(inset),
+    S = WALK ? Math.min((H - t - b) / 900, W / 420) : Math.min((H - b * 0.5) / 900, (W - l - r) / 1440),
+    LW = WALK ? Math.max(1440, L.LW0 || 0) : W / S,
+    LH = H / S,
+    OY = WALK ? t / S + (LH - 900 - (t + b) / S) * 0.42 : (LH - 900) * 0.42;
+  L.LW0 ||= LW;
+  return Object.assign(L, { W, H, S, LW, LH, OY, WALK, FW: LW * S, IL: l / S, IR: r / S, PAN: L.PAN || 0, VX: 896 + Math.max(0, LW - 1440) * 0.5 });
 };
 // called with L after every resize, by whatever has to follow an edge of the window
 export const fits = [];
@@ -41,7 +49,8 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
 });
 const QL = quality(renderer),
-  DPR = Math.min(devicePixelRatio, +(Q.get('dpr') || QL.dpr));
+  // a phone has far more pixels than it can shade sixty times a second
+  DPR = +Q.get('dpr') || Math.min(devicePixelRatio, QL.dpr, QL.name === 'phone' ? Math.sqrt(1.5e6 / (W * H)) : 9);
 document.body.dataset.quality = QL.name;
 renderer.setPixelRatio(DPR);
 renderer.setSize(W, H);
@@ -51,17 +60,17 @@ sunSetup(QL);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog('#a8d8fb', 30, 330);
 export const eye = new THREE.Vector3(0, EYE, 0);
-const cam = new THREE.PerspectiveCamera((2 * Math.atan(LH / 2 / F) * 180) / Math.PI, W / H, 0.1, 2000);
+const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
 cam.position.set(0, EYE, 0);
 // k = 0 looks straight ahead, k = 1 puts the vanishing point where the layout wants it
 const look = (k = 1) => {
   cam.fov = (2 * Math.atan(L.LH / 2 / F) * 180) / Math.PI;
-  cam.aspect = L.W / L.H;
-  const x = (L.LW / 2 - L.VX) * L.S * k,
+  cam.aspect = L.FW / L.H;
+  const x = (L.FW - L.W) * 0.5 * (1 - k) + ((L.LW / 2 - L.VX) * L.S + L.PAN) * k,
     y = (L.LH / 2 - HY - L.OY) * L.S * k;
   // ?crop=x,y,w,h draws one piece of the window over the whole of it, to look at a surface closely
-  if (CROP) cam.setViewOffset(L.W, L.H, x + CROP[0], y + CROP[1], CROP[2], CROP[3]);
-  else cam.setViewOffset(L.W, L.H, x, y, L.W, L.H);
+  if (CROP) cam.setViewOffset(L.FW, L.H, x + CROP[0], y + CROP[1], CROP[2], CROP[3]);
+  else cam.setViewOffset(L.FW, L.H, x, y, L.W, L.H);
 };
 look();
 cam.updateMatrixWorld();

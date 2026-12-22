@@ -1,5 +1,6 @@
 // Pulling in, doors opening, stepping out through the gate, and every sign standing up as you pass it.
 import * as M from './main.js';
+import { glide } from './walk.js';
 const { THREE, cam, eye, time, RX, Q, STILL, CALM, look, rings } = M;
 const $ = document.getElementById('ride'),
   q = (s) => $.querySelector(s),
@@ -106,7 +107,7 @@ export const pose = () => {
       opened = 1;
       window.__sfx?.('door');
     }
-    const o = (E.io(seg(u, OPEN, OPEN + 0.95)) * 258 * innerHeight) / 900;
+    const o = (E.io(seg(u, OPEN, OPEN + 0.95)) * 258 * q('.dl').clientHeight) / 900;
     q('.dl').style.transform = `translate3d(${-o}px,0,0)`;
     q('.dr').style.transform = `translate3d(${o}px,0,0)`;
     const g = seg(u, STEP, STEP + 1.25);
@@ -142,6 +143,7 @@ export const pose = () => {
     if (u < END) return;
   }
   near += (nearTo - near) * 0.07;
+  glide();
   cam.position.set(eye.x - near * 0.22, eye.y, -near * 0.6);
   cam.rotation.set(0, 0, 0);
   cam.updateMatrixWorld();

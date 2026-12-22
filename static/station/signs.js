@@ -376,7 +376,7 @@ const focus = {};
     U = (D / F) * FS,
     g = new THREE.Group(),
     W0 = 356;
-  const place = (L) => at(31 - WIDE * 7 + 190 * FS + Math.max(0, L.LW - 1440) * 0.11 - (L.VX - VX), HY, D);
+  const place = (L) => at(31 - WIDE * 7 + 190 * FS + Math.max(0, L.LW - 1440) * 0.11 + L.IL - (L.VX - VX), HY, D);
   g.position.copy(place(M.L));
   g.rotation.y = 0.15;
   scene.add(g);
@@ -547,12 +547,14 @@ const slots = [];
     fs = [27, 21, 18],
     sz = Math.min(1, ROW + 0.02);
   far.forEach((D, r) =>
-    dx[r].forEach((q, i) => {
+    dx[r].forEach((q0, i) => {
       const U = (D / F) * sz,
         w = cw[r] + 12,
         h = ch[r] + tp[r] + 12,
         by = HY + (EYE - base[r]) / (D / F),
         rise = [22, 16, 28][r],
+        // on the narrow platform the upper rows make room for the handrails of the stairs
+        q = q0 + Math.sign(q0) * [0, 12, 15][r] * (1 - WIDE),
         g = new THREE.Group();
       g.position.copy(at(VX + q * ROW, by, D));
       g.position.z += rr(-0.06, 0.06) * r;
@@ -636,12 +638,28 @@ const raise = (s, on, delay) => {
 };
 
 // ---------------------------------------------------------------- the name board over the stairs
+// On an upright phone the stairs lie between two views. What belongs to the whole station then moves a little to the left,
+// so that it is in sight, complete, with the first rows of boards.
+const aside = (D, w, small) => {
+  const g = new THREE.Group(),
+    fit = (L) => {
+      const edge = L.VX - 208 * ROW + L.W / L.S / 2 - 7,
+        k = L.WALK ? small : 1;
+      g.scale.x = g.scale.y = k;
+      g.position.x = ((L.WALK ? Math.min(0, edge - (w / 2) * k - L.VX) : 0) / F) * D;
+    };
+  scene.add(g);
+  M.fits.push(fit);
+  fit(M.L);
+  return g;
+};
 const views = (() => {
   const D = 11.75,
     U = D / F,
     w = 330,
     h = 116,
-    cy = 128;
+    cy = 128,
+    S = aside(D, w, 1);
   const g = plate(
     VX,
     cy,
@@ -678,11 +696,11 @@ const views = (() => {
       }
       if (d.text) small(x, d.text, w / 2, 101, 15, MUTE, { max: 84 });
     },
-    { r: 9, t: 8, res: RES * 1.15 },
+    { r: 9, t: 8, res: RES * 1.15, on: S },
   );
   for (const s of [-1, 1]) {
     const q = at(VX + s * (w / 2 - 22), 0, D);
-    leg(q.x, LV[2], EYE + (HY - cy + h / 2 + 10) * U, q.z - 8 * U, 6 * U);
+    leg(q.x, LV[2], EYE + (HY - cy + h / 2 + 10) * U, q.z - 8 * U, 6 * U, steel, S);
   }
   return press(g, 'views');
 })();
@@ -692,7 +710,8 @@ const sync = {};
 {
   const D = 5.35,
     U = D / F,
-    py = 768;
+    py = 768,
+    S = aside(D, 156, 0.78);
   const g = (sync.board = press(
     plate(
       VX,
@@ -707,7 +726,7 @@ const sync = {};
         text(x, d.title, 101, 34, 43, '#fff', { sp: [...d.title].length < 4 ? 2 : 0, max: 88 });
         small(x, d.text, w / 2, 85, 22, d.tone === 'bad' ? DEEP : NAVY, { max: w - 16 });
       },
-      { r: 11, t: 8 },
+      { r: 11, t: 8, on: S },
     ),
     'sync',
   ));
@@ -748,8 +767,8 @@ const sync = {};
   });
   for (const s of [-1, 1]) {
     const q = at(VX + s * 52, 0, D);
-    leg(q.x, -0.4, EYE + (HY - py) * U, q.z - 9 * U, 5 * U);
-    box(0.17, 0.2, 0.17, foot, q.x, -0.02, q.z - 9 * U);
+    leg(q.x, -0.4, EYE + (HY - py) * U, q.z - 9 * U, 5 * U, steel, S);
+    box(0.17, 0.2, 0.17, foot, q.x, -0.02, q.z - 9 * U, S);
   }
   const pg = (sync.page = press(
     plate(
@@ -764,7 +783,7 @@ const sync = {};
         arrow(x, w - 24, h / 2, 10, d.at < d.of ? '#fff' : '#8fcbf3', 1);
         small(x, `${d.at} / ${d.of}`, w / 2, h / 2, 23, '#fff');
       },
-      { r: 9, t: 7 },
+      { r: 9, t: 7, on: S },
     ),
     'page',
   ));
@@ -990,8 +1009,9 @@ const pole = { days: [] };
       pole.notice.rotation.z = 0.05 * Math.sin(t * 9) * Math.pow(Math.max(0, Math.sin(t * 0.9)), 14);
   });
   M.fits.push((L) => {
-    all.position.x = ((L.LW - 74 - L.VX - (X0 - VX)) / F) * D;
+    all.position.x = ((L.LW - 74 - L.IR - L.VX - (X0 - VX)) / F) * D;
   });
+  all.position.x = (-M.L.IR / F) * D;
 }
 
 // ---------------------------------------------------------------- what the page says
