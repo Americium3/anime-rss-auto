@@ -78,6 +78,30 @@ const lay = (b, mat, g, s, l, y, o = {}) => {
 };
 
 const wet = surf('rock', { wet: 1, tint: '#efe6e0', dirt: 0.35, bump: 1.4 }),
+  // The wall of the causeway. It turns its back to the sun, so what shows its shape is the sky over the bay and what the
+  // sunny platform across the water throws back.
+  block = surf(
+    'rock',
+    { wet: 1, dirt: 0.25, bump: 1.25, scale: 0.72 },
+    {
+      id: 'block',
+      map: `{float dp=vTint.a,n1=texture2D(uNoise,vWp.zy*.9+vWp.x*.8).r,n2=texture2D(uNoise,vWp.zy*4.3+vWp.x*4.).a,n3=texture2D(uNoise,vWp.zy*.31+.4).b;
+        // where the rock has split along a vein it is rustier
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.10,.93,.76),smoothstep(.54,.72,n3)*.5);
+        // lichen, in grey rounds with a paler rim
+        float li=smoothstep(.60,.635,n2*.55+n1*.45)*smoothstep(.55,.8,dp)*smoothstep(.12,.45,vWp.y);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.46,.40)*(.8+.4*n2),li*.6);
+        // soil and moss keep to the joints, thickest where it stays damp
+        float jo=1.-smoothstep(.16,.62,dp+(n2-.5)*.35);diffuseColor.rgb*=1.-.55*jo;
+        float mo=jo*smoothstep(.34,.56,n1*.7+.3*n3+.16*smoothstep(.75,.1,vWp.y));
+        diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.050,.085,.018),vec3(.135,.180,.040),n2),mo*.92);
+        // rain has run down from the ledge
+        float st=smoothstep(.55,.75,texture2D(uNoise,vec2(vWp.z*1.05,vWp.y*.02)).a)*smoothstep(1.3,.1,.95-vWp.y);diffuseColor.rgb*=1.-.42*st;}`,
+      out: `{vec3 Nw=inverseTransformDirection(normal,viewMatrix);float across=max(0.,dot(Nw,vec3(.78,-.12,.61))),sky=max(0.,dot(Nw,vec3(.35,.80,.49)));
+        reflectedLight.indirectDiffuse*=.42+1.05*sky;
+        reflectedLight.indirectDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(1.30,1.16,.94)*across*across*mix(1.,.55,smoothstep(.2,1.,vWp.y))*ao*(1.-gSun*.6);}`,
+    },
+  ),
   cap = surf('granite', { wear: 0.8, dirt: 0.3 }),
   turf = land,
   bed = surf('gravel', { tint: '#efe6e2', bump: 1.1, dirt: 0.25 }),
@@ -89,33 +113,51 @@ const wet = surf('rock', { wet: 1, tint: '#efe6e0', dirt: 0.35, bump: 1.4 }),
   small = new Bag();
 
 // ---------------------------------------------------------------- the wall
-// a dressed stone: a pillowed face with the hammer's hollows, and an arris that was never quite straight
+// Quarry-faced stone. The mason has squared the edges and left the face as it broke: a few large planes, bitten into by
+// the hollows where the hammer struck, and here and there a corner is gone. How deep a point lies goes along as the fourth
+// part of its tint: 0 in the joint, 1 out on the face.
 const stone = (w, h, nx, ny) => {
   const P = [],
+    T = [],
     I = [],
+    planes = Array.from({ length: 5 }, () => [rr(0.022, 0.036), rr(-0.10, 0.10), rr(-0.16, 0.16)]),
+    bowls = Array.from({ length: Math.round(9 * w) + 4 }, () => [rr(-0.5, 0.5) * w, rr(-0.5, 0.5) * h, rr(0.004, 0.019), rr(1.1, 3.2), rr(0.6, 1.5)]),
+    // what is missing at the rim
+    chips = Array.from({ length: 2 + Math.floor(rnd() * 4) }, () => {
+      const t = rnd() < 0.5,
+        e = rnd() < 0.5 ? -0.5 : 0.5;
+      return [(t ? e : rr(-0.5, 0.5)) * w, (t ? rr(-0.5, 0.5) : e) * h, rr(-0.030, -0.012), rr(5, 14), rr(0.5, 1.8)];
+    }),
     a = rnd() * 50,
     b = rnd() * 50,
-    wob = (x, y) => Math.sin(x * 9 + a) * Math.sin(y * 11 + b) + 0.6 * Math.sin(x * 23 + b * 2) * Math.sin(y * 19 + a * 3),
-    r = 0.022;
+    n2 = (x, y) => Math.sin(x * 31 + a) * Math.sin(y * 37 + b) + 0.6 * Math.sin(x * 71 + b * 2) * Math.sin(y * 63 + a * 3),
+    // the arris: how fast the face falls away, never the same twice
+    arris = (d, t, k) => -0.05 + 0.05 * Math.sqrt(1 - Math.pow(1 - Math.min(1, d / (0.017 + 0.007 * Math.sin(t * 17 + a + k) + 0.004 * Math.sin(t * 53 + b * k))), 2)) + Math.max(0, d - 0.008) * 1.15,
+    e = (t) => (t < 0.5 ? 0.5 * Math.pow(2 * t, 1.45) : 1 - 0.5 * Math.pow(2 - 2 * t, 1.45));
   for (let j = 0; j <= ny; j++)
     for (let i = 0; i <= nx; i++) {
-      // rows crowd towards the edge, where the face rolls away
-      const e = (t) => (t < 0.5 ? 0.5 * Math.pow(2 * t, 1.7) : 1 - 0.5 * Math.pow(2 - 2 * t, 1.7)),
-        x = (e(i / nx) - 0.5) * w,
-        y = (e(j / ny) - 0.5) * h,
-        dx = w / 2 - Math.abs(x),
-        dy = h / 2 - Math.abs(y),
-        q = Math.min(1, dx / r) * Math.min(1, dy / r),
-        roll = Math.sqrt(1 - Math.pow(1 - q, 2));
-      P.push(x + 0.004 * wob(y * 3, x), y + 0.004 * wob(x * 2, y), -0.05 + roll * (0.05 + 0.011 * wob(x, y)));
+      const x = (e(i / nx) - 0.5) * w,
+        y = (e(j / ny) - 0.5) * h;
+      let z = 1;
+      for (const [d, u, v] of planes) z = Math.min(z, d + u * x + v * y);
+      for (const [cx, cy, d, k, o] of bowls) z = Math.min(z, d + k * ((x - cx) ** 2 * o + (y - cy) ** 2 / o));
+      for (const [cx, cy, d, k, o] of chips) z = Math.min(z, d + k * ((x - cx) ** 2 * o + (y - cy) ** 2 / o));
+      z += 0.0011 * n2(x, y);
+      z = Math.max(-0.05, Math.min(z, arris(w / 2 - Math.abs(x), y, x < 0 ? 1 : 2), arris(h / 2 - Math.abs(y), x, y < 0 ? 3 : 4)));
+      P.push(x + 0.003 * n2(y * 0.4, 3), y + 0.003 * n2(5, x * 0.4), z);
+      const s = Math.min(1, Math.max(0, (z + 0.05) / 0.075));
+      T.push(1, 1, 1, s);
     }
   for (let j = 0; j < ny; j++)
     for (let i = 0; i < nx; i++) {
       const k = j * (nx + 1) + i;
-      I.push(k, k + 1, k + nx + 2, k, k + nx + 2, k + nx + 1);
+      // cut every square along the diagonal that bends less, so that the ridges stay sharp
+      if (Math.abs(P[k * 3 + 2] - P[(k + nx + 2) * 3 + 2]) < Math.abs(P[(k + 1) * 3 + 2] - P[(k + nx + 1) * 3 + 2])) I.push(k, k + 1, k + nx + 2, k, k + nx + 2, k + nx + 1);
+      else I.push(k, k + 1, k + nx + 1, k + 1, k + nx + 2, k + nx + 1);
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('tint', new THREE.Float32BufferAttribute(T, 4));
   g.setIndex(I);
   g.computeVertexNormals();
   return g;
@@ -131,11 +173,13 @@ const stone = (w, h, nx, ny) => {
       const w = rr(0.62, 1.02),
         near = s > 4 && s < 34 && fine,
         c = s + w / 2,
-        v = rr(0.8, 1),
-        t = `rgb(${Math.round(255 * v)},${Math.round(250 * (v + rr(-0.02, 0.02)))},${Math.round(252 * (v + rr(-0.03, 0.03)))})`,
+        // out of one quarry, but not out of one bed: some warm, some grey
+        v = rr(0.86, 1),
+        warm = rnd(),
+        t = `rgb(${Math.round(255 * v)},${Math.round((241 + 11 * (1 - warm)) * v)},${Math.round((226 + 32 * (1 - warm)) * v)})`,
         p = beside(c, 1.42 + 0.08 * ((TOP - y) / 2.08), y);
       side.setFromEuler(new THREE.Euler(-lean, rail(c).h + Math.PI / 2, 0, 'YXZ'));
-      under.add(wet, stone(w - 0.016, H - 0.016, near ? 18 : 6, near ? 12 : 5), [p.x, p.y, p.z], { q: side.clone(), tint: t });
+      under.add(block, stone(w - 0.022, H - 0.022, near ? (s < 22 ? 34 : 22) : 8, near ? (s < 22 ? 20 : 13) : 6), [p.x, p.y, p.z], { q: side.clone(), tint: t });
       s += w;
     }
   }

@@ -64,12 +64,12 @@ const SURF = {
   cast: {
     m: 2.4,
     H: `float crack(vec2 u){vec2 q=u+vec2(fb(u,vec2(9.),41,4),fb(u,vec2(9.),47,4))*.045;float r=abs(gn(q*3.,vec2(3.),43));return smoothstep(.007,.001,r)*smoothstep(.74,.84,vn(u*5.,vec2(5.),44));}
-     float pore(vec2 u){vec3 a=wo(u*64.,vec2(64.),3),b=wo(u*150.,vec2(150.),5);return max(step(.965,a.z)*smoothstep(.22,.10,a.x),step(.94,b.z)*smoothstep(.36,.12,b.x)*.55);}
+     float pore(vec2 u){vec3 a=wo(u*64.,vec2(64.),3),b=wo(u*150.,vec2(150.),5);float k=smoothstep(.42,.62,vn(u*vec2(4.,3.),vec2(4.,3.),58));return max(step(.988,a.z)*smoothstep(.20,.08,a.x),step(1.-.055*k,b.z)*smoothstep(.36,.12,b.x)*.5);}
      vec4 bd(vec2 u){float y=u.y*12.+gn(u*vec2(5.,1.),vec2(5.,1.),51)*.05,j=floor(y),f=fract(y),x=u.x+hs(vec2(1.,j),vec2(64.,12.),52),e=min(f,1.-f),q=abs(fract(x)-.5);return vec4(hs(vec2(0.,j),vec2(64.,12.),53+int(step(.5,fract(x)))),max(smoothstep(.050,.012,e),smoothstep(.0032,.001,q)),j,f);}
      float gr(vec2 u){vec4 b=bd(u);return fb(vec2(u.x+b.x*3.,u.y),vec2(3.,96.),55,4);}
      vec2 tie(vec2 u,out float id){vec2 q=u*vec2(2.,3.)-vec2(.25,.5),i=floor(q),d=(q-i-.5)*vec2(1.2,.8);id=hs(i,vec2(2.,3.),66);return d;}
-     float H(vec2 u){vec4 b=bd(u);float id;vec2 t=tie(u,id);float d=length(t);return fb(u,vec2(5.),1,4)*1.2+(b.x-.5)*3.0+gr(u)*1.25+b.y*2.8+fb(u,vec2(70.),9,3)*.5-pore(u)*2.2-crack(u)*1.8-smoothstep(.027,.019,d)*9.+smoothstep(.040,.030,d)*smoothstep(.022,.030,d)*1.6;}`,
-    C: `vec4 d=bd(u);float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u),g=gr(u),id;vec2 t=tie(u,id);float h0=smoothstep(.027,.020,length(t));a=vec3(.560,.585,.600)*(1.+b*.30+f*.16)*(.90+.18*d.x)*(1.+g*.17);a=mix(a,a*vec3(1.07,.99,.87),sat(vn(u*4.,vec2(4.),31)*1.6-.7));a*=1.-.34*d.y;a*=1.-.5*k;a*=1.-.5*c;float ru=step(.55,id)*smoothstep(.026,.006,abs(t.x+gn(vec2(u.y*9.,id*9.),vec2(9.,64.),67)*.008))*smoothstep(-.42,-.02,t.y)*step(t.y,.0);a=mix(a,a*vec3(.62,.38,.22),ru*.62);a*=mix(vec3(1.),pic(u),.9);a=mix(a,vec3(.16,.15,.15),h0*.9);r=.86+f*.1;c0=(1.-.6*k)*(1.-.6*c)*(1.-.35*d.y)*(1.-.75*h0);`,
+     float H(vec2 u){vec4 b=bd(u);float id;vec2 t=tie(u,id);float d=length(t);return fb(u,vec2(5.),1,4)*1.2+(b.x-.5)*3.0+gr(u)*.95+b.y*2.8+fb(u,vec2(70.),9,3)*.5-pore(u)*2.2-crack(u)*1.8-smoothstep(.027,.019,d)*(id<.42?1.3:9.)+smoothstep(.040,.030,d)*smoothstep(.022,.030,d)*1.6;}`,
+    C: `vec4 d=bd(u);float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u),g=gr(u),id;vec2 t=tie(u,id);float h0=smoothstep(.027,.020,length(t));a=vec3(.560,.585,.600)*(1.+b*.30+f*.16)*(.90+.18*d.x)*(1.+g*.12);a=mix(a,a*vec3(1.07,.99,.87),sat(vn(u*4.,vec2(4.),31)*1.6-.7));a*=1.-.34*d.y;a*=1.-.5*k;a*=1.-.5*c;float ru=step(.55,id)*smoothstep(.026,.006,abs(t.x+gn(vec2(u.y*9.,id*9.),vec2(9.,64.),67)*.008))*smoothstep(-.42,-.02,t.y)*step(t.y,.0);a=mix(a,a*vec3(.62,.38,.22),ru*.62);a*=mix(vec3(1.),pic(u),.9);a=mix(a,id<.42?vec3(.47,.47,.455)*(1.+f*.2):vec3(.16,.15,.15),h0*.9);r=.86+f*.1;c0=(1.-.6*k)*(1.-.6*c)*(1.-.35*d.y)*(1.-(id<.42?.12:.75)*h0);`,
     pic: 'cast',
     S: 'vec2 S(vec2 u){return rel(u).xy;}',
   },
@@ -833,7 +833,7 @@ export const fuse = (L) => {
         B[j * 4 + d] = e[d] * 127;
         T[j * 4 + d] = own ? c[d] * own.getComponent(k, d) : c[d];
       }
-      T[j * 4 + 3] = worn * 255;
+      T[j * 4 + 3] = worn * 255 * (own?.itemSize > 3 ? own.getW(k) : 1);
       if (K) K[j] = pi;
       if (UV) {
         UV[j * 2] = cell.u + g.attributes.uv.getX(k) * cell.du;
