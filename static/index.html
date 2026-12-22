@@ -54,6 +54,8 @@ if (new URLSearchParams(location.search).has("probe")) {
 =========================================================================== */
 @font-face { font-family: Mashan; src: url("/static/fonts/mashan.woff2") format("woff2"); font-display: block; }
 @font-face { font-family: Wenkai; src: url("/static/fonts/wenkai.woff2") format("woff2"); font-display: block; }
+/* the brush writes a 4 like a 9, so figures in a heading are set in the other hand, as they are on the signs */
+@font-face { font-family: Digits; src: url("/static/fonts/wenkai.woff2") format("woff2"); font-display: block; unicode-range: U+30-39; }
 /* rare and traditional characters; fetched only when one is on the page */
 @font-face { font-family: WenkaiRest; src: url("/static/fonts/wenkai-rest.woff2") format("woff2"); font-display: block; }
 
@@ -65,7 +67,7 @@ if (new URLSearchParams(location.search).has("probe")) {
   --sky: #2f9fe6; --sky-lo: #1670b0; --sky-pale: #e4f4ff; --sky-line: #c6def2;
   --pink: #ff7fab; --deep: #d92f6c; --pink-pale: #ffe6ef;
   --paper: #fdfdfb; --steel: #dfe7f0; --good: #1f8f6a; --bad: #c9303f;
-  --brush: Mashan, Wenkai, WenkaiRest, cursive;
+  --brush: Digits, Mashan, Wenkai, WenkaiRest, cursive;
   --hand: Wenkai, WenkaiRest, "Microsoft YaHei UI", sans-serif;
   --glass-blur: 6px;
   --spring: cubic-bezier(.2, 1.32, .36, 1);
@@ -120,6 +122,19 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .card, .slate, .deskpanel, .btn, .seg, .seg button, .fchip, .gpick-btn, .band > *, .sched-day, .sched-col, .sched-item, .premiere, .unfiled, .fault, .gpick-list, input[type="text"], input[type="search"], .prio .chip, #toast, .stale, #cardsheet .cover, .plain .stops, .plain .week, .plain .unit, .plain .empty, .plain .upip { --c: #f5f6f8; --e: .3rem; background: linear-gradient(var(--c) 0 0) 50% / calc(100% - var(--e)) calc(100% - var(--e)) no-repeat; }
 .card { --c: #f8f8f8; background: linear-gradient(#f8f8f8 0 0) 50% / calc(100% - 3.4rem * var(--k)) calc(100% - 3.4rem * var(--k)) no-repeat, linear-gradient(#bdc6d1 0 0) 50% / calc(100% - .5rem) calc(100% - 2.4rem) no-repeat, linear-gradient(#bdc6d1 0 0) 50% / calc(100% - 2.4rem) calc(100% - .5rem) no-repeat; } .slate { --e: 1.6rem; } .deskpanel, .premiere, .unfiled, .fault, #cardsheet .cover { --c: #f9faf7; } .seg { --c: #b2c3d6; } .sched-col { --c: #e8ecef; --e: .5rem; } input[type="text"], input[type="search"] { --c: #f9f9f9; --e: .6rem; }
 .btn, .seg button[aria-pressed="true"], .fchip.active { --c: #4075b7; } .btn.ghost { --c: #f6f5f8; } .btn.danger { --c: #b84750; } .btn.rate, .band > *, .sched-col.today .sched-day, .plain .upip { --c: #de4d75; } .sched-day { --c: #4075b7; }
+/* the pieces of a frame meet on whole pixels, or a hairline shows between them */
+:root { --s_12: .12rem; --s_2: .2rem; --s_22: .22rem; --s_25: .25rem; --s_3: .3rem; --s_35: .35rem; --s_39: .39rem; --s_4: .4rem; --s_45: .45rem; --s_55: .55rem; --s_6: .6rem; --s_72: .72rem; --s1: 1rem; --s1_1: 1.1rem; --s1_2: 1.2rem; --s1_3: 1.3rem; --s1_4: 1.4rem; --s1_5: 1.5rem; --s1_6: 1.6rem; --s1_7: 1.7rem; --s1_8: 1.8rem; --s1_9: 1.9rem; --s2: 2rem; --s2_2: 2.2rem; --s2_4: 2.4rem; --s2_6: 2.6rem; }
+@supports (width: round(1rem, 1px)) { :root { --s_12: round(.12rem, 1px); --s_2: round(.2rem, 1px); --s_22: round(.22rem, 1px); --s_25: round(.25rem, 1px); --s_3: round(.3rem, 1px); --s_35: round(.35rem, 1px); --s_39: round(.39rem, 1px); --s_4: round(.4rem, 1px); --s_45: round(.45rem, 1px); --s_55: round(.55rem, 1px); --s_6: round(.6rem, 1px); --s_72: round(.72rem, 1px); --s1: round(1rem, 1px); --s1_1: round(1.1rem, 1px); --s1_2: round(1.2rem, 1px); --s1_3: round(1.3rem, 1px); --s1_4: round(1.4rem, 1px); --s1_5: round(1.5rem, 1px); --s1_6: round(1.6rem, 1px); --s1_7: round(1.7rem, 1px); --s1_8: round(1.8rem, 1px); --s1_9: round(1.9rem, 1px); --s2: round(2rem, 1px); --s2_2: round(2.2rem, 1px); --s2_4: round(2.4rem, 1px); --s2_6: round(2.6rem, 1px); } #cardsheet .card { --rim: round(calc(3.4rem * var(--k)), 1px); } }
+/* What lies on a whole board, frame and all: the light of the place, and the shadow of a branch in blossom that the
+   wind moves. Only that shadow moves, as a layer of its own, so nothing has to be drawn again for it. */
+.air { position: absolute; inset: 0; z-index: 4; overflow: hidden; border-radius: .8rem; pointer-events: none; }
+.air > b { position: absolute; left: -6rem; top: -7rem; width: 84rem; height: 60rem; opacity: .13; background: url("/static/station/art/ui/bough.webp") 0 0 / 100% 100% no-repeat; transform-origin: 0 0; will-change: transform; animation: bough 9s ease-in-out infinite alternate; }
+@keyframes bough { 0% { transform: translate(0, 0) rotate(-.6deg); } 22% { transform: translate(.7rem, .5rem) rotate(.5deg); } 41% { transform: translate(.3rem, .1rem) rotate(-.1deg); } 68% { transform: translate(1.5rem, 1rem) rotate(1.1deg); } 82% { transform: translate(1.1rem, .8rem) rotate(.7deg); } 100% { transform: translate(1.9rem, 1.2rem) rotate(1.5deg); } }
+/* enamel: the sky lies in the glaze from above, the sun side is lighter, the frame keeps a little light off the edge */
+.glaze { position: absolute; z-index: -1; pointer-events: none; inset: 1.05rem; border-radius: .3rem; background: url("/static/station/art/ui/peel.webp") 0 0 / 7rem, radial-gradient(58% 70% at 26% 20%, rgb(255 255 255 / .8), rgb(255 255 255 / 0)), linear-gradient(176deg, rgb(112 172 230 / .17), rgb(160 196 228 / .09) 34%, rgb(176 192 206 / .06) 70%, rgb(140 152 158 / .11)); box-shadow: inset .1rem .3rem .9rem rgb(30 58 104 / .17), inset 0 0 .16rem rgb(30 58 104 / .20); }
+/* the poster case: a pane that gives back the sky and the trees across the line */
+.card > .air { border-radius: calc(1.15rem * var(--k)); }
+.card > .air::before { content: ""; position: absolute; inset: calc(1.56rem * var(--k)); background: url("/static/station/art/ui/glass.webp") 0 0 / 100% 100%; box-shadow: inset 0 0 0 .05rem rgb(255 255 255 / .5), inset .1rem .3rem 1.4rem rgb(30 58 104 / .12); }
 .scrim { position: fixed; inset: 0; z-index: 20; opacity: 0; pointer-events: none; transition: opacity .35s; background: rgb(24 66 120 / .16); }
 .drawer-open .scrim { opacity: 1; pointer-events: auto; -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
 .card, .deskpanel, .slate { position: relative; }
@@ -132,12 +147,12 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .shut:hover::before { filter: brightness(1.08) saturate(1.1); } .shut:active::before { background-image: url("/static/station/art/ui/shut-down.webp"); }
 
 /* a strip of blue enamel with the pink plate at its middle */
-.band { position: relative; height: .8rem; border-image: url("/static/station/art/ui/track-done.webp") 18 0 fill / .72rem 0 / .72rem 0; }
-.band > * { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; font: normal 1.05rem/1.9rem var(--hand); min-width: 4rem; height: 1.9rem; padding: 0 .9rem; text-align: center; white-space: nowrap; border-image: url("/static/station/art/ui/plate-tag.webp") 44 fill / 1.1rem / .4rem; }
+.band { position: relative; height: .8rem; border-image: url("/static/station/art/ui/track-done.webp") 18 0 fill / var(--s_72) 0 / var(--s_72) 0; }
+.band > * { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; font: normal 1.05rem/1.9rem var(--hand); min-width: 4rem; height: 1.9rem; padding: 0 .9rem; text-align: center; white-space: nowrap; border-image: url("/static/station/art/ui/plate-tag.webp") 44 fill / var(--s1_1) / var(--s_4); }
 .band > button { transition: filter .15s; } .band > button:hover { filter: brightness(1.1); } .band > button:active { transform: translate(-50%, -46%); }
 
 /* keys: enamel in a steel surround; pressed, they go down into it */
-.btn { display: inline-block; font: 1.14rem/1 var(--hand); color: #fff; padding: .74rem 1.25rem; white-space: nowrap; border-image: url("/static/station/art/ui/key-blue.webp") 68 fill / 1.7rem / .55rem; transition: filter .15s; }
+.btn { display: inline-block; font: 1.14rem/1 var(--hand); color: #fff; padding: .74rem 1.25rem; white-space: nowrap; border-image: url("/static/station/art/ui/key-blue.webp") 68 fill / var(--s1_7) / var(--s_55); transition: filter .15s; }
 .btn:hover { filter: brightness(1.07); }
 .btn:active { border-image-source: url("/static/station/art/ui/key-blue-down.webp"); padding-top: .8rem; padding-bottom: .68rem; filter: brightness(.95); }
 .btn:disabled { filter: grayscale(.7) opacity(.6); pointer-events: none; }
@@ -145,18 +160,18 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .btn.danger { border-image-source: url("/static/station/art/ui/key-red.webp"); } .btn.danger:active { border-image-source: url("/static/station/art/ui/key-red-down.webp"); }
 .btn.rate { border-image-source: url("/static/station/art/ui/key-pink.webp"); } .btn.rate:active { border-image-source: url("/static/station/art/ui/key-pink-down.webp"); }
 .btn.small { font-size: 1.04rem; padding: .66rem 1.05rem; } .btn.small:active { padding-top: .72rem; padding-bottom: .6rem; }
-.gpick-btn { font: 1.24rem/1 var(--hand); color: var(--navy); padding: .74rem 1.2rem; border-image: url("/static/station/art/ui/key-white.webp") 68 fill / 1.7rem / .55rem; transition: filter .15s; }
+.gpick-btn { font: 1.24rem/1 var(--hand); color: var(--navy); padding: .74rem 1.2rem; border-image: url("/static/station/art/ui/key-white.webp") 68 fill / var(--s1_7) / var(--s_55); transition: filter .15s; }
 .gpick-btn:hover { filter: brightness(1.04); } .gpick-btn:active, .gpick-btn[aria-expanded="true"] { border-image-source: url("/static/station/art/ui/key-white-down.webp"); } .gpick-btn .caret { color: var(--sky-lo); margin-left: .6rem; }
 
 /* a row of keys in a well: the one in force stays down */
-.seg { display: inline-flex; gap: .1rem; padding: .42rem; border-image: url("/static/station/art/ui/trough.webp") 60 fill / 1.5rem / .25rem; }
-.seg button, .fchip { font: 1.08rem/1 var(--hand); padding: .62rem .95rem; color: var(--navy); border-image: url("/static/station/art/ui/tab-off.webp") 52 fill / 1.3rem / .22rem; transition: filter .15s; }
+.seg { display: inline-flex; gap: .1rem; padding: .42rem; border-image: url("/static/station/art/ui/trough.webp") 60 fill / var(--s1_5) / var(--s_25); }
+.seg button, .fchip { font: 1.08rem/1 var(--hand); padding: .62rem .95rem; color: var(--navy); border-image: url("/static/station/art/ui/tab-off.webp") 52 fill / var(--s1_3) / var(--s_22); transition: filter .15s; }
 .seg button:hover, .fchip:hover { filter: brightness(1.05); }
 .seg button[aria-pressed="true"], .fchip.active { color: #fff; border-image-source: url("/static/station/art/ui/tab-on.webp"); } .seg button:active, .fchip:active { filter: brightness(.93); }
 .fchip b { font-weight: inherit; margin-left: .45rem; color: var(--deep); } .fchip.active b { color: #ffdbe7; }
 
 /* a paper slip in a steel holder */
-input[type="text"], input[type="search"] { flex: 1; min-width: 0; font: 1.14rem/1.2 var(--hand); color: var(--navy); padding: .78rem 1rem; border-image: url("/static/station/art/ui/field.webp") 64 fill / 1.6rem / .35rem; transition: filter .2s; -webkit-appearance: none; appearance: none; }
+input[type="text"], input[type="search"] { flex: 1; min-width: 0; font: 1.14rem/1.2 var(--hand); color: var(--navy); padding: .78rem 1rem; border-image: url("/static/station/art/ui/field.webp") 64 fill / var(--s1_6) / var(--s_35); transition: filter .2s; -webkit-appearance: none; appearance: none; }
 input:focus { outline: 0; } input[type="text"]:focus, input[type="search"]:focus { filter: drop-shadow(0 0 .12rem var(--sky)) drop-shadow(0 0 .3rem #2f9fe6aa); }
 input::placeholder { color: #6c7f9f; opacity: 1; }
 
@@ -179,15 +194,15 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 
 /* ------------------------------------------------------------------ show details: a poster case on two posts, up out of the water */
 #cardsheet { left: 50%; top: 50%; width: min(73rem, 100vw - 3rem); transform: translate(-50%, -50%); }
-#cardsheet .rise { position: relative; transform: translateY(120vh) rotate(1.2deg); transition: transform .42s cubic-bezier(.5, 0, .8, .4); filter: drop-shadow(1rem 1.6rem 1.4rem rgb(12 34 74 / .34)); }
+#cardsheet .rise { position: relative; transform: translateY(120vh) rotate(1.2deg); transition: transform .42s cubic-bezier(.5, 0, .8, .4); }
 #cardsheet[data-open="1"] .rise { transform: none; transition: transform .78s var(--heft); }
-#cardsheet .rise::before, #cardsheet .rise::after { content: ""; position: absolute; top: -1.9rem; height: 160vh; width: 2.6rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/post.webp") 64 0 8 0 fill / 1.6rem 0 .2rem 0; }
+#cardsheet .rise::before, #cardsheet .rise::after { content: ""; position: absolute; top: -1.9rem; height: 160vh; width: 2.6rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/post.webp") 64 0 8 0 fill / var(--s1_6) 0 var(--s_2) 0; }
 #cardsheet .rise::before { left: 8%; } #cardsheet .rise::after { right: 8%; }
-#cardsheet .card { --k: 1; z-index: 1; display: flex; padding: 3rem 2.9rem 2.6rem 3.1rem; max-height: calc(100vh - 5rem); border-image: url("/static/station/art/ui/case.webp") 136 fill / calc(3.4rem * var(--k)); }
+#cardsheet .card { --k: 1; z-index: 1; border-radius: calc(1.15rem * var(--k)); box-shadow: 1rem 1.6rem 2.8rem rgb(12 34 74 / .38); display: flex; padding: 3rem 2.9rem 2.6rem 3.1rem; max-height: calc(100vh - 5rem); border-image: url("/static/station/art/ui/case.webp") 136 fill / var(--rim, calc(3.4rem * var(--k))); }
 #cardsheet .leaf { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: 21rem minmax(0, 1fr); gap: 0 2.4rem; }
 #cardsheet .side { position: relative; align-self: start; }
 /* the poster hangs from two pins */
-#cardsheet .cover { height: 29.6rem; padding: .5rem; border-image: url("/static/station/art/ui/sheet.webp") 96 fill / 2.4rem / 1rem; }
+#cardsheet .cover { height: 29.6rem; padding: .5rem; border-image: url("/static/station/art/ui/sheet.webp") 96 fill / var(--s2_4) / var(--s1); }
 #cardsheet .cover img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; display: block; }
 #cardsheet .side::before, #cardsheet .side::after { content: ""; position: absolute; z-index: 1; top: -.75rem; width: 2.4rem; height: 2.4rem; background: url("/static/station/art/ui/pin-blue.webp") center / contain no-repeat; pointer-events: none; }
 #cardsheet .side::before { left: .1rem; } #cardsheet .side::after { right: -.55rem; background-image: url("/static/station/art/ui/pin-pink.webp"); }
@@ -251,7 +266,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 @keyframes gleam { 0%, 55% { background-position: 100% 0; } 85%, 100% { background-position: -20% 0; } }
 
 /* the list of subtitle groups, let down under its button */
-.gpick-list { position: fixed; z-index: 60; min-width: 22rem; max-width: 34rem; max-height: 24rem; overflow: auto; padding: .7rem; border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / 1.4rem / .45rem; filter: drop-shadow(.6rem 1rem .9rem rgb(12 34 74 / .34)); transform-origin: 50% 0; animation: unroll .32s var(--out); }
+.gpick-list { position: fixed; z-index: 60; min-width: 22rem; max-width: 34rem; max-height: 24rem; overflow: auto; padding: .7rem; border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / var(--s1_4) / var(--s_45); filter: drop-shadow(.6rem 1rem .9rem rgb(12 34 74 / .34)); transform-origin: 50% 0; animation: unroll .32s var(--out); }
 @keyframes unroll { from { transform: scaleY(.2); opacity: 0; } }
 .gopt { display: grid; grid-template-columns: 1fr auto auto; gap: .8rem; width: 100%; text-align: left; align-items: baseline; padding: .72rem .8rem; border-radius: .2rem; font-size: 1.14rem; color: var(--navy); }
 .gopt:hover, .gopt:focus { background: #d9eefc; outline: 0; } .gopt[aria-current="true"] { background: #ffdfea; }
@@ -259,13 +274,13 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 
 /* ------------------------------------------------------------------ the timetable: a wide enamelled board let down on two rods */
 #board { left: 50%; top: 0; width: min(128rem, 100vw - 3.4rem); transform: translateX(-50%); perspective: 160rem; }
-#board .hang { position: relative; margin-top: 4.4rem; transform-origin: 50% -4.6rem; transform: translateY(-120vh); transition: transform .46s cubic-bezier(.6, 0, .9, .5); filter: drop-shadow(1rem 1.6rem 1.4rem rgb(12 34 74 / .34)); }
+#board .hang { position: relative; margin-top: 4.4rem; transform-origin: 50% -4.6rem; transform: translateY(-120vh); transition: transform .46s cubic-bezier(.6, 0, .9, .5); }
 #board[data-open="1"] .hang { transform: none; transition: transform .8s var(--heft); }
 #board[data-open="1"] .slate { animation: swing 2.6s ease-out .12s; transform-origin: 50% -4.6rem; }
 @keyframes swing { 0% { transform: rotateX(-13deg); } 22% { transform: rotateX(8deg); } 44% { transform: rotateX(-4.4deg); } 66% { transform: rotateX(2deg); } 84% { transform: rotateX(-.8deg); } 100% { transform: none; } }
 #board .hang::before, #board .hang::after { content: ""; position: absolute; top: -60vh; height: calc(60vh + 1rem); width: 2rem; background: url("/static/station/art/ui/post.webp") 50% 88% / 100% 620%; }
 #board .hang::before { left: 12%; } #board .hang::after { right: 12%; }
-#board .slate { z-index: 1; padding: 2.3rem 2.4rem 1.7rem; display: flex; flex-direction: column; max-height: calc(100vh - 6rem); border-image: url("/static/station/art/ui/board.webp") 96 fill / 2.4rem; }
+#board .slate { z-index: 1; border-radius: .8rem; box-shadow: 1rem 1.6rem 2.8rem rgb(12 34 74 / .38); padding: 2.3rem 2.4rem 1.7rem; display: flex; flex-direction: column; max-height: calc(100vh - 6rem); border-image: url("/static/station/art/ui/board.webp") 96 fill / var(--s2_4); }
 /* the cast shoes that hold it to the rods */
 #board .slate::before, #board .slate::after { content: ""; position: absolute; z-index: 1; top: -1.15rem; width: 3.8rem; height: 3.6rem; background: url("/static/station/art/ui/clamp.webp") center / contain no-repeat; pointer-events: none; }
 #board .slate::before { left: calc(12% - .75rem); } #board .slate::after { right: calc(12% - 1.05rem); }
@@ -274,10 +289,10 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .sched-sheet { display: flex; flex-direction: column; min-height: 0; } .sched-sheet .band { margin: .9rem 0 1.4rem; flex: none; }
 .sched-board { display: flex; gap: .7rem; overflow: auto; min-height: 0; padding: .3rem .4rem 1rem .2rem; cursor: grab; } .sched-board.dragging { cursor: grabbing; user-select: none; }
 /* a day is an aluminium rail; its name is screwed on at the top and the shows are plates pushed into it */
-.sched-col { flex: 1 0 13.6rem; min-width: 0; position: relative; padding: .5rem .55rem .7rem .5rem; align-self: flex-start; min-height: 100%; border-image: url("/static/station/art/ui/channel.webp") 64 fill / 1.6rem / .12rem; transition: filter .3s; } .sched-col.lit { filter: brightness(1.05) saturate(1.3); } .sched-col.empty-day { flex-basis: 9rem; } .sched-col.today { flex-basis: 17rem; }
-.sched-day { position: sticky; top: .1rem; z-index: 2; display: flex; align-items: center; gap: .5rem; height: 3.1rem; padding: 0 1.35rem; color: #fff; border-image: url("/static/station/art/ui/plate-blue.webp") 40 56 fill / 1rem 1.4rem / .45rem; } .sched-day[role="button"] { cursor: pointer; } .sched-day[role="button"]:hover { filter: brightness(1.08); }
+.sched-col { flex: 1 0 13.6rem; min-width: 0; position: relative; padding: .5rem .55rem .7rem .5rem; align-self: flex-start; min-height: 100%; border-image: url("/static/station/art/ui/channel.webp") 64 fill / var(--s1_6) / var(--s_12); transition: filter .3s; } .sched-col.lit { filter: brightness(1.05) saturate(1.3); } .sched-col.empty-day { flex-basis: 9rem; } .sched-col.today { flex-basis: 17rem; }
+.sched-day { position: sticky; top: .1rem; z-index: 2; display: flex; align-items: center; gap: .5rem; height: 3.1rem; padding: 0 1.35rem; color: #fff; border-image: url("/static/station/art/ui/plate-blue.webp") 40 56 fill / var(--s1) var(--s1_4) / var(--s_45); } .sched-day[role="button"] { cursor: pointer; } .sched-day[role="button"]:hover { filter: brightness(1.08); }
 .sched-col.today .sched-day { border-image-source: url("/static/station/art/ui/plate-pink.webp"); } .sched-day > * { white-space: nowrap; } .d-name { font: 1.65rem/1 var(--brush); } .d-date { font-size: 1rem; } .today-badge { font-size: 1rem; line-height: 1.3; margin-left: auto; background: #fff; color: var(--deep); padding: .06rem .45rem; border-radius: .16rem; } .d-pull { margin-left: auto; font-size: 1.3rem; line-height: 1; } .today-badge + .d-pull { margin-left: 0; }
-.sched-item { position: relative; display: grid; grid-template-columns: 3.7rem 1fr; gap: .45rem .75rem; padding: .7rem .7rem .75rem; margin-top: .5rem; cursor: pointer; border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / 1.4rem / .45rem; animation: slidein .5s var(--out) backwards; animation-delay: calc(.2s + var(--i, 0) * .05s); transition: transform .25s var(--spring), filter .2s; }
+.sched-item { position: relative; display: grid; grid-template-columns: 3.7rem 1fr; gap: .45rem .75rem; padding: .7rem .7rem .75rem; margin-top: .5rem; cursor: pointer; border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / var(--s1_4) / var(--s_45); animation: slidein .5s var(--out) backwards; animation-delay: calc(.2s + var(--i, 0) * .05s); transition: transform .25s var(--spring), filter .2s; }
 @keyframes slidein { from { opacity: 0; transform: translateX(2.4rem); } }
 .steady .sched-item, .steady .now-line { animation: none; }
 .sched-item:hover, .sched-item.xhl { transform: translateY(-.16rem); filter: brightness(1.02) drop-shadow(0 .3rem .25rem rgb(28 44 82 / .25)); }
@@ -293,43 +308,53 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .now-line::before { content: ""; position: absolute; left: 0; top: .15rem; width: 4.1rem; height: 1.65rem; background: url("/static/station/art/ui/car.webp") center / contain no-repeat; }
 .now-line .now-read { font-size: 1.02rem; color: #b91f58; white-space: nowrap; }
 .now-line::after { content: ""; flex: 1; min-width: .4rem; height: .16rem; background: var(--deep); }
-.sched-foot { display: flex; justify-content: space-between; color: var(--mute); font-size: 1.02rem; margin-top: .3rem; }
+/* they run out under a bar of drawn aluminium */
+.sched-foot::before { content: ""; position: absolute; left: -.6rem; right: -.6rem; top: -1.45rem; height: 2rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/rail.webp") 0 40 fill / 0 var(--s1); pointer-events: none; }
+.sched-foot { position: relative; z-index: 3; padding-top: .55rem; display: flex; justify-content: space-between; color: var(--mute); font-size: 1.02rem; margin-top: .3rem; }
 .indexline { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.8rem; padding-top: .9rem; order: 3; } .sched-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; } .indexline .lab, .sched-toggle { font-size: 1.06rem; color: var(--navy); }
 .sched-toggle { display: flex; align-items: center; gap: .6rem; margin-left: auto; } .sched-toggle .track { width: 3.6rem; height: 2rem; position: relative; } .sched-toggle .track::before { content: ""; position: absolute; inset: -.4rem; background: url("/static/station/art/ui/switch.webp") center / 100% 100%; } .sched-toggle.on .track::before { background-image: url("/static/station/art/ui/switch-on.webp"); }
 .sched-toggle .knob { position: absolute; left: -.1rem; top: -.1rem; width: 2.4rem; height: 2.4rem; background: url("/static/station/art/ui/ball.webp") center / contain no-repeat; transition: left .3s var(--spring); } .sched-toggle.on .knob { left: 1.5rem; }
 
 /* ------------------------------------------------------------------ steel cabinets that turn out from the pole of days */
-.arm { right: 10.4rem; perspective: 90rem; } .arm .slate { transform-origin: calc(100% + 7rem) 50%; transform: rotateY(-82deg); opacity: 0; transition: transform .32s ease-in, opacity .2s .12s; padding: 2rem 2.1rem 2rem; border-image: url("/static/station/art/ui/cabinet.webp") 80 fill / 2rem; filter: drop-shadow(1rem 1.4rem 1.2rem rgb(12 34 74 / .34)); }
+/* --pole is how far the middle of the pole is from the right edge, --hold how far down the cabinet the arm has to sit to
+   reach the bare timber between two signs; the page asks the station when a cabinet comes out */
+.arm { right: calc(var(--pole, 6.6rem) + 4.4rem); perspective: 90rem; } .arm .slate { transform-origin: calc(100% + 4.4rem) 50%; transform: rotateY(-82deg); opacity: 0; transition: transform .32s ease-in, opacity .2s .12s; padding: 2rem 2.1rem 2rem; border-image: url("/static/station/art/ui/cabinet.webp") 80 fill / var(--s2); border-radius: .7rem; box-shadow: 1rem 1.4rem 2.4rem rgb(12 34 74 / .38); }
 .arm[data-open="1"] .slate { transform: rotateY(-3deg); opacity: 1; transition: transform .75s var(--heft), opacity .12s; }
-.arm .slate::before { content: ""; position: absolute; left: calc(100% - .3rem); top: 2.1rem; width: 7.4rem; height: 2.6rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/pipe.webp") 0 88 fill / 0 2.2rem; z-index: -1; }
+.arm .slate::before { content: ""; position: absolute; left: calc(100% - .3rem); top: calc(var(--hold, 3.4rem) - 1.3rem); width: 5.4rem; height: 2.6rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/pipe.webp") 0 88 fill / 0 var(--s2_2); z-index: -1; filter: drop-shadow(.3rem .5rem .4rem rgb(12 34 74 / .4)); }
 .arm h2 { font: 2.3rem/1 var(--brush); color: var(--navy); letter-spacing: .2rem; } .arm .band { margin: 1rem -.6rem 1.3rem; }
 .arm h4 { font: 1.4rem/1.2 var(--brush); color: var(--navy); margin: 1.5rem 0 .7rem; }
-#find { top: calc(50vh + 15.6rem * .9); width: 32rem; } #find .slate { padding: 1.7rem 1.9rem; display: flex; gap: 1rem; align-items: center; } #find .slate::before { top: 1.6rem; } #find input { font-size: 1.4rem; } #find .n { font-size: 1.1rem; color: var(--deep); white-space: nowrap; } #find .n:empty { display: none; }
-#sort { bottom: 5.4rem; width: 33rem; } #sort .slate::before { top: auto; bottom: 12rem; }
+#find { top: calc(var(--bare, 58vh) - 2.9rem); width: 32rem; } #find .slate { padding: 1.7rem 1.9rem; display: flex; gap: 1rem; align-items: center; } #find input { font-size: 1.4rem; } #find .n { font-size: 1.1rem; color: var(--deep); white-space: nowrap; } #find .n:empty { display: none; }
+#sort { bottom: 5.4rem; width: 33rem; } #sort .slate::before { top: auto; bottom: calc(var(--hold, 12rem) - 1.3rem); }
 .sortkeys, .cours { display: flex; flex-wrap: wrap; gap: .6rem; } .cours { max-height: 15rem; overflow: auto; padding: .3rem .3rem .5rem; margin: 0 -.3rem; } .sortk .ar { margin-left: .35rem; }
-#settings { top: 1.6rem; width: 39rem; } #settings .slate { max-height: calc(100vh - 3.2rem); display: flex; flex-direction: column; } #settings .slate::before { top: auto; bottom: 7rem; }
+#settings { top: 1.6rem; width: 39rem; } #settings .slate { max-height: calc(100vh - 3.2rem); display: flex; flex-direction: column; }
 .drawer-body { overflow: auto; min-height: 0; margin: 0 -.5rem; padding: 0 .5rem .5rem; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .75rem; font-size: 1.14rem; } .set-row:first-child { margin-top: .2rem; } .kbd-text { color: var(--mute); font-size: 1.02rem; line-height: 1.7; }
 /* the volume: a turned knob in a slot */
 .vol { width: 15rem; height: 2.4rem; margin: 0; background: none; cursor: pointer; -webkit-appearance: none; appearance: none; border: 0; }
-.vol::-webkit-slider-runnable-track { height: .9rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/groove.webp") 0 48 fill / 0 1.2rem / .55rem .3rem; background: linear-gradient(var(--sky) 0 0) .2rem 50% / calc(var(--v, .6) * (100% - .4rem)) .34rem no-repeat; }
-.vol::-moz-range-track { height: .9rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/groove.webp") 0 48 fill / 0 1.2rem / .55rem .3rem; }
+.vol::-webkit-slider-runnable-track { height: .9rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/groove.webp") 0 48 fill / 0 var(--s1_2) / var(--s_55) var(--s_3); background: linear-gradient(var(--sky) 0 0) .2rem 50% / calc(var(--v, .6) * (100% - .4rem)) .34rem no-repeat; }
+.vol::-moz-range-track { height: .9rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/groove.webp") 0 48 fill / 0 var(--s1_2) / var(--s_55) var(--s_3); }
 .vol::-webkit-slider-thumb { -webkit-appearance: none; width: 3.2rem; height: 3.2rem; margin-top: -1.05rem; background: url("/static/station/art/ui/knob.webp") center / contain no-repeat; }
 .vol::-moz-range-thumb { width: 3.2rem; height: 3.2rem; border: 0; background: url("/static/station/art/ui/knob.webp") center / contain no-repeat; }
-.prio { display: flex; flex-wrap: wrap; gap: .6rem; } .chip { font-size: 1.06rem; } .prio .chip { padding: .5rem .8rem; color: var(--navy); border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / 1.2rem / .39rem; } .prio .chip b { font-weight: inherit; color: var(--deep); margin-right: .4rem; } .prio .chip.warn { color: #7a4f05; }
+.prio { display: flex; flex-wrap: wrap; gap: .6rem; } .chip { font-size: 1.06rem; } .prio .chip { padding: .5rem .8rem; color: var(--navy); border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / var(--s1_2) / var(--s_39); } .prio .chip b { font-weight: inherit; color: var(--deep); margin-right: .4rem; } .prio .chip.warn { color: #7a4f05; }
 /* a small dark display let into the steel */
 .logs { display: none; } .logs.open { display: block; margin-top: 1rem; max-height: 19rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .98rem/1.5 ui-monospace, Consolas, var(--hand), monospace; color: #cfe9ff; background: linear-gradient(160deg, #1b2c4a, #0f1c33); border-radius: .3rem; padding: .9rem 1.1rem; box-shadow: 0 0 0 .16rem #c5cdd8, 0 .06rem 0 .2rem #fff, inset .2rem .4rem .7rem rgb(0 0 0 / .7); }
 
 /* ------------------------------------------------------------------ the duty room and the notices: cork boards in wooden frames */
-.desk, .stack { background: linear-gradient(#8a6343 0 0) 50% 0 / 100% 1.2rem no-repeat, linear-gradient(#8a6343 0 0) 50% 100% / 100% 1.2rem no-repeat, linear-gradient(#8a6343 0 0) 0 / 1.2rem 100% no-repeat, linear-gradient(#8a6343 0 0) 100% / 1.2rem 100% no-repeat, url("/static/station/art/ui/cork.webp") 0 0 / 18rem; border-radius: .3rem; border-image: url("/static/station/art/ui/wood.webp") 104 / 2.6rem; filter: drop-shadow(1rem 1.6rem 1.4rem rgb(12 34 74 / .38)); transform: translateY(-120vh) rotate(-1.4deg); transition: transform .44s cubic-bezier(.6, 0, .9, .5); }
+.desk, .stack { background: linear-gradient(#8a6343 0 0) 50% 0 / 100% 1.2rem no-repeat, linear-gradient(#8a6343 0 0) 50% 100% / 100% 1.2rem no-repeat, linear-gradient(#8a6343 0 0) 0 / 1.2rem 100% no-repeat, linear-gradient(#8a6343 0 0) 100% / 1.2rem 100% no-repeat, url("/static/station/art/ui/cork.webp") 0 0 / 18rem; border-radius: .3rem; border-image: url("/static/station/art/ui/wood.webp") 104 / var(--s2_6); box-shadow: 1rem 1.6rem 2.8rem rgb(12 34 74 / .42); transform: translateY(-120vh) rotate(-1.4deg); transition: transform .44s cubic-bezier(.6, 0, .9, .5); }
 [data-open="1"] > .desk, [data-open="1"] > .stack { transform: none; transition: transform .8s var(--heft); }
 #desk { inset: 0; overflow: hidden auto; padding: 2.4rem 11rem 2.4rem 3rem; display: grid; align-content: safe center; justify-content: center; }
 .desk { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 27rem)); gap: 1.7rem; align-items: start; padding: 3.1rem 2.9rem 3rem; } .desk > div { display: grid; gap: 2.6rem; }
 /* every sheet hangs from its clip and still sways when the board has come to rest */
-.deskpanel { padding: 1.5rem 1.4rem 1.3rem; border-image: url("/static/station/art/ui/sheet.webp") 96 fill / 2.4rem / 1rem; transform-origin: 50% 0; }
+.deskpanel { padding: 1.5rem 1.4rem 1.3rem; border-image: url("/static/station/art/ui/sheet.webp") 96 fill / var(--s2_4) / var(--s1); transform-origin: 50% 0; }
 .deskpanel::before { content: ""; position: absolute; z-index: 1; left: 50%; top: -1.75rem; width: 5rem; height: 2.83rem; margin-left: -2.45rem; background: url("/static/station/art/ui/clip.webp") center / contain no-repeat; pointer-events: none; }
 [data-open="1"] .deskpanel { animation: sway 1.5s ease-out calc(.3s + var(--k, 0) * .05s) backwards; }
 @keyframes sway { 0% { transform: rotate(0); } 18% { transform: perspective(60rem) rotate(1.1deg) rotateX(-9deg); } 42% { transform: perspective(60rem) rotate(-.8deg) rotateX(4deg); } 68% { transform: perspective(60rem) rotate(.35deg) rotateX(-1.5deg); } 100% { transform: none; } }
+/* no two sheets hang alike. Close by, the paper shows its fibres and the fold it was carried in. */
+.deskpanel, .premiere, .unfiled, .fault { isolation: isolate; rotate: var(--tilt, 0deg); }
+.deskpanel::after, .premiere::after, .unfiled::after { content: ""; position: absolute; z-index: -1; inset: .06rem; pointer-events: none; background: linear-gradient(rgb(28 44 82 / 0) calc(50% - 2.2rem), rgb(28 44 82 / .045) calc(50% - .06rem), rgb(255 255 255 / .95) 50%, rgb(28 44 82 / .07) calc(50% + .07rem), rgb(28 44 82 / 0) calc(50% + 1.4rem)), url("/static/station/art/ui/fibre.webp") 0 0 / 15rem, linear-gradient(168deg, rgb(255 255 255 / 0) 40%, rgb(150 128 92 / .07)); }
+.premiere::after, .unfiled::after { background: linear-gradient(90deg, rgb(28 44 82 / 0) calc(38% - 2.2rem), rgb(28 44 82 / .045) calc(38% - .06rem), rgb(255 255 255 / .95) 38%, rgb(28 44 82 / .07) calc(38% + .07rem), rgb(28 44 82 / 0) calc(38% + 1.4rem)), url("/static/station/art/ui/fibre.webp") 4rem 2rem / 15rem; }
+.desk > :nth-child(1) > :nth-child(1) { --tilt: -.45deg; } .desk > :nth-child(1) > :nth-child(2) { --tilt: .35deg; } .desk > :nth-child(2) > :nth-child(1) { --tilt: .25deg; } .desk > :nth-child(2) > :nth-child(2) { --tilt: -.3deg; } .desk > :nth-child(3) > :nth-child(1) { --tilt: -.2deg; } .desk > :nth-child(3) > :nth-child(2) { --tilt: .5deg; }
+.heap > :nth-child(odd) { --tilt: -.25deg; } .heap > :nth-child(even) { --tilt: .3deg; } #unresolveds > :nth-child(odd) { --tilt: .22deg; } #helds > :nth-child(odd) { --tilt: -.35deg; }
 .desk > :nth-child(1) > :nth-child(2) { --k: 1; } .desk > :nth-child(2) > * { --k: 1; } .desk > :nth-child(2) > :nth-child(2) { --k: 2; } .desk > :nth-child(3) > * { --k: 2; } .desk > :nth-child(3) > :nth-child(2) { --k: 3; }
 .deskpanel h3 { font: 1.75rem/1 var(--brush); color: var(--navy); padding-bottom: .55rem; margin: 0 0 .75rem; border-bottom: .26rem solid var(--sky); position: relative; } .deskpanel h3::after { content: ""; position: absolute; right: 0; bottom: -.52rem; width: 2rem; height: .78rem; background: #ee5e90; } .qtotal { font: 1.1rem var(--hand); color: var(--deep); margin-left: .5rem; }
 .clocks { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; text-align: center; } .clock svg { width: 9rem; height: 9rem; margin: 0 auto; display: block; overflow: visible; position: relative; } .clock { position: relative; } .clock::before { content: ""; position: absolute; left: calc(50% - 4.91rem); top: -.41rem; width: 10.8rem; height: 10.8rem; background: url("/static/station/art/ui/clock.webp") center / contain no-repeat; } .clock .tick { stroke: #8ea1bf; stroke-width: 1; } .clock .tick.h { stroke: var(--navy); stroke-width: 2.6; } .clock .hh, .clock .mh, .clock .sh { filter: drop-shadow(1px 1.6px .8px rgb(28 44 82 / .4)); } .clock .hh, .clock .mh { stroke: var(--navy); stroke-width: 4.6; } .clock .mh { stroke-width: 3; } .clock .sh { stroke: var(--deep); stroke-width: 1.3; transition: transform .2s cubic-bezier(.3, 2.2, .5, 1); transform-origin: 50px 50px; } .clock .pin { fill: var(--deep); } .cl { font: 1.6rem/1.1 var(--hand); color: var(--navy); font-variant-numeric: tabular-nums; } .cz { color: var(--mute); font-size: 1.04rem; }
@@ -348,7 +373,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 
 #notices { inset: 0; overflow: hidden auto; padding: 3rem 11rem 3rem 3rem; display: grid; align-content: safe center; justify-content: center; } #notices .heap { display: grid; gap: 1.4rem; } #notices .heap:empty { display: none; } #notices .stack { position: relative; width: 66rem; max-width: 100%; display: grid; gap: 1.4rem; padding: 3rem 3rem 3.1rem; }
 /* each notice is a slip held by one pin; the pin says what kind it is, and so does the printed mark */
-.premiere, .unfiled, .fault { position: relative; display: flex; align-items: center; gap: 1.3rem; padding: 1.2rem 1.5rem 1.1rem 1.6rem; border-image: url("/static/station/art/ui/slip.webp") 96 fill / 2.4rem / 1rem; transform-origin: 50% 0; }
+.premiere, .unfiled, .fault { position: relative; display: flex; align-items: center; gap: 1.3rem; padding: 1.2rem 1.5rem 1.1rem 1.6rem; border-image: url("/static/station/art/ui/slip.webp") 96 fill / var(--s2_4) / var(--s1); transform-origin: 50% 0; }
 [data-open="1"] .premiere, [data-open="1"] .unfiled, [data-open="1"] .fault { animation: sway 1.3s ease-out calc(.3s + var(--i, 0) * .06s) backwards; }
 .premiere::before, .unfiled::before, .fault::before { content: ""; position: absolute; z-index: 1; left: 50%; top: -.8rem; width: 2.6rem; height: 2.6rem; margin-left: -1.04rem; background: url("/static/station/art/ui/pin-pink.webp") center / contain no-repeat; pointer-events: none; } .premiere.completed::before { background-image: url("/static/station/art/ui/pin-green.webp"); } .premiere.unresolved::before, .unfiled::before { background-image: url("/static/station/art/ui/pin-yellow.webp"); } .fault::before { background-image: url("/static/station/art/ui/pin-red.webp"); } #nonotice::before { background-image: url("/static/station/art/ui/pin-blue.webp"); }
 #nonotice { padding: 2rem; justify-content: center; font-size: 1.3rem; color: var(--navy); }
@@ -360,7 +385,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .faultbar { display: grid; gap: .3rem; padding: .8rem 1rem; border-radius: .1rem; background: url("/static/station/art/ui/fibre.webp") 0 0 / 18rem, #ffdfe2; color: #821a26; font-size: 1.05rem; box-shadow: .1rem .16rem .22rem rgb(28 44 82 / .32); }
 
 /* ------------------------------------------------------------------ announcements: a small enamelled sign */
-#toast, .stale { position: fixed; z-index: 80; left: 50%; bottom: 2rem; max-width: min(52rem, 100vw - 3rem); padding: 1.15rem 1.9rem 1.15rem 4rem; color: var(--navy); font-size: 1.2rem; border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / 1.8rem / .6rem; filter: drop-shadow(.6rem 1rem .9rem rgb(12 34 74 / .34)); transform: translate(-50%, 9rem) rotate(-1.5deg); opacity: 0; pointer-events: none; transition: transform .28s ease-in, opacity .28s; }
+#toast, .stale { position: fixed; z-index: 80; left: 50%; bottom: 2rem; max-width: min(52rem, 100vw - 3rem); padding: 1.15rem 1.9rem 1.15rem 4rem; color: var(--navy); font-size: 1.2rem; border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / var(--s1_8) / var(--s_6); filter: drop-shadow(.6rem 1rem .9rem rgb(12 34 74 / .34)); transform: translate(-50%, 9rem) rotate(-1.5deg); opacity: 0; pointer-events: none; transition: transform .28s ease-in, opacity .28s; }
 #toast.show { transform: translate(-50%, 0); opacity: 1; transition: transform .55s var(--heft), opacity .15s; }
 #toast::before, .stale::before { content: ""; position: absolute; left: 1.25rem; top: 50%; width: 2.5rem; height: 2.5rem; margin-top: -1.2rem; background: url("/static/station/art/ui/stud-here.webp") center / contain no-repeat; }
 .stale { bottom: auto; top: 1.6rem; display: flex; align-items: center; gap: 1.4rem; transform: translateX(-50%); opacity: 1; pointer-events: auto; }
@@ -375,7 +400,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 /* The stops as a line on a station sign, the week under it, and the pole's
    boards laid along the bottom edge where a thumb reaches them. */
 .plain #plain { padding-bottom: 8.5rem; }
-.plain .stops, .plain .week { border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / 1.8rem / .6rem; margin: 0 auto; max-width: 46rem; display: flex; justify-content: space-around; padding: .7rem .6rem; }
+.plain .stops, .plain .week { border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / var(--s1_8) / var(--s_6); margin: 0 auto; max-width: 46rem; display: flex; justify-content: space-around; padding: .7rem .6rem; }
 .plain .stops { flex-wrap: wrap; gap: .3rem; }
 .plain .week { margin-top: .5rem; margin-bottom: 1.6rem; }
 .plain .stops .btn { border-image: none; background: none; color: var(--navy); padding: .4rem .55rem; } .plain .stops .btn[aria-pressed="true"] { font: 1.9rem/1 var(--brush); color: var(--deep); padding: 0 .55rem; align-self: center; }
@@ -383,10 +408,10 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 .plain .week .btn { padding: .5rem .6rem; }
 .plain .tools { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; padding: 1rem .8rem 1.1rem; background: linear-gradient(#eef2f6, #d5dde6); border-top: .16rem solid #fff; box-shadow: 0 -.1rem 0 #a4b2c4, 0 -.6rem 1.2rem rgb(12 34 74 / .3); }
 .plain #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1.4rem 1.1rem; }
-.plain .unit { position: relative; display: flex; flex-direction: column; align-self: start; padding: .5rem .5rem .6rem; border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / 1.4rem / .45rem; text-align: center; transition: transform .3s var(--spring); } .plain .unit:hover { transform: translateY(-.4rem); }
+.plain .unit { position: relative; display: flex; flex-direction: column; align-self: start; padding: .5rem .5rem .6rem; border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / var(--s1_4) / var(--s_45); text-align: center; transition: transform .3s var(--spring); } .plain .unit:hover { transform: translateY(-.4rem); }
 .plain .unit .ucover { display: block; aspect-ratio: 142 / 193; border-radius: .3rem; overflow: hidden; background: linear-gradient(#2f93ee, #a9e0ff 62%, #ffe3ee); border-bottom: .3rem solid var(--sky); } .plain .unit img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.plain .ulabel { display: block; font: 1.3rem/1.2 var(--brush); color: var(--navy); margin-top: .5rem; } .plain .upip { position: absolute; right: -.4rem; top: -.5rem; color: #fff; border: 0 solid transparent; border-image: url("/static/station/art/ui/plate-tag.webp") 44 fill / 1.1rem / .4rem; padding: .25rem .7rem; font-size: 1rem; } .plain .upip.wait { border-image-source: url("/static/station/art/ui/plate-blue.webp"); } .plain .upip.none { filter: grayscale(1); }
-.plain .empty { grid-column: 1 / -1; justify-self: center; font-size: 1.2rem; border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / 1.8rem / .6rem; padding: 1.2rem 1.6rem; }
+.plain .ulabel { display: block; font: 1.3rem/1.2 var(--brush); color: var(--navy); margin-top: .5rem; } .plain .upip { position: absolute; right: -.4rem; top: -.5rem; color: #fff; border: 0 solid transparent; border-image: url("/static/station/art/ui/plate-tag.webp") 44 fill / var(--s1_1) / var(--s_4); padding: .25rem .7rem; font-size: 1rem; } .plain .upip.wait { border-image-source: url("/static/station/art/ui/plate-blue.webp"); } .plain .upip.none { filter: grayscale(1); }
+.plain .empty { grid-column: 1 / -1; justify-self: center; font-size: 1.2rem; border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / var(--s1_8) / var(--s_6); padding: 1.2rem 1.6rem; }
 
 @media (max-width: 900px) {
   html { font-size: 14px; }
@@ -394,11 +419,21 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   .btn, .gpick-btn, .seg button, .fchip, .gopt { min-height: 44px; } .btn, .btn.small, .gpick-btn { padding-top: 0; padding-bottom: 0; line-height: 44px; } .btn:active, .btn.small:active { padding-top: .1rem; padding-bottom: 0; }
   #cardsheet { width: calc(100vw - 1.6rem); } #cardsheet .card { --k: .62; padding: 1.2rem 1.1rem 1.1rem; max-height: calc(100dvh - 5rem); } #cardsheet .leaf { display: block; overflow: hidden auto; padding: .9rem .7rem .6rem; } #cardsheet .cover { height: 20rem; width: 14.6rem; margin: 0 auto; } #cardsheet .side::before { left: calc(50% - 7.2rem); } #cardsheet .side::after { right: calc(50% - 7.9rem); }
   .card-body { overflow: visible; margin: 1.6rem 0 0; padding: 0; } .murl { flex-wrap: wrap; } .murl input { flex-basis: 100%; }
-  #board { width: calc(100vw - 1.2rem); } #board .hang { margin-top: 3.4rem; } #board .slate { padding: 1.9rem 1.5rem 1.4rem; max-height: calc(100dvh - 4.6rem); border-image-width: 1.8rem; } .sched-masthead h4 { font-size: 2.2rem; letter-spacing: .1rem; white-space: nowrap; } .mh-meta { font-size: 1rem; text-align: right; } .mh-meta { margin-right: 1.6rem; } #board-body { overflow: auto; } .sched-sheet { flex: none; } .sched-board { max-height: 66vh; } .sched-foot { flex-wrap: wrap; }
-  .desk { grid-template-columns: minmax(0, 1fr); gap: 2.6rem; } .desk, #notices .stack { padding: 3rem 1.9rem 2.2rem; border-image-width: 1.9rem; } #desk, #notices { padding: 1.6rem .8rem 2rem; align-content: start; justify-content: stretch; } .deskpanel { padding: 1.4rem 1.2rem 1.2rem; }
+  #board { width: calc(100vw - 1.2rem); } #board .hang { margin-top: 3.4rem; } #board .slate { padding: 1.9rem 1.5rem 1.9rem; max-height: calc(100dvh - 4.6rem); border-image-width: var(--s1_8); } .sched-masthead h4 { font-size: 2.2rem; letter-spacing: .1rem; white-space: nowrap; } .mh-meta { font-size: 1rem; text-align: right; } .mh-meta { margin-right: 1.6rem; } #board .slate { height: calc(100dvh - 4.6rem); } #board-body, .sched-sheet { flex: 1 1 auto; } .sched-board { flex: 1 1 0; } .air > b { width: 52rem; height: 37rem; left: -5rem; top: -4rem; } .card > .air::before { background-size: auto 100%; background-position: 38% 0; }
+  /* the filters keep to two rows: the parts of the day slide sideways */
+  .indexline { gap: .2rem 1rem; padding-top: .5rem; flex: none; } .sched-toggle { order: 1; margin: 0; min-height: 44px; flex: none; } .bandbar { order: 2; flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; padding: .2rem 1.4rem .4rem .1rem; -webkit-mask: linear-gradient(90deg, #000 calc(100% - 1.6rem), transparent); mask: linear-gradient(90deg, #000 calc(100% - 1.6rem), transparent); } .bandbar > * { flex: none; }
+  .desk { grid-template-columns: minmax(0, 1fr); gap: 2.6rem; } .desk, #notices .stack { padding: 3rem 1.9rem 2.2rem; border-image-width: var(--s1_9); } #desk, #notices { padding: 1.6rem .8rem 2rem; align-content: start; justify-content: stretch; } .deskpanel { padding: 1.4rem 1.2rem 1.2rem; }
   .arm { right: .9rem; left: .9rem; width: auto !important; top: 1.4rem !important; bottom: auto !important; } .arm .slate { padding: 1.9rem 1.7rem 1.7rem; } .arm .slate::before { display: none; } .arm .band { margin-left: 0; margin-right: 0; } .set-row { flex-wrap: wrap; gap: .4rem 1rem; } .vol { height: 44px; }
   #notices, #notices .stack, #notices .heap { grid-template-columns: minmax(0, 1fr); } #notices .stack { width: auto; }
   .premiere, .unfiled-row, .unfiled-head { flex-wrap: wrap; } .premiere { row-gap: .9rem; } .pbody { flex-basis: 12rem; } .lpaste { flex-wrap: wrap; } .lpaste input { flex-basis: 100%; }
+}
+/* a phone on its side: wide but low, so things stand beside each other and the frames take less */
+@media (max-width: 960px) and (max-height: 500px) {
+  html { font-size: 13px; }
+  #cardsheet .card { max-height: calc(100dvh - 3.4rem); } #cardsheet .leaf { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 2rem; } #cardsheet .side { position: sticky; top: 0; } #cardsheet .cover { height: 15.4rem; width: 11.4rem; } #cardsheet .side::before { left: .2rem; } #cardsheet .side::after { right: .1rem; } .card-body { margin: 0; }
+  #board .hang { margin-top: 1.9rem; } #board .slate { height: calc(100dvh - 2.8rem); max-height: none; padding: 1.4rem 1.5rem 1.2rem; } .sched-masthead h4 { font-size: 1.7rem; } .sched-sheet .band { margin: .3rem 0 .5rem; } .sched-foot { margin-top: 0; padding-top: 0; height: .5rem; } .sched-foot > * { display: none; } .indexline { flex-wrap: nowrap; padding-top: .2rem; }
+  .desk { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem; } .desk > :nth-child(3) { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem; align-items: start; }
+  .arm { width: min(34rem, calc(100vw - 1.8rem)) !important; left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
@@ -496,8 +531,10 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 <div class="panel" id="board" data-open="0" role="dialog" aria-modal="true" aria-labelledby="board-h" inert>
   <h2 id="board-h" class="sr-only" data-i18n="schedSheet"></h2>
   <div class="hang"><div class="slate" id="board-slate">
+    <i class="glaze"></i>
     <button class="shut" onclick="closeDrawers()">✕</button>
     <div id="board-body"></div>
+    <i class="air" aria-hidden="true"><b></b></i>
   </div></div>
 </div>
 
@@ -505,23 +542,28 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 <div class="panel arm" id="find" data-open="0" role="dialog" aria-modal="true" aria-labelledby="find-h" inert>
   <h2 id="find-h" class="sr-only" data-i18n="search"></h2>
   <div class="slate">
+    <i class="glaze"></i>
     <button class="shut" onclick="closeDrawers()">✕</button>
     <input id="search" type="search" autocomplete="off" oninput="pageNo = 0; renderCards()">
     <span class="n" id="find-n" role="status"></span>
+    <i class="air" aria-hidden="true"><b></b></i>
   </div>
 </div>
 
 <div class="panel arm" id="sort" data-open="0" role="dialog" aria-modal="true" aria-labelledby="sort-h" inert>
   <div class="slate">
+    <i class="glaze"></i>
     <button class="shut" onclick="closeDrawers()">✕</button>
     <h2 id="sort-h" data-i18n="sortHead"></h2>
     <div class="band"></div>
     <div id="sort-body"></div>
+    <i class="air" aria-hidden="true"><b></b></i>
   </div>
 </div>
 
 <div class="panel arm" id="settings" data-open="0" role="dialog" aria-modal="true" aria-labelledby="set-h" inert>
   <div class="slate">
+    <i class="glaze"></i>
     <button class="shut" onclick="closeDrawers()">✕</button>
     <h2 id="set-h" data-i18n="settings"></h2>
     <div class="band"></div>
@@ -569,6 +611,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
       <button class="btn ghost small" id="logbtn" onclick="toggleLogs()" aria-expanded="false" aria-controls="logs"></button>
       <div class="logs" id="logs" role="log" tabindex="0"></div>
     </div>
+    <i class="air" aria-hidden="true"><b></b></i>
   </div>
 </div>
 
@@ -590,6 +633,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
       <section class="deskpanel"><h3 data-i18n="machineHead"></h3><div id="machine"></div></section>
       <section class="deskpanel"><h3 data-i18n="censusHead"></h3><div id="census"></div></section>
     </div>
+    <i class="air" aria-hidden="true"><b></b></i>
     <button class="shut" onclick="closeDrawers()">✕</button>
   </div>
 </div>
@@ -606,6 +650,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
     <div class="heap" id="unresolveds"></div>
     <div class="heap" id="helds"></div>
     <div class="premiere" id="nonotice" data-i18n="noNotices"></div>
+    <i class="air" aria-hidden="true"><b></b></i>
   </div>
 </div>
 
@@ -1985,7 +2030,7 @@ function card(show, watching) {
       ${watching && show.rule && show.rule.mikan_id ? kwBox(show) : ""}
       ${show.no_mikan ? noMikanBox(show.bgm_id) : boundBox(show)}
     </div>
-  </div></div>`;
+  </div><i class="air" aria-hidden="true"><b></b></i></div>`;
 }
 
 // The brush face has the simplified characters and nothing else. A title with
@@ -2085,7 +2130,17 @@ function showPanel(id) {
   d.dataset.open = "1";
   $("plain").inert = true;
   document.body.classList.add("drawer-open");
-  window.Station?.approach(true);
+  // A cabinet hangs on the pole at the right, so the view stays where it is; for the others it takes a step nearer.
+  const arm = d.classList.contains("arm");
+  if (arm && window.Station?.pole) {
+    const { right, bare } = window.Station.pole();
+    d.style.setProperty("--pole", right + "px");
+    d.style.setProperty("--bare", bare + "px");
+    // the sorting cabinet stands on its foot and grows upwards, so its arm is measured from there
+    const low = id === "sort" ? d.offsetTop + d.offsetHeight - bare : 0;
+    d.style.setProperty("--hold", (low || bare - d.offsetTop) + "px");
+  }
+  window.Station?.approach(!arm);
   if (id === "cardsheet") sfx("caseopen");
   else sfx("panel", { kind: HUNG[id] });
   window.__bed?.({ clock: id === "desk" ? 0.9 : 0 });

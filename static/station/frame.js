@@ -9,7 +9,7 @@ import './line.js';
 import './nature.js';
 import './stop.js';
 import './train.js';
-import { update, printed, sheet } from './signs.js';
+import { update, printed, sheet, pole } from './signs.js';
 import { RIGS, weld } from './rig.js';
 import { point } from './touch.js';
 import { approach, away } from './arrive.js';
@@ -82,6 +82,13 @@ const Station = {
   },
   point,
   approach,
+  // where the cabinets are clamped to the pole of days, in pixels: how far its middle is from the right edge, and how
+  // far down it is bare
+  pole: () => {
+    const p = pole.stands.clone().project(cam),
+      q = pole.gap.clone().project(cam);
+    return { right: (1 - p.x) * 0.5 * innerWidth, bare: (1 - q.y) * 0.5 * innerHeight };
+  },
 };
 // for a bench: with ?t=<seconds> nothing moves by itself, and this walks the station to a moment and draws it
 window.__draw = (t) => {

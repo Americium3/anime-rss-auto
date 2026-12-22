@@ -852,6 +852,9 @@ const pole = { days: [] };
     all = new THREE.Group(),
     P = at(X0, 450, D);
   scene.add(all);
+  // the page's cabinets hold on to it in the gap between the last day and the timetable
+  pole.stands = new THREE.Vector3(P.x, P.y, P.z - 38 * U);
+  pole.gap = at(X0, 533, D);
   // a round timber that has been out in the weather for years, held by a steel band behind every sign
   const wood = new Bag(),
     HP = 6.2,
@@ -1149,4 +1152,4 @@ export const update = (m) => {
 // everything a first look needs has been printed
 export const printed = () =>
   focus.cover.inked && views.inked && slots.every((s) => !s.on || s.b.inked);
-export { focus, slots, hot, sheet };
+export { focus, slots, hot, sheet, pole };
