@@ -139,6 +139,8 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .drawer-open .scrim { opacity: 1; pointer-events: auto; -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
 /* the boards on the platform are the answer to a search, so they stay clear and can be pressed */
 .finding .scrim { opacity: 0; pointer-events: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* on the plain page too, though there a press beside the plate still only puts it away */
+.plain:has(#find[data-open="1"]) .scrim { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .card, .deskpanel, .slate { position: relative; }
 
 .panel { position: fixed; z-index: 30; visibility: hidden; transition: visibility 0s .45s; }
@@ -421,6 +423,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 .plain .stops .btn { border-image: none; background: none; color: var(--navy); padding: .4rem .55rem; } .plain .stops .btn[aria-pressed="true"] { font: 1.9rem/1 var(--brush); color: var(--deep); padding: 0 .55rem; align-self: center; }
 .plain .stops b { font: 1.2rem/1 var(--hand); }
 .plain .week .btn { padding: .5rem .6rem; }
+.plain #toast { bottom: 6.4rem; }
 .plain .tools { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; padding: 1rem .8rem 1.1rem; background: linear-gradient(#eef2f6, #d5dde6); border-top: .16rem solid #fff; box-shadow: 0 -.1rem 0 #a4b2c4, 0 -.6rem 1.2rem rgb(12 34 74 / .3); }
 .plain #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1.4rem 1.1rem; }
 .plain .unit { position: relative; display: flex; flex-direction: column; align-self: start; padding: .5rem .5rem .6rem; border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / var(--s1_4) / var(--s_45); text-align: center; transition: transform .3s var(--spring); } .plain .unit:hover { transform: translateY(-.4rem); }
@@ -428,6 +431,10 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 .plain .ulabel { display: block; font: 1.3rem/1.2 var(--brush); color: var(--navy); margin-top: .5rem; } .plain .upip { position: absolute; right: -.4rem; top: -.5rem; color: #fff; border: 0 solid transparent; border-image: url("/static/station/art/ui/plate-tag.webp") 44 fill / var(--s1_1) / var(--s_4); padding: .25rem .7rem; font-size: 1rem; } .plain .upip.wait { border-image-source: url("/static/station/art/ui/plate-blue.webp"); } .plain .upip.none { filter: grayscale(1); }
 .plain .empty { grid-column: 1 / -1; justify-self: center; font-size: 1.2rem; border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / var(--s1_8) / var(--s_6); padding: 1.2rem 1.6rem; }
 
+@media (max-width: 700px) {
+  .plain .week { padding: .7rem .2rem; } .plain .week .btn { flex: 1 1 0; min-width: 0; padding: .5rem 0; text-align: center; }
+  .plain #plain { padding-bottom: 14rem; } .plain #toast { bottom: 13.6rem; }
+}
 @media (max-width: 900px) {
   html { font-size: calc(14px + 9.8px * (var(--ui) - 1)); }
   .shut { top: -.7rem; right: -.1rem; } #desk > .shut, #notices > .shut { margin: -.7rem -.1rem 0 0; } #cardsheet { --room: 0px; }
@@ -2647,6 +2654,12 @@ function emptyWords() {
   return watchWeekday !== "all" ? t("noMatchDay", t("days")[+watchWeekday]) : t("nothingHere");
 }
 
+// The word that was searched for, short enough for a sign.
+function asked() {
+  const q = [...$("search").value.trim()];
+  return q.length ? `“${q.length > 9 ? q.slice(0, 8).join("") + "…" : q.join("")}”` : "";
+}
+
 function renderList() {
   const html = shown.map(s => {
     const r = reading(s), title = displayTitle(s);
@@ -2669,7 +2682,7 @@ function renderList() {
     row("week", t("t_schedule"), t("days").map((d, i) =>
       key(`setWatchWeekday('${i}')`, t("daysSign")[i], watchWeekday === String(i), d))),
     row("tools", t("settings"), [
-      key("openPanel('board')", t("t_schedule")), key("openPanel('find')", t("search")),
+      key("openPanel('board')", t("t_schedule")), key("openPanel('find')", t("search") + (asked() && ` ${asked()}`)),
       key("openPanel('sort')", t("sortHead")), key("openPanel('desk')", t("deskSign")),
       key("openPanel('settings')", t("settings")), ...(n ? [key("openPanel('notices')", `${t("notices")} ${n}`)] : []),
       key("runSync()", syncBusy ? t("syncing") : t("syncNow")),
@@ -2708,8 +2721,7 @@ function signs() {
     view: {
       title: t("t_" + activeType), count: total === null ? null : shown.length,
       prev: view[at - 1] ? t("t_" + view[at - 1]) : "", next: view[at + 1] ? t("t_" + view[at + 1]) : "",
-      text: q ? "“" + ([...q].length > 9 ? [...q].slice(0, 8).join("") + "…" : q) + "”"
-        : seasonPick !== null ? seasonPick || t("noSeason") : (state && state.season) || "",
+      text: asked() || (seasonPick !== null ? seasonPick || t("noSeason") : (state && state.season) || ""),
     },
     sync: {
       title: syncBusy ? t("syncWordBusy") : t("syncWord"),
@@ -3664,6 +3676,8 @@ function noticesChanged() {
   $("nonotice").hidden = noticeCount() > 0;
   let i = 0;
   $("notices").querySelectorAll(".premiere, .unfiled, .fault").forEach(el => el.style.setProperty("--i", i++));
+  // The page's own list has the number on one of its buttons.
+  if (collections && total !== null && !$("cards")._faulted) renderList();
   paint();
 }
 
