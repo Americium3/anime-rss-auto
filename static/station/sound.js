@@ -586,11 +586,11 @@ if (typeof document === 'undefined') {
       };
     ride.g.gain.setTargetAtTime(1 - away, t, 0.1);
     ride.dull.frequency.setTargetAtTime(900 + 5000 * gap, t, 0.15);
-    turn('ride:roll', ride.dull, Math.min(1.2, Math.pow(v / 10, 1.3)) * 0.9, Math.max(0.3, Math.min(2.2, v / 10)), 'roll');
+    turn('ride:roll', ride.dull, Math.min(1.2, Math.pow(v / 10, 1.3)) * 1.6, Math.max(0.3, Math.min(2.2, v / 10)), 'roll');
     turn('ride:wind_in', ride.dull, Math.min(1, v / 8), 0.8 + 0.03 * v, 'wind_in');
     turn('ride:engine_idle', ride.dull, 0.22 + 0.45 * Math.min(1, v / 15), 1 + 0.02 * v, 'engine_idle');
     // the two bogies under this carriage, and a joint every ten metres: the last ones come slowly
-    if (v > 1) for (const b of [0, 7.3]) if (Math.floor((ride.d + b) / 10) !== Math.floor((d0 + b) / 10)) shot('joint', { speed: v }, 0.7, ride.dull);
+    if (v > 1) for (const b of [0, 7.3]) if (Math.floor((ride.d + b) / 10) !== Math.floor((d0 + b) / 10)) shot('joint', { speed: v }, 0.4, ride.dull);
     // the straps swing forward as it slows
     if (u >= 0 && u < P && v > 0.5 && now > ride.strap) {
       ride.strap = now + 350 + 700 * Math.random();
