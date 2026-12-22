@@ -3,7 +3,7 @@
 import * as THREE from './vendor/three.js';
 import { shared, glsl } from './kit.js';
 
-export const SUN = new THREE.Vector3(-0.6, 0.74, 0.36).normalize();
+export const SUN = new THREE.Vector3(-0.62, 0.74, 0.27).normalize();
 export const NOISE = `float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}`;
 
 // ---------------------------------------------------------------- shadows
@@ -66,8 +66,8 @@ export const sunSetup = (ql) => {
     for(int i=0;i<10;i++){float b=textureLod(z,c.xy+vog(i,10.,a)*R,0.).r;if(b<c.z-.0004){d+=b;n++;}}
     if(n<.5)return 1.;
     float p=clamp((c.z-d/n)*${(FARZ - 5).toFixed(1)}*.040*k,tx*k*1.1,R),o=0.;
-    for(int i=0;i<18;i++)o+=texture(s,vec3(c.xy+vog(i,18.,a+1.7)*p,c.z));
-    return o/18.;}`
+    for(int i=0;i<22;i++)o+=texture(s,vec3(c.xy+vog(i,22.,a+1.7)*p,c.z));
+    return smoothstep(.02,.98,o/22.);}`
       : `float soft(highp sampler2DShadow s,highp sampler2D z,vec3 c,float k,float tx){
     float o=0.,p=tx*k*1.5;for(int i=0;i<6;i++)o+=texture(s,vec3(c.xy+vog(i,6.,.4)*p,c.z));return o/6.;}`
   }
@@ -168,8 +168,8 @@ export const skySetup = (renderer, scene, maps, time, eyeY) => {
   room.add(ball(1));
   scene.environment = pm.fromScene(room, 0, 0.1, 2000).texture;
   pm.dispose();
-  scene.environmentIntensity = 1.12;
-  const sun = new THREE.DirectionalLight('#fff1da', 3.05);
+  scene.environmentIntensity = 0.52;
+  const sun = new THREE.DirectionalLight('#fff0d6', 7.6);
   sun.position.copy(SUN).multiplyScalar(60);
   // the camera that looks at the bed of the bay sees only layer 4, and it needs the sun as well
   sun.layers.enable(4);

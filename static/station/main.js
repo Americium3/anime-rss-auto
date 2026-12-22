@@ -14,6 +14,7 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
   };
 const STILL = Q.has('t'),
   CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const CROP = Q.get('crop')?.split(',').map(Number);
 const HY = 330,
   EYE = 3.6,
   F = 450 / Math.tan((27.5 * Math.PI) / 180);
@@ -56,7 +57,11 @@ cam.position.set(0, EYE, 0);
 const look = (k = 1) => {
   cam.fov = (2 * Math.atan(L.LH / 2 / F) * 180) / Math.PI;
   cam.aspect = L.W / L.H;
-  cam.setViewOffset(L.W, L.H, (L.LW / 2 - L.VX) * L.S * k, (L.LH / 2 - HY - L.OY) * L.S * k, L.W, L.H);
+  const x = (L.LW / 2 - L.VX) * L.S * k,
+    y = (L.LH / 2 - HY - L.OY) * L.S * k;
+  // ?crop=x,y,w,h draws one piece of the window over the whole of it, to look at a surface closely
+  if (CROP) cam.setViewOffset(L.W, L.H, x + CROP[0], y + CROP[1], CROP[2], CROP[3]);
+  else cam.setViewOffset(L.W, L.H, x, y, L.W, L.H);
 };
 look();
 cam.updateMatrixWorld();

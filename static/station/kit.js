@@ -40,6 +40,9 @@ vec3 wo(vec2 p,vec2 per,int s,out vec2 way){vec2 i=floor(p),f=fract(p);float a=9
 vec3 wo(vec2 p,vec2 per,int s){vec2 w;return wo(p,per,s,w);}
 float sat(float x){return clamp(x,0.,1.);}
 `;
+// Drying cracks along v: n columns and rows of them, `keep` leaves some out, w is half the widest one. They taper to
+// both ends and wander with the grain.
+const CHECKS = `float checks(vec2 u,vec2 n,int s,float keep,float w){float x=u.x+gn(u*vec2(3.,2.),vec2(3.,2.),5)*.012+gn(u*vec2(9.,14.),vec2(9.,14.),s)*.0022,m=0.;for(int i=-1;i<=1;i++){float c=floor(x*n.x)+float(i),y=u.y*n.y+hs(vec2(c,0.),vec2(n.x,1.),s)*7.,j=floor(y);vec2 q=vec2(c,j),k=hs2(q,n,s+1),l=hs2(q,n,s+5);float t=(fract(y)-.5)/(.22+.27*k.y),p=sqrt(max(0.,1.-t*t))*w*(.35+.65*l.x)*(.75+.5*vn(vec2(u.y*70.,c),vec2(70.,n.x),s+9)),d=abs(x-(c+.15+.7*l.y)/n.x);m=max(m,step(keep,k.x)*step(1e-4,p)*smoothstep(p+.0007,p*.45,d));}return m;}`;
 // Each surface: how many metres one tile covers, and two functions of u (0 to 1 over the tile).
 // H is its relief in millimetres. C gives colour, roughness and how deep a pit the point lies in (1 = open).
 const SURF = {
@@ -48,13 +51,13 @@ const SURF = {
     H: `float crack(vec2 u){vec2 q=u+vec2(fb(u,vec2(9.),41,4),fb(u,vec2(9.),47,4))*.045;float r=abs(gn(q*3.,vec2(3.),43));return smoothstep(.010,.001,r)*smoothstep(.66,.80,vn(u*5.,vec2(5.),44));}
      float pore(vec2 u){vec3 a=wo(u*84.,vec2(84.),3),b=wo(u*210.,vec2(210.),5);return max(step(.962,a.z)*smoothstep(.28,.08,a.x),step(.93,b.z)*smoothstep(.36,.12,b.x)*.5);}
      float H(vec2 u){return fb(u,vec2(5.),1,4)*1.6+fb(u,vec2(70.),9,4)*.55-pore(u)*1.1-crack(u)*1.3;}`,
-    C: `float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u);a=vec3(.815,.795,.785)*(1.+b*.14+f*.08);a=mix(a,a*vec3(.93,.95,1.05),sat(vn(u*4.,vec2(4.),31)*1.6-.6)*.7);vec3 g=wo(u*320.,vec2(320.),33);a*=1.+(g.z-.5)*.09;a*=1.-.36*k;a*=1.-.42*c;r=.86+f*.1;c0=(1.-.7*k)*(1.-.6*c);`,
+    C: `float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u);a=vec3(.55,.525,.50)*(1.+b*.34+f*.16);a=mix(a,a*vec3(.93,.95,1.05),sat(vn(u*4.,vec2(4.),31)*1.6-.6)*.7);vec3 g=wo(u*320.,vec2(320.),33);a*=1.+(g.z-.5)*.09;a*=1.-.36*k;a*=1.-.42*c;r=.86+f*.1;c0=(1.-.7*k)*(1.-.6*c);`,
   },
   granite: {
     m: 1.6,
     H: `float pit(vec2 u){vec3 k=wo(u*60.,vec2(60.),8);return step(.93,k.z)*smoothstep(.3,.1,k.x);}
      float H(vec2 u){vec3 a=wo(u*170.,vec2(170.),2);return fb(u,vec2(6.),1,3)*.8+a.z*.26+fb(u,vec2(120.),7,3)*.5-pit(u)*.8;}`,
-    C: `vec3 A=wo(u*170.,vec2(170.),2),B=wo(u*260.+3.,vec2(260.),12);float b=fb(u,vec2(4.),21,5);a=mix(vec3(.86,.84,.835),vec3(.70,.69,.73),step(.62,A.z));a=mix(a,vec3(.90,.85,.82),step(.86,A.z));a=mix(a,vec3(.40,.39,.47),step(.90,B.z)*smoothstep(.55,.25,B.x));a*=1.+b*.14;r=.62+.2*A.z;c0=1.-pit(u)*.4;`,
+    C: `vec3 A=wo(u*170.,vec2(170.),2),B=wo(u*260.+3.,vec2(260.),12);float b=fb(u,vec2(4.),21,5);a=mix(vec3(.60,.575,.56),vec3(.40,.395,.41),step(.55,A.z));a=mix(a,vec3(.70,.60,.55),step(.84,A.z));a=mix(a,vec3(.12,.115,.13),step(.90,B.z)*smoothstep(.55,.25,B.x));a*=1.+b*.26;r=.62+.2*A.z;c0=1.-pit(u)*.4;`,
   },
   // squared by hand: the face keeps its hollows and the marks of the chisel
   rock: {
@@ -62,12 +65,28 @@ const SURF = {
     H: `float H(vec2 u){float a=fb(u,vec2(4.),1,6),r=1.-abs(gn(u*9.+vec2(a),vec2(9.),5))*1.6;vec2 q=u*vec2(34.,34.)+a*1.4;float ch=pow(.5+.5*sin((q.x+q.y)*6.2831853),3.)*sat(vn(u*7.,vec2(7.),8)*2.2-1.);return a*13.+r*4.+ch*1.5+fb(u,vec2(64.),15,4)*2.6;}`,
     C: `float b=fb(u,vec2(3.),21,5),f=fb(u,vec2(60.),25,4);a=vec3(.66,.635,.63)*(1.+b*.26+f*.22);vec3 A=wo(u*220.,vec2(220.),2);a*=1.+(A.z-.5)*.2;a=mix(a,a*vec3(1.05,.98,.88),sat(vn(u*5.,vec2(5.),31)*2.-.9)*.8);r=.88;c0=sat(.75+h*.03);`,
   },
-  // grain runs along v; every plank is cut from another place of the tile
+  // Sawn boards, grain along v. The rings of one wide log are cut lengthwise: arches down the middle, straight lines to
+  // the sides. Each ring starts pale and ends in a hard dark line, which is what makes it read as wood from afar.
   plank: {
     m: 1.5,
-    H: `float G(vec2 u,out float knot){vec2 w;vec3 k=wo(u*vec2(4.,2.),vec2(4.,2.),71,w);vec2 d=w*vec2(1.,3.2);float K=step(.55,k.z)*exp(-dot(d,d)*26.);knot=K;float x=u.x+K*.045*sign(w.x)+gn(u*vec2(3.,2.),vec2(3.,2.),5)*.016;return fb(vec2(x,u.y),vec2(46.,2.),9,4)+.4*sin(x*6.2831853*34.+gn(u*vec2(5.,3.),vec2(5.,3.),6)*5.);}
-     float H(vec2 u){float k,g=G(u,k);return g*.55+vn(u*vec2(620.,18.),vec2(620.,18.),13)*.42-k*.4-step(.93,vn(u*vec2(130.,5.),vec2(130.,5.),17))*.9;}`,
-    C: `float k,g=G(u,k);a=mix(vec3(.60,.45,.33),vec3(.86,.72,.56),sat(.5+g*.75));a*=.9+.2*vn(u*vec2(620.,18.),vec2(620.,18.),13);a=mix(a,vec3(.36,.22,.15),sat(k*1.1));a*=1.+fb(u,vec2(3.,2.),23,3)*.2;float cr=step(.93,vn(u*vec2(130.,5.),vec2(130.,5.),17));a*=1.-.5*cr;r=.72+.12*g;c0=1.-.6*cr;`,
+    H: `${CHECKS}
+     vec3 kn(vec2 u){vec2 w;vec3 k=wo(u*vec2(5.,2.),vec2(5.,2.),71,w);vec2 d=w*vec2(.30,.75);float r=length(d)/(.028+.03*k.z);return vec3(step(.62,k.z),r,sign(w.x));}
+     float ring(vec2 u,out float late){vec3 k=kn(u);float p=k.x*exp(-k.y*k.y*.16),y=u.y*6.2831853,dx=abs(fract(u.x-.32)-.5),h=.10+.055*sin(y)+.03*sin(2.*y+1.)+.02*gn(u*vec2(3.,4.),vec2(3.,4.),5);float R=sqrt(dx*dx+h*h)+fb(u,vec2(7.,2.),9,3)*.012+p*.030;float f=fract(R*46.);late=smoothstep(.25,.90,f)*smoothstep(1.,.95,f);return f;}
+     float H(vec2 u){float l;ring(u,l);vec3 k=kn(u);return l*.75+vn(u*vec2(560.,14.),vec2(560.,14.),13)*.35-checks(u,vec2(9.,2.),17,.55,.0035)*3.5+k.x*smoothstep(1.,.4,k.y)*.8;}`,
+    C: `float l;ring(u,l);vec3 k=kn(u);float b=fb(u,vec2(5.,1.),23,4),f=vn(u*vec2(560.,14.),vec2(560.,14.),13),c=checks(u,vec2(9.,2.),17,.55,.0035);a=mix(vec3(.70,.50,.31),vec3(.33,.18,.085),l*.85);a*=(.84+.32*f)*(1.+b*.5);float K=k.x*smoothstep(1.15,.75,k.y);a=mix(a,mix(vec3(.13,.06,.03),vec3(.27,.14,.07),.5+.5*sin(k.y*16.)),K*.9);a=mix(a,vec3(.05,.03,.02),c);r=.62+.16*f-.1*l;c0=1.-.75*c;`,
+  },
+  // A round post that has stood in the weather for years: silver outside, brown where the rain does not reach, split
+  // along its length by drying. One tile goes once round the post and is four times as tall as it is wide (tall).
+  timber: {
+    m: 1,
+    tall: 4,
+    H: `${CHECKS}
+     vec3 kn(vec2 u){vec2 w;vec3 k=wo(u*vec2(3.,3.),vec2(3.,3.),75,w);vec2 d=vec2(w.x/3.,w.y*4./3.*.7);float a=atan(d.y,d.x);return vec3(step(.66,k.z),length(d)/(.020+.020*fract(k.z*37.))*(1.+.16*sin(a*3.+k.z*40.)+.10*sin(a*5.+k.z*90.)),k.z);}
+     vec2 flow(vec2 u){vec3 k=kn(u);return u+vec2(gn(u*vec2(3.,3.),vec2(3.,3.),5)*.020+k.x*exp(-k.y*k.y*.12)*.022,0.);}
+     float fib(vec2 u){return fb(flow(u),vec2(30.,2.),9,5);}
+     float split(vec2 u){vec2 q=flow(u);return max(checks(q,vec2(7.,2.),31,.22,.0120),checks(q,vec2(23.,7.),37,.40,.0042)*.8);}
+     float H(vec2 u){vec3 k=kn(u);return fib(u)*3.2+vn(flow(u)*vec2(170.,9.),vec2(170.,9.),13)*.9-split(u)*11.-k.x*smoothstep(1.25,.4,k.y)*1.6;}`,
+    C: `vec2 q=flow(u);float g=fib(u),f=vn(q*vec2(170.,9.),vec2(170.,9.),13),b=fb(u,vec2(3.,4.),23,4),c=split(u),e=checks(q,vec2(7.,2.),31,.22,.034);vec3 k=kn(u);a=mix(vec3(.105,.066,.042),vec3(.43,.345,.265),sat(.50+g*2.1));a=mix(a,vec3(dot(a,vec3(.4,.4,.2)))*vec3(1.04,1.03,1.05),sat(.35+b*1.9)*.75);a*=.72+.50*f;a=mix(a,vec3(.12,.066,.036),e*.6);float K=k.x*smoothstep(1.3,.75,k.y);a=mix(a,mix(vec3(.040,.024,.015),vec3(.12,.07,.042),sat(k.y*.9+.25*sin(k.y*9.))),K*.92);a=mix(a,vec3(.012,.008,.006),c);r=.80+.12*f;c0=1.-.88*c;`,
   },
   // cherry bark: satin bands round the trunk, dotted with long pores that lie across it
   bark: {
@@ -84,8 +103,8 @@ const SURF = {
   // galvanised steel: the zinc sets in flat crystals, each one a little brighter or duller than the next
   zinc: {
     m: 0.6,
-    H: `float H(vec2 u){vec2 q=u+vec2(gn(u*30.,vec2(30.),2),gn(u*30.,vec2(30.),3))*.008;return wo(q*26.,vec2(26.),1).z*.06+fb(u,vec2(8.),6,3)*.14;}`,
-    C: `vec2 q=u+vec2(gn(u*30.,vec2(30.),2),gn(u*30.,vec2(30.),3))*.008;vec3 k=wo(q*26.,vec2(26.),1);float b=fb(u,vec2(5.),21,5);a=vec3(.70,.725,.76)*(.90+.20*k.z+b*.12);r=.36+.20*k.z+b*.1;c0=1.;`,
+    H: `float H(vec2 u){vec2 q=u+vec2(gn(u*30.,vec2(30.),2),gn(u*30.,vec2(30.),3))*.008;return wo(q*58.,vec2(58.),1).z*.04+fb(u,vec2(8.),6,3)*.14;}`,
+    C: `vec2 q=u+vec2(gn(u*30.,vec2(30.),2),gn(u*30.,vec2(30.),3))*.008;vec3 k=wo(q*58.,vec2(58.),1);float b=fb(u,vec2(5.),21,5);a=vec3(.62,.645,.68)*(.93+.13*k.z+b*.22);r=.38+.14*k.z+b*.12;c0=1.;`,
   },
   // stones packed in two sizes, for wherever they are too far to be stones of their own
   gravel: {
@@ -136,7 +155,7 @@ const baked = {};
 const bake = (name) => {
   if (baked[name]) return baked[name];
   const s = SURF[name],
-    n = ['paint', 'zinc', 'bark', 'plank', 'turf'].includes(name) ? Math.min(1024, QL.tex) : QL.tex,
+    n = ['paint', 'zinc', 'bark', 'turf'].includes(name) ? Math.min(1024, QL.tex) : QL.tex,
     t = new THREE.WebGLRenderTarget(n, n, { count: 2, depthBuffer: false, generateMipmaps: true });
   t.textures.forEach((x, i) => {
     x.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace;
@@ -146,7 +165,7 @@ const bake = (name) => {
   });
   const m = raw(`${LIB}${s.H}
    in vec2 u;layout(location=0) out vec4 A;layout(location=1) out vec4 B;
-   void main(){float e=1./${n.toFixed(1)},h=H(u),x=H(u+vec2(e,0.)),y=H(u+vec2(0.,e));vec2 g=vec2(x-h,y-h)*.001/(e*${s.m.toFixed(2)});vec3 n=normalize(vec3(-g,1.));vec3 a;float r,c0;{${s.C}}A=vec4(clamp(a,0.,1.),sat(.5+h*.03));B=vec4(n.xy*.5+.5,clamp(r,.03,1.),sat(c0));}`);
+   void main(){float e=1./${n.toFixed(1)},h=H(u),x=H(u+vec2(e,0.)),y=H(u+vec2(0.,e));vec2 g=vec2(x-h,y-h)*.001/(e*${s.m.toFixed(2)});g.y/=${(s.tall || 1).toFixed(1)};vec3 n=normalize(vec3(-g,1.));vec3 a;float r,c0;{${s.C}}A=vec4(clamp(a,0.,1.),sat(.5+h*.03));B=vec4(n.xy*.5+.5,clamp(r,.03,1.),sat(c0));}`);
   pass(t, m);
   m.dispose();
   return (baked[name] = { a: t.textures[0], b: t.textures[1], m: s.m });
@@ -310,7 +329,7 @@ export const dress = (m, own = {}, more = {}) => {
         `gSun=sunlit(vWp,inverseTransformDirection(geoN,viewMatrix));
         #ifdef WET
         // under water the sun arrives gathered into lines by the waves above
-        if(vWp.y<.02)gSun*=mix(1.,.12+1.25*texture2D(uCaus,(vWp.xz-vWp.y*vec2(.8,-.5))/WA).r,smoothstep(.02,-.09,vWp.y));
+        if(vWp.y<.02)gSun*=mix(1.,.34+.62*texture2D(uCaus,(vWp.xz-vWp.y*vec2(.8,-.5))/WA).r,smoothstep(.02,-.09,vWp.y));
         #endif
         ${more.light || ''}\n` +
           THREE.ShaderChunk.lights_fragment_begin.replace(
@@ -329,7 +348,7 @@ export const dress = (m, own = {}, more = {}) => {
         #endif
         #ifdef WET
         // light thrown back up by the waves, moving on whatever stands over them
-        if(vWp.y>.0&&vWp.y<1.9){vec3 Nw=inverseTransformDirection(geoN,viewMatrix);vec2 cu=vec2(vWp.x+vWp.z*.7,vWp.y*1.7)*.8/WA;float c=.25*(texture2D(uCaus,cu,1.5).r+texture2D(uCaus,cu+vec2(.004,.002),1.5).r+texture2D(uCaus,cu+vec2(-.002,.004),1.5).r+texture2D(uCaus,cu-vec2(.002,.006),1.5).r);reflectedLight.directDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(.80,.92,.92)*max(0.,c-.6)*smoothstep(1.9,.1,vWp.y)*(1.-abs(Nw.y))*step(-.2,Nw.z);}
+        if(vWp.y>.0&&vWp.y<1.9){vec3 Nw=inverseTransformDirection(geoN,viewMatrix);vec2 cu=vec2(vWp.x+vWp.z*.7,vWp.y*1.7)*.8/WA;float c=.25*(texture2D(uCaus,cu,1.5).r+texture2D(uCaus,cu+vec2(.004,.002),1.5).r+texture2D(uCaus,cu+vec2(-.002,.004),1.5).r+texture2D(uCaus,cu-vec2(.002,.006),1.5).r);reflectedLight.directDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(.40,.46,.46)*max(0.,c-.6)*smoothstep(1.9,.1,vWp.y)*(1.-abs(Nw.y))*step(-.2,Nw.z);}
         #endif
         ${more.out || ''}}`,
       );
@@ -528,6 +547,44 @@ export const rod = (r, h, k = 16, e = Math.min(0.004, r * 0.3)) =>
     ],
     k,
   );
+// a round post from the ground up, a little uneven; one tile of `timber` goes round it, so the
+// grain has no seam
+export const log = (r0, r1, h, { k = 40, rows = 24, wob = 0.02, seed = 1 } = {}) => {
+  const P = [],
+    I = [],
+    A = [];
+  for (let j = 0; j <= rows; j++)
+    for (let i = 0; i <= k; i++) {
+      const v = j / rows,
+        a = (i / k) * 6.28318531,
+        q = (i % k) / k * 6.28318531,
+        b = r0 + (r1 - r0) * v,
+        r = b * (1 + wob * (Math.sin(q * 2 + seed + v * 3) * 0.5 + Math.sin(q * 3 - seed * 2 + v * h * 1.7) * 0.4 + Math.sin(q * 7 + seed) * 0.18));
+      // it starts at the back, where nobody looks
+      P.push(-Math.sin(a) * r, v * h, -Math.cos(a) * r);
+      A.push(i / k, (v * h) / (6.28318531 * r0 * 4), 0);
+      if (i && j) {
+        const c = j * (k + 1) + i,
+          d = c - k - 1;
+        I.push(c - 1, d, c, c - 1, d - 1, d);
+      }
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setIndex(I);
+  g.computeVertexNormals();
+  const N = g.attributes.normal;
+  for (let j = 0; j <= rows; j++) {
+    const a = j * (k + 1),
+      b = a + k,
+      v = new V3().fromBufferAttribute(N, a).add(new V3().fromBufferAttribute(N, b)).normalize();
+    N.setXYZ(a, v.x, v.y, v.z);
+    N.setXYZ(b, v.x, v.y, v.z);
+  }
+  g.setAttribute('lp', new THREE.Float32BufferAttribute(A, 3));
+  g.setAttribute('ln', new THREE.Float32BufferAttribute(A.map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+  return g;
+};
 export const ball = (r, k = 16) => new THREE.SphereGeometry(r, k, Math.max(6, k >> 1));
 export const pipe = (pts, r, k = 10, n) =>
   new THREE.TubeGeometry(
@@ -552,6 +609,7 @@ const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 export class Bag {
   constructor() {
     this.by = new Map();
+    this.base = null; // where the thing now being built stands
   }
   /* add(material, geometry, [x, y, z], { r: [rx, ry, rz], s: scale, tint, worn, grain: 'x' | 'z', still }) */
   add(mat, g, p = [0, 0, 0], o = {}) {
@@ -563,6 +621,7 @@ export class Bag {
       o.q || QU.setFromEuler(EU.set(...(o.r || [0, 0, 0]))),
       Array.isArray(s) ? new V3(...s) : new V3(s, s, s),
     );
+    if (this.base) M4.premultiply(this.base);
     l.push({ g, m: M4.clone(), tint: o.tint, worn: o.worn ?? 1, grain: o.grain, still: o.still });
     return this;
   }
@@ -666,4 +725,44 @@ export const part = (m) => {
     parts.set(m, p);
   }
   return p;
+};
+
+// Rust that has run down from a bolt or a band: a thin sheet laid over the surface, bent to radius r where that is a
+// post. Four streaks are baked side by side; k picks one.
+let rust = null;
+const rusty = () => {
+  if (rust) return rust;
+  const t = new THREE.WebGLRenderTarget(1024, 512, { depthBuffer: false, generateMipmaps: true });
+  t.texture.colorSpace = THREE.SRGBColorSpace;
+  t.texture.minFilter = THREE.LinearMipmapLinearFilter;
+  t.texture.anisotropy = QL.name === 'phone' ? 4 : 16;
+  const m = raw(`${LIB}in vec2 u;out vec4 o;void main(){float c=floor(u.x*4.);vec2 q=vec2(fract(u.x*4.),1.-u.y);int s=int(c)*7;
+    float x=(q.x-.5)*2.,run=0.;for(int i=0;i<7;i++){float r=hs(vec2(float(i),c),vec2(64.),3),p=(hs(vec2(float(i),c),vec2(64.),4)-.5)*1.1+(vn(vec2(q.y*5.,float(i)),vec2(64.),s+5)-.5)*.10,w=.03+.10*r,l=.25+.75*hs(vec2(float(i),c),vec2(64.),6);run+=smoothstep(w,w*.2,abs(x-p))*smoothstep(l,l*.25,q.y)*(.5+.5*r);}
+    run*=.62+.55*vn(vec2(u.x*220.,q.y*7.),vec2(220.,64.),s+9);float a=sat(run*.9)*smoothstep(1.,.8,abs(x))*smoothstep(0.,.02,q.y);
+    o=vec4(mix(vec3(.30,.115,.040),vec3(.13,.045,.02),sat(run*.7)),a);}`);
+  pass(t, m);
+  m.dispose();
+  return (rust = dress(
+    new THREE.MeshStandardMaterial({ map: t.texture, roughness: 0.92, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  ));
+};
+export const stain = (at, [x, y, z], w, h, { r = 0, k = 0, parent } = {}) => {
+  const g = new THREE.PlaneGeometry(w, h, r ? 10 : 1, 1),
+    p = g.attributes.position,
+    n = g.attributes.normal,
+    uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    uv.setX(i, (uv.getX(i) + (k % 4)) / 4);
+    if (!r) continue;
+    const a = p.getX(i) / r;
+    p.setXYZ(i, Math.sin(a) * r, p.getY(i), Math.cos(a) * r - r);
+    n.setXYZ(i, Math.sin(a), 0, Math.cos(a));
+  }
+  const q = new THREE.Mesh(g, rusty());
+  q.position.set(x, y, z);
+  if (at.base) q.applyMatrix4(at.base);
+  q.renderOrder = 1;
+  q.layers.set(2);
+  (parent || at.parent).add(q);
+  return q;
 };

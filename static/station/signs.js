@@ -4,6 +4,7 @@
 import * as M from './main.js';
 import { text, title, lettersFor, HAND } from './type.js';
 import { gust } from './nature.js';
+import { surf, Bag, log, lathe, stain } from './kit.js';
 const { THREE, scene, lam, mesh, box, time, rnd, rr, LV, at, F, LW, VX, HY, EYE, S, DPR, WIDE, ROW, concrete, STILL } =
   M;
 
@@ -768,13 +769,27 @@ const pole = { days: [] };
     U = D / F,
     X0 = LW - 74,
     all = new THREE.Group(),
-    m = lam('#dcd6d2', { map: concrete, fog: false }),
     P = at(X0, 450, D);
   scene.add(all);
-  mesh(new THREE.CylinderGeometry(17 * U, 21 * U, 4200 * U, 24), m, P.x, P.y, P.z - 24 * U, all);
-  const strap = lam('#93a0b5');
+  // a round timber that has been out in the weather for years, held by a steel band behind every sign
+  const wood = new Bag(),
+    HP = 6.2,
+    foot0 = P.y - 3.4;
+  wood.parent = all;
+  wood.base = new THREE.Matrix4().setPosition(P.x, foot0, P.z - 24 * U);
+  const RP = 23 * U,
+    girth = (y) => RP + (18.5 * U - RP) * ((y - foot0) / HP);
+  wood.add(surf('timber', { bump: 1.7, dirt: 0.25, tint: '#b9a08a' }), log(RP, 18.5 * U, HP, { k: 72, rows: 90, wob: 0.03 }), [0, 0, 0], { still: 1 });
+  const zinc = surf('zinc', { metal: 1, rough: 0.9, dirt: 0.2 });
+  const collar = (y, k) => {
+    const r = girth(y) + 0.0015,
+      t = 5.5 * U;
+    wood.add(zinc, lathe([[r, -t], [r + 0.004, -t], [r + 0.005, -t * 0.8], [r + 0.005, t * 0.8], [r + 0.004, t], [r, t]], 48), [0, y - foot0, 0], { tint: '#9d978f' });
+    wood.add(zinc, lathe([[0, 0], [0.008, 0], [0.008, 0.005], [0.005, 0.008], [0, 0.008]], 6), [r * -0.62, y - foot0, r * 0.8], { r: [Math.PI / 2, 0, 0.6], tint: '#b79f88' });
+    stain(wood, [0, y - foot0 - 0.075, girth(y) + 0.0012], girth(y) * 2.6, 0.14, { r: girth(y), k });
+  };
   const hang = (cy, w, h, paint, key, o = {}) => {
-    mesh(new THREE.CylinderGeometry(20.5 * U, 20.5 * U, 6 * U, 24), strap, P.x, at(0, cy, D).y, P.z - 24 * U, all);
+    collar(at(0, cy, D).y, Math.round(cy));
     const g = plate(X0 + (o.dx || 0), cy, D, w, h, paint, { r: 12, t: 5, yaw: -0.1, on: all });
     stands(g, 'turn', 2.9 + (cy / 900) * 0.9, 0.6, { on: () => !g.off });
     return press(g, key, o.arg);
@@ -958,6 +973,7 @@ const pole = { days: [] };
     'panel',
     { arg: 'notices' },
   );
+  wood.done(all);
   pole.notice.off = true;
   pole.notice.visible = false;
   tick.push((t) => {
