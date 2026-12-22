@@ -98,3 +98,61 @@ window.__draws = async (t = 14) => {
   const m = (a) => a.reduce((x, y) => x + y) / a.length;
   return JSON.stringify({ calls: Math.round(m(c)), worst: Math.max(...c), mtri: +m(k).toFixed(2), worstM: +Math.max(...k).toFixed(2), programs: i.programs.length, textures: i.memory.textures });
 };
+// the ride at a moment: ?t=0&intro&ride=full, then u seconds after the brake (below 0: still under way). Both canvases.
+window.__ride_at = async (name, u) => {
+  await ready();
+  while (!document.querySelector('#ride.up')) {
+    await new Promise((r) => {
+      const f = (e) => {
+        removeEventListener('ride', f);
+        r();
+      };
+      addEventListener('ride', f);
+      setTimeout(f, 1500);
+    });
+    if (performance.now() > 20000) break;
+  }
+  window.__one = 1;
+  const got = new Promise((r) => {
+    const f = ({ detail }) => {
+      if (!('walked' in detail)) return;
+      if (Math.abs(detail.walked - u) > 0.02 && u >= 0) return;
+      removeEventListener('ride', f);
+      createImageBitmap(detail.blob).then(r);
+    };
+    addEventListener('ride', f);
+    setTimeout(r, 9000);
+  });
+  if (u < 0) __ride.send({ walk: [2.4 - u, -1, 0] });
+  else for (let i = 0; i < 3; i++) __draw(u);
+  const b = await got;
+  await nap(200);
+  const a = document.querySelector('#stage canvas'),
+    c = document.createElement('canvas');
+  __draw(Math.max(0, u));
+  c.width = a.width;
+  c.height = a.height;
+  const x = c.getContext('2d');
+  x.drawImage(a, 0, 0, c.width, c.height);
+  if (b && !document.querySelector('#ride.gone')) x.drawImage(b, 0, 0, c.width, c.height);
+  if (!name) return c;
+  const bl = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+  await fetch('/__shot/' + name + '.jpg', { method: 'POST', body: bl });
+  return [name, u, c.width, c.height, bl.size].join();
+};
+// moments u0..u1 of the ride in one sheet, `cols` wide
+window.__ride_sheet = async (name, us, cols, w) => {
+  const pics = [];
+  const h = Math.round((w * innerHeight) / innerWidth),
+    c = document.createElement('canvas');
+  c.width = cols * w;
+  c.height = Math.ceil(us.length / cols) * h;
+  const x = c.getContext('2d');
+  for (let i = 0; i < us.length; i++) {
+    const p = await __ride_at(null, us[i]);
+    x.drawImage(p, (i % cols) * w, ((i / cols) | 0) * h, w, h);
+  }
+  const bl = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+  await fetch('/__shot/' + name + '.jpg', { method: 'POST', body: bl });
+  return [c.width, c.height];
+};

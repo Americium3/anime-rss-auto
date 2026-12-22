@@ -57,6 +57,8 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
           vec3 k=normalize(vec3(b.y-.5,b.z-.3,b.w-.5)+.001);float spin=step(.62,b.z);
           mat3 r=mix(1.,0.,spin)*(R(vec3(0.,0.,1.),rock)*R(vec3(1.,0.,0.),-1.2+.5*sin(q*.5))*R(vec3(0.,0.,1.),a.x*40.+t*.3))+spin*(R(k,t*mix(2.2,4.4,b.x)+a.x*40.));
           vec3 v=r*(position*mix(.062,.105,b.w));N=r*normal;C=col*mix(.96,1.04,b.x);sun=sunlit(at+SUND*.05,SUND);
+          // one that drifts right before the eye would be a pink cloud
+          v*=smoothstep(.7,2.6,distance(at,cameraPosition));
           gl_Position=projectionMatrix*viewMatrix*vec4(at+v,1.);}`,
       fragmentShader: `${LIT}void main(){gl_FragColor=vec4(lit()*vec3(.72,.62,.67),1.);}`,
     });

@@ -63,12 +63,14 @@ scene.fog = new THREE.Fog('#a8d8fb', 30, 330);
 export const eye = new THREE.Vector3(0, EYE, 0);
 const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
 cam.position.set(0, EYE, 0);
-// k = 0 looks straight ahead, k = 1 puts the vanishing point where the layout wants it
-const look = (k = 1) => {
-  cam.fov = (2 * Math.atan(L.LH / 2 / F) * 180) / Math.PI;
+// k = 1 puts the vanishing point where the layout wants it; k = 0 looks straight out of the train, through the carriage
+// as it lies in the window (`ride`, from the page's fit())
+const look = (k = 1, ride) => {
+  const far = ride ? F * (ride.s + (L.S - ride.s) * k) : (F * L.H) / L.LH;
+  cam.fov = (2 * Math.atan(L.H / 2 / far) * 180) / Math.PI;
   cam.aspect = L.FW / L.H;
   const x = (L.FW - L.W) * 0.5 * (1 - k) + ((L.LW / 2 - L.VX) * L.S + L.PAN) * k,
-    y = (L.LH / 2 - HY - L.OY) * L.S * k;
+    y = (L.LH / 2 - HY - L.OY) * L.S * k + (ride ? (L.H / 2 - ride.y - 390 * ride.s) * (1 - k) : 0);
   // ?crop=x,y,w,h draws one piece of the window over the whole of it, to look at a surface closely
   if (CROP) cam.setViewOffset(L.FW, L.H, x + CROP[0], y + CROP[1], CROP[2], CROP[3]);
   else cam.setViewOffset(L.FW, L.H, x, y, L.W, L.H);

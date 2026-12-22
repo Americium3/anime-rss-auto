@@ -12,7 +12,7 @@ import './train.js';
 import { update, printed, sheet } from './signs.js';
 import { RIGS, weld } from './rig.js';
 import { point } from './touch.js';
-import { approach } from './arrive.js';
+import { approach, away } from './arrive.js';
 const { scene, cam, renderer, DPR, time, STILL, L, Q, QL } = M;
 
 weld();
@@ -98,28 +98,37 @@ dispatchEvent(new Event('station'));
 
 // ---------------------------------------------------------------- the loop
 if (!STILL) {
-  // a machine that cannot keep up gets fewer pixels, not fewer frames
+  // A machine that cannot keep up gets fewer pixels, not fewer frames. The best time to find out is the ride, while
+  // only a little of the station is to be seen; the ride costs something itself, so one step is given back after it.
   let slow = 0,
-    n0 = 0;
-  setInterval(() => {
-    const fps = n0 / 2;
-    n0 = 0;
-    if (document.hidden || time.value < 4) return;
-    slow = fps < 40 ? slow + 1 : 0;
-    if (slow > 1 && pr > 0.7) {
-      pr = Math.max(0.7, pr * 0.8);
+    n0 = 0,
+    since = 0;
+  const full = pr,
+    sharp = (k) => {
+      pr = Math.max(Math.min(0.7, full), Math.min(full, pr * k));
       renderer.setPixelRatio(pr);
       fit();
       slow = 0;
-    }
-  }, 2000);
-  const LAG = +(Q.get('lag') || 0.05);
-  let last = performance.now();
+    };
+  addEventListener('arrived', () => pr < full && sharp(1.25), { once: true });
+  setInterval(() => {
+    const fps = n0;
+    n0 = 0;
+    if (document.hidden || !told || ++since < 2) return;
+    slow = fps < 40 ? slow + 1 : 0;
+    if (slow > (window.__settled ? 3 : 1) && pr > 0.7) sharp(0.8);
+  }, 1000);
+  const LAG = +(Q.get('lag') || 0);
+  let last = performance.now(),
+    turn = 0;
   renderer.setAnimationLoop((n) => {
-    time.value += Math.max(0, Math.min(LAG, (n - last) / 1000));
+    // the ride keeps to the clock even where the frames are few
+    time.value += Math.max(0, Math.min(LAG || (window.__settled ? 0.05 : 0.12), (n - last) / 1000));
     last = n;
     n0++;
-    draw();
+    // before the brake nothing of the station can be seen: now and then a picture, so that all is warm when it comes
+    if (away() && ++turn % 5) for (const f of ticks) f(time.value);
+    else draw();
   });
 }
 let wait;

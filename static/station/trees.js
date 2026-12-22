@@ -398,9 +398,14 @@ const tree = ({ fork, spread, top, lean, girth, clouds, twigs }) => {
   for (let round = 0; round < 70 && live.length; round++) {
     const pull = new Map();
     for (const g of live) {
-      const v = pull.get(g.n) || pull.set(g.n, V(0, 0, 0)).get(g.n);
-      v.add(g.p.clone().sub(node[g.n].p).normalize());
+      const v = pull.get(g.n) || pull.set(g.n, Object.assign(V(0, 0, 0), { n: 0 })).get(g.n),
+        d = g.p.clone().sub(node[g.n].p).normalize();
+      v.add(d);
+      v.n++;
+      v.any = d;
     }
+    // pulled to all sides at once a twig would stay where it is and knot itself into a ball: it makes for one of them
+    if (!fine) for (const v of pull.values()) if (v.length() < v.n * 0.4) v.copy(v.any);
     seen = node.length;
     for (const [i, v] of pull) {
       const a = node[i],

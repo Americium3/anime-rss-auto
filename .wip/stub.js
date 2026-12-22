@@ -32,7 +32,8 @@ const api={'/api/overview':()=>({season:'2026.10',grace_hours:3,qb_ok:!process.e
 '/api/rule/keyword':()=>({matched:9,total:22,episodes_hit:9,episodes:11,doubled:0,titles:[{t:'[LoliHouse] '+N[0]+' - 09 [WebRip 1080p HEVC-10bit AAC][简繁内封]',hit:true},{t:'[LoliHouse] '+N[0]+' - 09 [WebRip 720p]',hit:false}]})};
 http.createServer((r,w)=>{const u=decodeURIComponent(r.url.split('?')[0]);const send=(b,t)=>{w.writeHead(200,{'content-type':t||'application/json','cache-control':'no-cache'});w.end(b)};
  if(u==='/')return send(fs.readFileSync(R+'/index.html'),T['.html']);
- if(u==='/__bench.js')return send(fs.readFileSync(__dirname+'/bench.js'),T['.js']);
+ if(/^\/__[a-z]+\.js$/.test(u))return send(fs.readFileSync(__dirname+'/'+u.slice(3)),T['.js']);
+ if(u.startsWith('/__art/'))return send(fs.readFileSync(__dirname+'/_art/'+u.slice(7).replace(/[^\w.-]/g,'_')),T[p.extname(u)]);
  if(u==='/__die')return process.exit();
  if(process.env.DEAD&&u.startsWith('/api/')){w.writeHead(503);return w.end('no')}
  if(u.startsWith('/__shot/')){const n=u.slice(8).replace(/[^\w.-]/g,'_'),b=[];r.on('data',c=>b.push(c));return r.on('end',()=>{const d=process.env.SHOTS||p.join(__dirname,'shots');fs.mkdirSync(d,{recursive:true});fs.writeFileSync(p.join(d,n),Buffer.concat(b));send('{"ok":true}')})}
