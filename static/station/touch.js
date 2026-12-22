@@ -76,7 +76,8 @@ const ring = (x, z, k) => {
   slot = slot < 13 ? slot + 1 : 6;
 };
 const water = () => ray.ray.intersectPlane(flat, hit) && hit.z > -60 && !M.dry(hit.x, hit.z);
-const act = (...a) => window.__act?.(...a);
+const act = (...a) => window.__act?.(...a),
+  TICKETS = new Set(['bangumi', 'mikan']);
 
 el.style.touchAction = 'none';
 el.addEventListener('pointermove', (e) => {
@@ -117,6 +118,7 @@ const lift = (e) => {
   if (drag.way === 'x') walk.drop();
   // the click that follows a sweep is not a press
   if (drag.way) down = null;
+  if (held?.caps) window.__sfx?.('release', { x: (e.clientX / M.L.W - 0.5) * 8 });
   drag = held = null;
   if (e.pointerType !== 'mouse') over = null;
 };
@@ -134,6 +136,8 @@ el.addEventListener('pointerdown', (e) => {
     until = time.value + 0.12;
     h.push = 1;
     nudge(h, -0.8);
+    // a push button goes in, a ticket is flicked, a board in its frame is knocked
+    window.__sfx?.(h.caps ? 'press' : TICKETS.has(h.key) ? 'card' : 'case', { x: (e.clientX / M.L.W - 0.5) * 8 });
     return;
   }
   if (!water()) return;

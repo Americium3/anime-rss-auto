@@ -167,7 +167,7 @@ const turn = (g, map, delay = 0, axis = 'y') => {
     if (!done && e > 0.42) {
       done = 1;
       print(g, map);
-      sfx('flip', { x: g.getWorldPosition(new THREE.Vector3()).x, k: g.weight || 1 });
+      sfx(g.voice || 'flip', { x: g.getWorldPosition(new THREE.Vector3()).x, k: g.weight || 1 });
     }
     q.rotation[axis] = base + (e < 0.5 ? e * Math.PI : (e - 1) * Math.PI);
     return u >= 1;
@@ -191,7 +191,7 @@ const roll = (g, map, delay = 0) => {
       b.rotation.y = from[i] + (n * Math.PI - from[i]) * e;
       if (u < 1) still = 0;
       if (u > 0.7 && i >= clicks) {
-        if (!(i % 5)) sfx('flip', { x: g.position.x, k: 0.4 });
+        if (!(i % 3)) sfx('blade', { x: g.position.x });
         clicks = i + 1;
       }
     });
@@ -1105,7 +1105,10 @@ export const update = (m) => {
     s.badge.set(d.badge);
     s.b.picked = d.id === m.focus?.id;
   });
-  if (moved && window.__settled) gust(0.8);
+  if (moved && window.__settled) {
+    gust(0.8);
+    sfx('gust', { gain: 0.7 });
+  }
   // focus
   const f = m.focus,
     k = f || { title: m.empty || '', stops: [], text: '' };

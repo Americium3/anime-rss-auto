@@ -10,17 +10,29 @@ const STOP = 26.2 - WIDE * 0.2,
   OPEN = 0.56; // how far a leaf slides
 let mode = 'stay',
   t0 = 0,
-  back = 1;
+  back = 1,
+  // The switch says "effects" or "effects and ambience". With effects only, a train is heard when you sent it: it leaves
+  // for a sync and is back when that is done. The one that comes and goes by itself belongs to the ambience.
+  sent = 0,
+  said = 'door'; // it stands there with its doors open when the page begins
+const heard = () => sent || window.Sound?.mode === 'all',
+  // each of these once in every stop
+  call = (name, o) => {
+    if (said === name) return;
+    said = name;
+    if (heard()) window.__sfx?.(name, { x: -2.5, ...o });
+  };
 // It comes in along the bend, waits, and leaves the way the line goes on, past the big sign. While a sync is running it
 // stays away: the train at the platform means the work is done.
 const along = (t) => {
   const u = t - t0;
   if (mode === 'come') {
     const k = Math.min(1, u / 13);
+    // the discs sing for the last second and a half, and stop when the wheels do
+    if (u > 11.6) call('brake', { gain: 0.55 });
     if (k >= 1) {
       mode = 'stay';
       t0 = t;
-      window.__sfx?.('brake');
     }
     return STOP + (FAR - STOP) * Math.pow(1 - k, 2.6);
   }
@@ -28,7 +40,7 @@ const along = (t) => {
     if (u < 2.6) return STOP;
     mode = 'go';
     t0 = t;
-    window.__sfx?.('depart');
+    call('depart', { gain: 0.6 });
     return STOP;
   }
   if (mode === 'go') {
@@ -39,6 +51,10 @@ const along = (t) => {
     t0 = t;
     return FAR;
   }
+  if (u > 0.5 && u < 2) {
+    call('door', { gain: 0.4 });
+    sent = 0;
+  }
   if (u > 70 && !CALM) depart();
   return STOP;
 };
@@ -46,10 +62,12 @@ const depart = () => {
   if (mode !== 'stay') return;
   mode = 'shut';
   t0 = time.value;
+  call('doorshut', { gain: 0.4 });
 };
 // how far the doors stand open
 const doors = (t) => (mode === 'stay' ? ss(0.9, 2.7, t - t0) : mode === 'shut' ? 1 - ss(0.2, 1.9, t - t0) : 0);
 train.away = (on) => {
+  if (on && back) sent = 1;
   back = !on;
   if (on) depart();
 };
@@ -143,6 +161,12 @@ tick.push((t) => {
   const s = along(t),
     open = doors(t);
   train.visible = s > -45 && s < FAR - 1 && !train.hold;
+  // its engine and wheels, from where it is: the middle of the nearer car
+  if (train.visible && window.__train_sound && window.Sound?.mode === 'all') {
+    at(s + LEN / 2, P).sub(M.cam.position);
+    const dist = P.length();
+    window.__train_sound({ s, v: train.moving ? speed : 0, dist, pan: P.x / dist, doors: open });
+  }
   // while it stands still there is nothing to move
   const now = s + open * 1e4;
   if (now === shown && Math.abs(nod) < 1e-5) {

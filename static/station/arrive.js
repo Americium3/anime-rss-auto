@@ -30,7 +30,6 @@ const RIDE = Q.get('ride') || window.__load.ride,
   quick = (STILL && !Q.has('intro')) || RIDE === 'off' || CALM;
 let u0 = null,
   over = 0,
-  opened = 0,
   hurry = 0;
 const ups = window.__ups;
 ups.forEach((o) => {
@@ -76,6 +75,7 @@ const finish = () => {
     o.g.rotation.copy(o.r0);
     o.g.visible = o.on();
   });
+  window.__ride_sound?.({ end: 1 });
   leave();
   if (window.__train) window.__train.hold = 0;
   window.__arrived = window.__settled = 1;
@@ -103,11 +103,6 @@ export const pose = () => {
     if (u > PULL - 0.5 && !window.__arrived) {
       window.__arrived = 1;
       window.__load.arrived();
-      window.__sfx?.('chime');
-    }
-    if (u > OPEN && !opened) {
-      opened = 1;
-      window.__sfx?.('door');
     }
     const f = seg(u, STEP, END),
       k = E.io(f),
@@ -130,6 +125,11 @@ export const pose = () => {
     }
     // the carriage hears how far the train is and how far you have walked in it
     const deep = cam.position.x - P[0].x;
+    // the wheels, the brake, the chime and the doors: read from the same numbers as the picture
+    if (!STILL)
+      window.__ride_sound?.(
+        deep < DEEP ? { u, v: 15 * Math.pow(1 - seg(u, 0, PULL), 1.5), P: PULL, open: OPEN, out: Math.max(0, deep / DEEP) } : { end: 1 },
+      );
     if (deep < DEEP) ride?.send(STILL ? { walk: [2.4, u, deep] } : { u, d: deep });
     else if (!$.matches('.gone')) $.classList.add('gone');
     if (window.__train) window.__train.hold = f < 0.34;

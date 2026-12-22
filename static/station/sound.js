@@ -422,8 +422,8 @@ if (typeof document === 'undefined') {
     if (ctx && ctx.state === 'running' && Sound.mode === 'all' && !(loops.sea && loops.breeze && loops.birds)) bed();
     // and a train that is no longer spoken of falls silent
     if (ctx && rail && performance.now() - trainAt > 600) quiet();
-    // and a ride that is no longer spoken of is over: it was skipped
-    if (ride && performance.now() - ride.at > 500) rideEnd();
+    // and a ride that is no longer spoken of is over; a slow machine may hold a frame for a second, though
+    if (ride && performance.now() - ride.at > 2500) rideEnd();
   }, 200);
 
   // ---- the train --------------------------------------------------------------------------------------------------
@@ -544,6 +544,9 @@ if (typeof document === 'undefined') {
       RIDE.forEach((k) => want(k, false));
       if (Sound.mode === 'all') BED.forEach((k) => want(k, false));
     }
+    // A browser that knows the page, or has it installed, lets it speak without a press; the others leave the speaker
+    // asleep, and the first press wakes it as usual.
+    if (!ctx && !document.hidden) wake();
     if (!ctx || ctx.state !== 'running' || document.hidden) return;
     if (!ride.g) {
       // what comes through the floor and the walls is dull; what is in the carriage with you is not

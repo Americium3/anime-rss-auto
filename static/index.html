@@ -1335,6 +1335,27 @@ function setHTML(el, html) {
 }
 
 const sfx = (name, o) => window.__sfx && window.__sfx(name, o);
+// What each thing on the boards sounds like under the finger. One listener for all of them, so a board that is drawn
+// again needs nothing tied to it. The close button has no sound of its own: the board going away is the sound.
+const TOUCH = [
+  [".seg button, .fchip, .sched-day, .gpick-list button", "check"],
+  [".sched-toggle", "toggle"],
+  [".ticket", "card"],
+  [".unfiled-head, .unfiled-all, .unit, .sound, .sched-item", "paper"],
+  [".premiere .btn, .unfiled .btn", "stamp"],
+  [".btn, .gpick-btn", "press"],
+];
+document.addEventListener("pointerdown", e => {
+  if (e.button || !e.target.closest) return;
+  const hit = TOUCH.find(([what]) => e.target.closest(what));
+  if (!hit || e.target.closest(":disabled")) return;
+  const x = (e.clientX / innerWidth - 0.5) * 8;
+  sfx(hit[1], { x });
+  if (hit[1] === "press") addEventListener("pointerup", () => sfx("release", { x }), { once: true });
+});
+document.addEventListener("input", e => {
+  if (e.target.matches("input:not([type=range]):not([type=checkbox])")) sfx("type");
+});
 
 /* ---------------------------------------------------------------------------
    PANEL GUARD
@@ -1567,6 +1588,8 @@ function syncSegs() {
   setVolume(Sound.volume);
 }
 function setVolume(v) {
+  // the knob clicks over its notches while it is turned
+  if (v !== Sound.volume) sfx("knob");
   Sound.level(v);
   $("vol").value = v;
   $("vol").style.setProperty("--v", v);
@@ -1646,6 +1669,12 @@ function toast(msg) {
   if (last === msg) return;
   toastQ.push(msg);
   if (!toastBusy) nextToast();
+}
+
+// the same, for what did not work
+function oops(msg) {
+  toast(msg);
+  sfx("failure");
 }
 
 function nextToast() {
@@ -1889,9 +1918,9 @@ async function saveKeyword(id, clear) {
       kwPreview.delete(id);
       refresh();
     } else {
-      toast(t("kwFail", errText(d, r)));
+      oops(t("kwFail", errText(d, r)));
     }
-  } catch (e) { toast(t("kwFail", e.message)); }
+  } catch (e) { oops(t("kwFail", e.message)); }
   finally { if (btn) btn.disabled = false; }
 }
 
@@ -2027,6 +2056,8 @@ function torrentRow(show) {
    press outside puts it away.
 --------------------------------------------------------------------------- */
 const PANELS = ["cardsheet", "board", "find", "sort", "settings", "desk", "notices"];
+// what swings: an enamel board, a small plate, a steel cabinet, a cork board
+const HUNG = { board: 1, find: 3, sort: 4, settings: 4, desk: 5, notices: 5 };
 let panelUp = null;
 let panelReturn = null;
 let openBgm = null;
@@ -2055,18 +2086,23 @@ function showPanel(id) {
   $("plain").inert = true;
   document.body.classList.add("drawer-open");
   window.Station?.approach(true);
-  sfx("panel");
+  if (id === "cardsheet") sfx("caseopen");
+  else sfx("panel", { kind: HUNG[id] });
+  window.__bed?.({ clock: id === "desk" ? 0.9 : 0 });
   (id === "find" ? $("search") : d.querySelector(".shut")).focus({ preventScroll: true });
 }
 
 function closeDrawers(silent) {
   if (!panelUp) return;
+  const was = panelUp;
   hidePanel(panelUp);
   panelUp = null;
   $("plain").inert = false;
   document.body.classList.remove("drawer-open");
   window.Station?.approach(false);
-  sfx("shut");
+  if (was === "cardsheet") sfx("caseshut");
+  else sfx("shut", { kind: HUNG[was] });
+  window.__bed?.({ clock: 0 });
   if (!silent && panelReturn && panelReturn.isConnected) panelReturn.focus({ preventScroll: true });
   panelReturn = null;
 }
@@ -3585,7 +3621,7 @@ async function refresh() {
     if (q !== seqO) return;
     // Say it once per outage, then leave it on the sync sign: the station goes
     // on showing the last known data.
-    if (!offline && booted) toast(t("backendUnreachable", e.message));
+    if (!offline && booted) oops(t("backendUnreachable", e.message));
     offline = true;
     noticesChanged();
     bootError(t("backendUnreachable", e.message), e.answered);
@@ -3622,6 +3658,7 @@ async function checkBuild() {
     $("stale-msg").textContent = t("staleShell");
     $("stale-btn").textContent = t("reload");
     $("stale").hidden = false;
+    sfx("stale");
   } catch (e) { /* the backend is down, and the sync sign says so */ }
 }
 
@@ -3774,7 +3811,7 @@ async function dismissPremiere(bgmId) {
   try {
     await markPremieresRead(bgmId);
   } catch (e) {
-    toast(t("failed", e.message));
+    oops(t("failed", e.message));
   }
   refreshPremieres();
 }
@@ -3783,7 +3820,7 @@ async function dismissAllPremieres() {
   try {
     await markPremieresRead(null);
   } catch (e) {
-    toast(t("failed", e.message));
+    oops(t("failed", e.message));
   }
   refreshPremieres();
 }
@@ -3909,7 +3946,7 @@ async function decideHeld(hash, action) {
     });
     if (!r.ok) throw new Error(String(r.status));
   } catch (e) {
-    toast(t("failed", e.message));
+    oops(t("failed", e.message));
   }
   refreshHeld();
 }
@@ -3938,7 +3975,7 @@ async function dismissUnresolved(bgmId) {
       body: JSON.stringify({ bgm_id: bgmId }),
     });
   } catch (e) {
-    toast(t("failed", e.message));
+    oops(t("failed", e.message));
   }
   refreshUnresolved();
 }
@@ -3950,7 +3987,7 @@ async function dismissAllUnresolved() {
       body: JSON.stringify({ bgm_id: null }),
     });
   } catch (e) {
-    toast(t("failed", e.message));
+    oops(t("failed", e.message));
   }
   refreshUnresolved();
 }
@@ -3989,11 +4026,11 @@ async function resolveWith(bgmId, inputId, btnId, replace) {
       refresh();
       refreshCollections();   // clears the slip, the grey cover and the count
     } else {
-      toast(t("resolveFail", d && d.notes && d.notes.length ? d.notes.join(" · ") : errText(d, r)));
+      oops(t("resolveFail", d && d.notes && d.notes.length ? d.notes.join(" · ") : errText(d, r)));
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   } catch (e) {
-    toast(t("resolveFail", e.message));
+    oops(t("resolveFail", e.message));
     if (btn) { btn.disabled = false; btn.textContent = label; }
   }
 }
@@ -4037,16 +4074,16 @@ function watchSync() {
       if (s.ok === false) {
         // The pass crashed, and its traceback is in the sync buffer: have the
         // log unfolded for whoever opens the settings.
-        toast(t("syncFailed"));
+        oops(t("syncFailed"));
         if (!logsOpen) toggleLogs(); else pullLogs();
       } else {
         toast(t("syncFinished"));
-        sfx("bell");
+        sfx("success");
       }
       refresh();
     } catch (e) {
       // Give a restarting backend about 15 s before letting go.
-      if (++misses >= 10) { stop(); toast(t("backendUnreachable", e.message)); }
+      if (++misses >= 10) { stop(); oops(t("backendUnreachable", e.message)); }
     }
   }, 1500);
 }
@@ -4060,7 +4097,7 @@ async function runSync() {
     watchSync();
   } catch (e) {
     setBusy(false);
-    toast(t("syncFailStart", e.message));
+    oops(t("syncFailStart", e.message));
   }
 }
 
@@ -4073,7 +4110,7 @@ async function endGrace(bgmId) {
     const d = await r.json();
     toast(r.ok ? t(d.code || "grace_ended") : t("failed", errText(d, r)));
     if (r.ok) refresh();
-  } catch (e) { toast(t("failed", e.message)); }
+  } catch (e) { oops(t("failed", e.message)); }
 }
 
 /* ---------------------------------------------------------------------------
@@ -4274,9 +4311,9 @@ async function switchGroup(bgmId, gid) {
                          : t(d.code || "switched", d.group)));
       refresh();
     } else {
-      toast(t("switchFail", errText(d, r)));
+      oops(t("switchFail", errText(d, r)));
     }
-  } catch (e) { toast(t("switchFail", e.message)); }
+  } catch (e) { oops(t("switchFail", e.message)); }
 }
 
 function toggleLogs() {
