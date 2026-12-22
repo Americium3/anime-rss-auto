@@ -156,3 +156,47 @@ window.__ride_sheet = async (name, us, cols, w) => {
   await fetch('/__shot/' + name + '.jpg', { method: 'POST', body: bl });
   return [c.width, c.height];
 };
+
+// A picture of the page with a panel up: the scene from its canvas, blurred as the page blurs it, and over it the page's own
+// markup and style, drawn through an SVG. Everything it names is carried inside, because an SVG picture may load nothing.
+const kept = new Map(),
+  data = async (u) => {
+    if (!kept.has(u)) {
+      const b = await (await fetch(u)).blob();
+      kept.set(u, await new Promise((ok) => Object.assign(new FileReader(), { onload: (e) => ok(e.target.result) }).readAsDataURL(b)));
+    }
+    return kept.get(u);
+  },
+  inline = async (s) => {
+    for (const u of new Set([...s.matchAll(/url\("(\/static[^"]+)"\)/g)].map((m) => m[1]))) if (!/still|ride/.test(u)) s = s.replaceAll(`url("${u}")`, `url("${await data(u)}")`);
+    return s;
+  };
+window.__panel = async (name, more = '') => {
+  const w = innerWidth, h = innerHeight,
+    k = Math.min(3, window.__pdpr || devicePixelRatio),
+    css = await inline(document.querySelector('style').textContent),
+    rem = getComputedStyle(document.documentElement).fontSize,
+    top = document.createElement('div');
+  for (const o of document.querySelectorAll('.panel[data-open="1"], #toast.show, .stale:not([hidden]), .gpick-list:not([hidden])')) top.append(o.cloneNode(true));
+  const real = [...document.querySelectorAll('.panel[data-open="1"] input')];
+  top.querySelectorAll('input').forEach((o, i) => o.setAttribute('value', real[i].value));
+  for (const o of top.querySelectorAll('img')) (o.src = await data(o.src)), o.removeAttribute('loading');
+  for (const o of top.querySelectorAll('*')) for (const t of [...o.attributes]) if (!/^[\w:-]+$/.test(t.name)) o.removeAttribute(t.name);
+  const x = new XMLSerializer().serializeToString(top),
+    svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" style="font-size:${rem}"><style>${css.replace(/&/g, '&amp;').replace(/</g, '&lt;')} *,*::before,*::after{animation:none!important;transition:none!important} html,body{background:none!important}</style><foreignObject width="${w}" height="${h}"><body xmlns="http://www.w3.org/1999/xhtml" class="${document.body.className} drawer-open" style="width:${w}px;height:${h}px;position:relative">${x}</body></foreignObject></svg>`,
+    im = new Image();
+  im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  await im.decode();
+  await new Promise((r) => setTimeout(r, 400));
+  const c = Object.assign(document.createElement('canvas'), { width: w * k, height: h * k }),
+    g = c.getContext('2d'),
+    bg = (window.__bg ??= await (window.__one = 1, __draw(14), createImageBitmap(document.querySelector('canvas'))));
+  g.filter = panelUp ? `blur(${6 * k}px)` : 'none';
+  g.drawImage(bg, -20, -20, w * k + 40, h * k + 40);
+  g.filter = 'none';
+  if (panelUp) (g.fillStyle = 'rgb(24 66 120 / .16)'), g.fillRect(0, 0, w * k, h * k);
+  g.drawImage(im, 0, 0, w * k, h * k);
+  const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.93));
+  await fetch('/__shot/' + name + '.jpg', { method: 'POST', body: b });
+  return [name, c.width, c.height, b.size].join();
+};
