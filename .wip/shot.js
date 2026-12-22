@@ -1,6 +1,0 @@
-// shot.js <out> <w> <h> <query> [js] [t]: open the page in still mode, run js, step to t, save what a person would see
-const {chromium}=require('playwright');const [,,out,w,h,q='',code='',t='14']=process.argv;(async()=>{const b=await chromium.connect('ws://127.0.0.1:8796/cw');const c=await b.newContext({viewport:{width:+w,height:+h},deviceScaleFactor:+process.env.DPR||1,locale:'zh-CN',timezoneId:'America/New_York'});const p=await c.newPage();p.on('pageerror',e=>console.log('ERR',e.message.slice(0,300)));p.on('console',m=>['error','warning'].includes(m.type())&&!/GPU stall|GL Driver/.test(m.text())&&console.log(m.type(),m.text().slice(0,300)));
-await p.goto('http://127.0.0.1:'+(process.env.PORT||8797)+'/?t=6&'+q);await p.waitForFunction(()=>document.body.dataset.ready||document.body.classList.contains('plain')&&document.querySelector('.unit'),null,{timeout:80000});
-const step=to=>p.evaluate(to=>window.__draw&&__draw(to),to);
-await step(+t-6);if(code){const r=await p.evaluate(code);if(r!==undefined)console.log(JSON.stringify(r));await p.waitForTimeout(+process.env.WAIT||900);await step(+t)}
-await p.waitForTimeout(150);await p.screenshot({path:out,type:'jpeg',quality:88});await c.close();await b.close()})().catch(e=>{console.log(e.message);process.exit(1)})

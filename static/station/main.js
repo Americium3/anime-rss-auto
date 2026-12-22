@@ -1,11 +1,11 @@
 // A seaside stop at midday. Everything on screen is geometry, light and wind.
 import * as THREE from './vendor/three.js';
 import { fonts } from './type.js';
-import { Q, quality, setup, dress, shared, part } from './kit.js';
-import { SUN, NOISE, sunSetup, skySetup } from './light.js';
+import { Q, quality, setup, dress, shared } from './kit.js';
+import { SUN, sunSetup, skySetup } from './light.js';
 import { hills, clouds } from './far.js';
 await fonts;
-let seed = 20;
+let seed = 1898290984;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
   rr = (a, b) => a + rnd() * (b - a),
   ss = (a, b, x) => {
@@ -78,8 +78,7 @@ const look = (k = 1, ride) => {
 look();
 cam.updateMatrixWorld();
 cam.layers.enable(2);
-const at = (px, py, d) => new THREE.Vector3(((px - VX) / F) * d, EYE + ((HY - py) / F) * d, -d),
-  col = (c) => new THREE.Color(c);
+const at = (px, py, d) => new THREE.Vector3(((px - VX) / F) * d, EYE + ((HY - py) / F) * d, -d);
 const time = shared.uTime;
 time.value = +(Q.get('t') || 0);
 const tex = (w, h, f, o = {}) => {
@@ -95,50 +94,9 @@ const tex = (w, h, f, o = {}) => {
 };
 // a plain matt colour under the station's light
 const lam = (c, o = {}) => dress(new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...o }));
-const mesh = (g, m, x = 0, y = 0, z = 0, p = scene, cast = 1) => {
-  const q = new THREE.Mesh(g, m);
-  q.position.set(x, y, z);
-  if (cast) q.layers.enable(3);
-  if (!m.transparent) q.layers.enable(5);
-  p.add(q);
-  return q;
-};
-const box = (w, h, d, m, x, y, z, p, cast) => mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z, p, cast);
 
 const maps = { hills: hills(renderer, QL), clouds: clouds(renderer, QL) };
-const { sky, sun } = skySetup(renderer, scene, maps, time, EYE);
-
-// ---- painted surfaces
-const speck = (x, w, h, n, cs, a, b) => {
-  for (let i = 0; i < n; i++) {
-    x.fillStyle = cs[i % cs.length];
-    x.beginPath();
-    x.ellipse(rnd() * w, rnd() * h, a + rnd() * b, (a + rnd() * b) * 0.6, rnd() * 3, 0, 7);
-    x.fill();
-  }
-};
-const concrete = tex(1024, 1024, (x, w, h) => {
-  x.fillStyle = '#f4f1ea';
-  x.fillRect(0, 0, w, h);
-  speck(x, w, h, 900, ['rgba(255,250,240,.20)', 'rgba(150,156,190,.10)', 'rgba(190,176,190,.12)'], 10, 60);
-  speck(x, w, h, 5000, ['rgba(120,120,160,.16)', 'rgba(255,255,255,.30)'], 0.8, 2);
-  x.strokeStyle = 'rgba(110,108,150,.35)';
-  x.lineWidth = 2;
-  for (let i = 0; i < 9; i++) {
-    x.beginPath();
-    let a = rnd() * w,
-      b = rnd() * h;
-    x.moveTo(a, b);
-    for (let k = 0; k < 9; k++) x.lineTo((a += rr(-46, 46)), (b += rr(-30, 46)));
-    x.stroke();
-  }
-});
-const rep = (t, a, b) => {
-  const q = t.clone();
-  q.repeat.set(a, b);
-  q.needsUpdate = true;
-  return q;
-};
+skySetup(renderer, scene, maps, time, EYE);
 
 // ---- the quay: water step, middle step, platform
 const LV = [0, 1.01, 2.59],
@@ -237,21 +195,14 @@ export {
   cam,
   renderer,
   at,
-  col,
   tex,
   lam,
-  dress,
-  part,
   shared,
-  mesh,
-  box,
-  rep,
   ground,
   turf,
   bankR,
   time,
   SUN,
-  NOISE,
   rnd,
   rr,
   ss,
@@ -271,23 +222,17 @@ export {
   dry,
   TOP,
   RAIL,
-  concrete,
-  speck,
   F,
   VX,
   HY,
   EYE,
   LW,
   S,
-  W,
-  H,
   DPR,
   Q,
   STILL,
   CALM,
   look,
   rings,
-  sun,
-  sky,
   QL,
 };

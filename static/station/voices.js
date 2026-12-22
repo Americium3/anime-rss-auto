@@ -2029,42 +2029,6 @@ const TAKES = {
       return [x];
     },
   },
-  page: {
-    takes: 4,
-    lufs: -29,
-    send: 0.17,
-    about: 'An enamel page plate turned over on its rings and laid on the one below.',
-    make(take) {
-      const x = tape(0.95),
-        land = from(0.24, 0.3),
-        plate = B('plate', 7 + (take % 3));
-      // it leaves the plate it lay on
-      clack(x, 0.003, 0.2, {
-        ms: 0.2,
-        n: 2,
-        gap: 0.006,
-        in: [
-          [plate, 1],
-          ['latch', 0.5],
-        ],
-      });
-      hinge(x, 0.01, land - 0.03, 0.12, 'spring', from(150, 220), from(260, 380));
-      blow(x, 0.02, land, {
-        amp: (u) => 0.07 * Math.pow(hill(u, 0.7), 1.5),
-        top: (u) => 300 + 800 * hill(u, 0.7),
-        gust: 14,
-      });
-      // plate on plate: the one below takes half of it, so neither rings for long
-      const F = tape(0.2);
-      bounce(F, 0.0006, 0.13, 1, { n: 4, gap: from(0.02, 0.03), close: 0.55, loss: 0.4, grit: 0.6 });
-      ring(x, land, F, plate, 1, 0.6);
-      ring(x, land, F, B('plate', 3 + (take % 3)), 0.5, 0.6, 0.9);
-      ring(x, land, F, damped('enamel', 0.5), 0.2, 0.6, 0.8);
-      edge(x, land, F, 0.2);
-      after(x, land, 0.8, 0.05, 0.4, ['spring', 'latch', plate]);
-      return [x];
-    },
-  },
   check: {
     takes: 6,
     lufs: -37,
