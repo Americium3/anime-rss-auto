@@ -164,7 +164,9 @@ const skyF = (
   vec4 A=tap(c0,vec2(x-t*.00008,v),vec2(${SKY[0].map((v) => v.toFixed(3))}));A.rgb=mix(A.rgb,vec3(.62,.84,1.)*A.a,.5*smoothstep(.20,.0,e));c=c*(1.-A.a)+A.rgb;
   vec4 B=tap(c1,vec2(x-t*.00022,v),vec2(${SKY[1].map((v) => v.toFixed(3))}))*step(.21,v);c=c*(1.-B.a)+B.rgb;
   // the hills: a sharp strip ahead, a coarse one behind
-  float hy=(max(v,-.0118)+.02)/.32;if(hy<1.){vec2 g=vec2(th/2.3+.5,hy),k=vec2(x,hy);vec4 h=abs(th)<1.1?textureGrad(h0,g,dFdx(g),dFdy(g)):textureGrad(h1t,k,dFdx(k),dFdy(k));
+  // (how fast they pass is measured before the test: along its edge there would be no neighbour to measure against)
+  float hy=(max(v,-.0118)+.02)/.32;vec2 g=vec2(th/2.3+.5,hy),k=vec2(x,hy),gX=dFdx(g),gY=dFdy(g),kX=dFdx(k),kY=dFdy(k);
+  if(hy<1.){vec4 h=abs(th)<1.1?textureGrad(h0,g,gX,gY):textureGrad(h1t,k,kX,kY);h.a*=1.-smoothstep(.86,.94,hy);
     // shadows of clouds wander over them
     h.rgb*=1.-.30*smoothstep(.50,.72,vn(vec2(x*22.-t*.03,hy*2.2+t*.004)))*smoothstep(1.2,.2,length(h.rgb-vec3(.40,.71,.96))+.35);c=mix(c,h.rgb,h.a);}
   ${
