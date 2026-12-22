@@ -31,7 +31,8 @@ class StylesheetCase(unittest.TestCase):
         css = _css_without_comments()
         m = re.search(r"([^{}]*)\{\s*-webkit-backdrop-filter:\s*blur\(var\(--glass-blur\)\)", css)
         self.assertIsNotNone(m)
-        self.assertTrue(m.group(1).strip().startswith(".card, .deskpanel"), m.group(1).strip()[:120])
+        # The one frosted surface is the scrim between the station and an open board.
+        self.assertEqual(m.group(1).strip(), ".drawer-open .scrim")
 
 
 if __name__ == "__main__":
