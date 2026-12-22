@@ -176,6 +176,9 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 
 /* a paper slip in a steel holder */
 input[type="text"], input[type="search"] { flex: 1; min-width: 0; font: 1.14rem/1.2 var(--hand); color: var(--navy); padding: .78rem 1rem; border-image: url("/static/station/art/ui/field.webp") 64 fill / var(--s1_6) / var(--s_35); transition: filter .2s; -webkit-appearance: none; appearance: none; }
+/* The cross that empties the search: the browser's own is a speck and only
+   takes a press once the mouse has been over it. */
+input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; opacity: 1; pointer-events: auto; width: 2rem; height: 2rem; margin: -.4rem -.3rem -.4rem .4rem; cursor: pointer; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%23315f97' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E") 50% / 1.7rem no-repeat; }
 input:focus { outline: 0; } input[type="text"]:focus, input[type="search"]:focus { filter: drop-shadow(0 0 .12rem var(--sky)) drop-shadow(0 0 .3rem #2f9fe6aa); }
 input::placeholder { color: #6c7f9f; opacity: 1; }
 
@@ -376,6 +379,7 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .none { color: var(--mute); font-size: 1.08rem; }
 .cfigs { display: flex; justify-content: space-between; } .cfig b { display: block; font: 1.5rem/1.1 var(--hand); color: var(--navy); } .cfig span { font-size: 1rem; color: var(--mute); } .cchart { display: flex; align-items: flex-end; gap: .22rem; height: 6rem; margin-top: .7rem; border-bottom: .2rem solid var(--navy); } .cbar { flex: 1; height: var(--h); min-width: .3rem; background: linear-gradient(90deg, #6ebcf0, #4aa5e4); transition: background .2s, transform .3s var(--spring); transform-origin: 50% 100%; } .cbar.top { background: linear-gradient(90deg, #f77ba5, #e95588); } .cbar:not(.nil):hover, .cbar[aria-pressed="true"] { background: var(--deep); transform: scaleY(1.07); } .caxis { display: flex; justify-content: space-between; color: var(--mute); font-size: 1rem; margin-top: .25rem; }
 
+#desk.placed, #notices.placed { align-content: start; padding-top: var(--top); }
 #notices { inset: 0; overflow: hidden auto; padding: 3rem 11rem 3rem 3rem; display: grid; align-content: safe center; justify-content: center; } #notices .heap { display: grid; gap: 1.4rem; } #notices .heap:empty { display: none; } #notices .stack { position: relative; width: 66rem; max-width: 100%; display: grid; gap: 1.4rem; padding: 3rem 3rem 3.1rem; }
 /* each notice is a slip held by one pin; the pin says what kind it is, and so does the printed mark */
 .premiere, .unfiled, .fault { position: relative; display: flex; align-items: center; gap: 1.3rem; padding: 1.2rem 1.5rem 1.1rem 1.6rem; border-image: url("/static/station/art/ui/slip.webp") 96 fill / var(--s2_4) / var(--s1); transform-origin: 50% 0; }
@@ -761,7 +765,7 @@ const I18N = {
     heldPack: "rules: season pack in a weekly feed",
     heldDelete: "Delete",
     heldKeep: "Keep",
-    resolvePh: "mikanani.me episode / bangumi link, or magnet…",
+    resolvePh: "mikan link or magnet…",
     resolveGo: "Resolve",
     resolving: "Resolving…",
     resolvedSubscribed: g => g ? `Subscribed, rule follows ${g}` : "Subscribed",
@@ -784,7 +788,7 @@ const I18N = {
     replHead: "Bound by hand. Swap the source",
     kwHead: "Keyword",
     kwPh: "e.g. 简繁内封, or 1080p CR",
-    kwHint: "Only this group's releases whose title matches are downloaded, ahead of every automatic filter. A space means all words, | means any one",
+    kwHint: "Only this group's releases whose title matches are downloaded, ahead of every automatic filter. A space means all words, “|” means any one",
     kwSave: "Save",
     kwClear: "Clear",
     kwLoading: "Reading the feed…",
@@ -808,7 +812,7 @@ const I18N = {
     t_schedule: "Timetable",
     days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     daysShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-    weekdayAll: "All days",
+    seasonAll: "All",
     timeTBA: "Time TBA", today: "Today",
     scheduleEmpty: "Nothing in your watching or plan-to-watch lists yet",
     sched_all: "All", sched_aired: "Premiered", sched_upcoming: "Upcoming",
@@ -993,7 +997,7 @@ const I18N = {
     ledgerShow: "展开",
     ledgerHide: "收起",
     ledgerHint: "贴 mikan 链接会订阅整部番，贴磁力链只导入那一个资源。",
-    resolvePh: "mikanani.me 剧集/番组页链接，或磁力链…",
+    resolvePh: "mikan 链接或磁力链…",
     resolveGo: "解析",
     resolving: "解析中…",
     resolvedSubscribed: g => g ? `已订阅，规则跟随 ${g}` : "已订阅",
@@ -1016,7 +1020,7 @@ const I18N = {
     replHead: "已手动接入，可换源",
     kwHead: "关键词",
     kwPh: "如 简繁内封，或 1080p CR",
-    kwHint: "只下载本组标题命中的分集，优先于所有自动过滤。空格表示几个词都要有，| 表示任一",
+    kwHint: "只下载本组标题命中的分集，优先于所有自动过滤。空格表示几个词都要有，“|”表示任一",
     kwSave: "保存",
     kwClear: "清除",
     kwLoading: "正在读取订阅源…",
@@ -1040,7 +1044,7 @@ const I18N = {
     t_schedule: "时刻表",
     days: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
     daysShort: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
-    weekdayAll: "全部",
+    seasonAll: "全部",
     timeTBA: "时间待定", today: "今天",
     scheduleEmpty: "在看和想看列表都是空的",
     sched_all: "全部", sched_aired: "已开播", sched_upcoming: "未开播",
@@ -2125,11 +2129,18 @@ function hidePanel(id) {
   $(id).inert = true;
 }
 
-function placeCard() {
-  const d = $("cardsheet");
-  d.style.setProperty("--tall", d.offsetHeight + "px");
+// The card and the two cork boards stand in the middle when they open, and
+// from then on their top edge stays: what unfolds or goes away moves only what
+// is below it, not the button that was just pressed.
+function place(id) {
+  const d = $(id);
+  if (id === "cardsheet") d.style.setProperty("--tall", d.offsetHeight + "px");
+  if (id !== "notices" && id !== "desk") return;
+  d.classList.remove("placed");
+  d.style.setProperty("--top", d.querySelector(".stack, .desk").offsetTop + "px");
+  d.classList.add("placed");
 }
-addEventListener("resize", () => { if (panelUp === "cardsheet") placeCard(); });
+addEventListener("resize", () => { if (panelUp) place(panelUp); });
 
 function showPanel(id) {
   if (panelUp === id) return;
@@ -2142,7 +2153,7 @@ function showPanel(id) {
   // is not being painted.
   void d.offsetWidth;
   d.dataset.open = "1";
-  if (id === "cardsheet") placeCard();
+  place(id);
   $("plain").inert = true;
   document.body.classList.add("drawer-open");
   document.body.classList.toggle("finding", id === "find" && !PLAIN);
@@ -2195,7 +2206,7 @@ function openPanel(name) {
     guardPanel("board-body", renderSchedule);
   }
   if (name === "sort") guardPanel("sort-body", renderSort);
-  if (name === "desk") renderRoom();
+  if (name === "desk") { renderRoom(); place("desk"); }
   if (name === "settings" && logsOpen && !logsTimer) { pullLogs(); logsTimer = setInterval(pullLogs, 5000); }
   if (name === "find") $("search").select();
 }
@@ -2462,7 +2473,7 @@ function renderSort() {
         onclick="setGridSort(null)">${esc(t("sortDefault"))}</button></div>
     <h4>${esc(t("season"))}</h4>
     <div class="cours"><button class="fchip${seasonPick === null ? " active" : ""}" aria-pressed="${seasonPick === null}"
-        onclick="pickSeason(null)">${esc(t("weekdayAll"))}</button>${
+        onclick="pickSeason(null)">${esc(t("seasonAll"))}</button>${
       [...cours].sort((a, b) => b[0].localeCompare(a[0])).map(cour).join("")}</div>`);
 }
 
