@@ -145,26 +145,49 @@ const LV = [0, 1.01, 2.59],
   ROW = 0.94 + WIDE * 0.2,
   Q2 = (-(370 * ROW + 60 * Math.min(1, ROW + 0.02)) / F) * 8.6 - 0.45,
   Q1 = (-(352 * ROW + 80) / F) * 5.8 - 0.55;
-// ---- land: a spit for the poles on the left, a flower bank on the right
+// ---- land: a spit for the poles on the left, a flower bank on the right, and the floor of the bay between them
 const IX = RX - 7.2,
+  // a height that goes through these points without a kink
+  through = (P) => (x) => {
+    let i = 1;
+    while (i < P.length - 1 && x > P[i][0]) i++;
+    const [a, b] = P[i - 1],
+      [c, d] = P[i],
+      k = (j) => (j < 1 || j > P.length - 2 ? 0 : (P[j + 1][1] - P[j - 1][1]) / (P[j + 1][0] - P[j - 1][0])),
+      l = c - a,
+      t = Math.min(1, Math.max(0, (x - a) / l)),
+      u = t * t,
+      v = u * t;
+    return (2 * v - 3 * u + 1) * b + (v - 2 * u + t) * l * k(i - 1) + (3 * u - 2 * v) * d + (v - u) * l * k(i);
+  },
+  // how far up the shore a place lies, in metres: the water ends near 1.2, the turf begins at about 2
+  bankR = (x, z) => {
+    const s = 5 + 0.2 * Math.sin(z * 1.1 + 0.6) + 0.12 * Math.sin(z * 2.7) - 1.7 * ss(-7.3, -9.2, z);
+    return Math.min(x - s, (-3.3 - z) * 1.1);
+  },
+  bankL = (x, z) => (1.13 - Math.hypot((x - IX) / 5.6, (z + 14.5) / 6.4) - Math.sin(x * 1.3 + z) * 0.03) * 5.6,
+  shoreR = through([[-1.6, -1.5], [0, -0.66], [0.85, -0.08], [1.25, 0.05], [1.85, 0.2], [2.08, 0.42], [2.5, 0.56], [4.5, 0.62], [9, 0.62]]),
+  shoreL = through([[-1.6, -1.5], [0, -0.7], [0.6, -0.06], [0.9, 0.08], [1.3, 0.2], [1.5, 0.42], [2.2, 0.58], [6, 0.72]]),
+  // deep between the walls, with rubble at their feet
+  floor = (x, z) => {
+    const zq = Math.max(0, z + 7.55),
+      d = Math.min(Math.abs(x - RX - 1.5), Math.abs(x - RX + 4.6), Math.hypot(Math.max(0, Q2 - x), zq), Math.hypot(Math.max(0, x - PX1), zq));
+    return -1.5 + 0.7 * Math.exp(-d / 0.6) + 0.05 * Math.sin(x * 1.3 + Math.sin(z)) * Math.sin(z * 1.1);
+  },
   ground = (x, z) => {
     const n = Math.sin(x * 0.9 + z * 0.31) * 0.1 + Math.sin(x * 0.37 - z * 0.53) * 0.14,
-      l = ss(1.15, 0.72, Math.hypot((x - IX) / 5.6, (z + 14.5) / 6.4) + Math.sin(x * 1.3 + z) * 0.05) * 1.0,
-      r = ss(5.3, 7.4, x + Math.sin(z * 0.6) * 0.25) * ss(-3.6, -5.6, z);
-    return -0.75 + l * (1.45 + n) + r * (1.05 + n + 1.95 * ss(-6, -13, z) * ss(5.6, 8.6, x));
+      r = bankR(x, z),
+      l = bankL(x, z);
+    let y = floor(x, z);
+    if (r > -1.6) y = Math.max(y, shoreR(r) + ss(1.9, 3.4, r) * (n + 1.68 * ss(-6.6, -13, z)));
+    if (l > -1.6) y = Math.max(y, shoreL(l) + ss(1.4, 3, l) * n);
+    return y;
+  },
+  // 1 where turf grows, 0 on the shore
+  turf = (x, z) => {
+    const w = 0.14 * Math.sin(x * 3.1 + z * 2.3) + 0.09 * Math.sin(z * 6.1 - x * 4.7);
+    return Math.max(ss(1.92, 2.3, bankR(x, z) + w), ss(1.36, 1.72, bankL(x, z) + w));
   };
-{
-  const g = new THREE.PlaneGeometry(90, 110, 260, 300);
-  g.rotateX(-Math.PI / 2);
-  g.translate(8, 0, -57);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)));
-  g.computeVertexNormals();
-  // turf, turning to wet sand where the bay reaches it
-  const m = surf('turf', { wet: 1, dirt: 0.2 }),
-    q = mesh(g, m, 0, 0, 0, scene, 0);
-  q.layers.enable(4);
-}
 
 // ---- the line: a stone causeway beside the platform, then a long bend out over the bay
 const LS = 39,
@@ -217,6 +240,8 @@ export {
   box,
   rep,
   ground,
+  turf,
+  bankR,
   time,
   SUN,
   NOISE,

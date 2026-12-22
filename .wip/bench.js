@@ -4,9 +4,26 @@ const ready = async () => {
   const t0 = performance.now();
   while (!document.body.dataset.ready && performance.now() - t0 < 25000) await nap(200);
 };
-// the canvas as a file in SHOTS
-window.__shot = async (n) => {
+// one more round of a still picture, and a wait until the card has really finished it
+const round = async (t) => {
+  window.__one = 1;
+  __draw(t);
+  window.__one = 0;
+  const g = document.querySelector('canvas').getContext('webgl2'),
+    s = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  g.flush();
+  while (g.clientWaitSync(s, 0, 0) === g.TIMEOUT_EXPIRED) await nap(4);
+  g.deleteSync(s);
+};
+// the canvas as a file in SHOTS. With &rounds=1 in the address the picture is gathered here, `n` rounds, each on its own
+window.__shot = async (n, t = 14, k = /rounds=1\b/.test(location.search) ? 16 : 0) => {
   await ready();
+  await nap(900);
+  __draw(t);
+  for (let i = 0; i < k; i++) await round(t);
+  window.__one = 1;
+  __draw(t);
+  window.__one = 0;
   const b = await new Promise((r) => document.querySelector('canvas').toBlob(r, 'image/jpeg', 0.92));
   await fetch('/__shot/' + n + '.jpg', { method: 'POST', body: b });
   return [innerWidth, innerHeight, b.size, document.body.dataset.ready].join();

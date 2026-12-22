@@ -77,8 +77,11 @@ export const sunSetup = (renderer, ql) => {
   // to be in the first pass, and blossom, which asks once for each cluster. sunAt() reads the finished shade that lens.js has gathered for this pixel, if the
   // surface it was gathered for is this one.
   glsl.look = `${HEAD}
+  #ifndef TAPS
+  #define TAPS 6
+  #endif
   float soft(highp sampler2DShadow s,vec3 c,float k){
-    float o=0.;for(int i=0;i<6;i++){float r=sqrt((float(i)+.5)/6.),t=float(i)*2.3999632+.4;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*k*1.5,c.z));}return o/6.;}
+    float o=0.;for(int i=0;i<TAPS;i++){float r=sqrt((float(i)+.5)/float(TAPS)),t=float(i)*2.3999632+.4;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*k*1.5,c.z));}return o/float(TAPS);}
   float sunlit(vec3 p,vec3 n){if(dot(n,SUND)<-.02)return 0.;${WALK((m, k, t) => `soft(sh${m},c,shK.${k}*shK.${t})`, '.006')}}`;
   glsl.sun = `${glsl.look}uniform vec4 uAOk;uniform highp sampler2D uSM;
   float sunAt(vec3 p,vec3 n){

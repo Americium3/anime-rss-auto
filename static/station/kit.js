@@ -47,13 +47,17 @@ float sat(float x){return clamp(x,0.,1.);}
 const CHECKS = `float checks(vec2 u,vec2 n,int s,float keep,float w){float x=u.x+gn(u*vec2(3.,2.),vec2(3.,2.),5)*.012+gn(u*vec2(9.,14.),vec2(9.,14.),s)*.0022,m=0.;for(int i=-1;i<=1;i++){float c=floor(x*n.x)+float(i),y=u.y*n.y+hs(vec2(c,0.),vec2(n.x,1.),s)*7.,j=floor(y);vec2 q=vec2(c,j),k=hs2(q,n,s+1),l=hs2(q,n,s+5);float t=(fract(y)-.5)/(.22+.27*k.y),p=sqrt(max(0.,1.-t*t))*w*(.35+.65*l.x)*(.75+.5*vn(vec2(u.y*70.,c),vec2(70.,n.x),s+9)),d=abs(x-(c+.15+.7*l.y)/n.x);m=max(m,step(keep,k.x)*step(1e-4,p)*smoothstep(p+.0007,p*.45,d));}return m;}`;
 // Each surface: how many metres one tile covers, and two functions of u (0 to 1 over the tile).
 // H is its relief in millimetres. C gives colour, roughness and how deep a pit the point lies in (1 = open).
+// `pic` names one of the tiles in tex/: pic(u) is its colour, 1 on average, rel(u) its slope and its height; S says how
+// much of that slope the surface takes over.
 const SURF = {
   concrete: {
     m: 3.2,
     H: `float crack(vec2 u){vec2 q=u+vec2(fb(u,vec2(9.),41,4),fb(u,vec2(9.),47,4))*.045;float r=abs(gn(q*3.,vec2(3.),43));return smoothstep(.010,.001,r)*smoothstep(.66,.80,vn(u*5.,vec2(5.),44));}
      float pore(vec2 u){vec3 a=wo(u*84.,vec2(84.),3),b=wo(u*210.,vec2(210.),5);return max(step(.962,a.z)*smoothstep(.28,.08,a.x),step(.93,b.z)*smoothstep(.36,.12,b.x)*.5);}
      float H(vec2 u){return fb(u,vec2(5.),1,4)*1.6+fb(u,vec2(70.),9,4)*.55-pore(u)*1.1-crack(u)*1.3;}`,
-    C: `float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u);a=vec3(.55,.525,.50)*(1.+b*.34+f*.16);a=mix(a,a*vec3(.93,.95,1.05),sat(vn(u*4.,vec2(4.),31)*1.6-.6)*.7);vec3 g=wo(u*320.,vec2(320.),33);a*=1.+(g.z-.5)*.09;a*=1.-.36*k;a*=1.-.42*c;r=.86+f*.1;c0=(1.-.7*k)*(1.-.6*c);`,
+    C: `float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u);a=vec3(.55,.525,.50)*(1.+b*.34+f*.16);a=mix(a,a*vec3(.93,.95,1.05),sat(vn(u*4.,vec2(4.),31)*1.6-.6)*.7);vec3 g=wo(u*320.,vec2(320.),33);a*=1.+(g.z-.5)*.09;a*=1.-.36*k;a*=1.-.42*c;a*=mix(vec3(1.),pic(u.yx*2.+.13),.55);r=.86+f*.1;c0=(1.-.7*k)*(1.-.6*c);`,
+    pic: 'stone',
+    S: 'vec2 S(vec2 u){return rel(u.yx*2.+.13).yx*.45;}',
   },
   // Concrete poured against boards. Their joints stand as thin fins, their grain is printed in the face, every board has
   // left its own shade, and the ties that held them have left round holes in rows, some of them weeping rust.
@@ -65,19 +69,25 @@ const SURF = {
      float gr(vec2 u){vec4 b=bd(u);return fb(vec2(u.x+b.x*3.,u.y),vec2(3.,96.),55,4);}
      vec2 tie(vec2 u,out float id){vec2 q=u*vec2(2.,3.)-vec2(.25,.5),i=floor(q),d=(q-i-.5)*vec2(1.2,.8);id=hs(i,vec2(2.,3.),66);return d;}
      float H(vec2 u){vec4 b=bd(u);float id;vec2 t=tie(u,id);float d=length(t);return fb(u,vec2(5.),1,4)*1.2+(b.x-.5)*3.0+gr(u)*1.25+b.y*2.8+fb(u,vec2(70.),9,3)*.5-pore(u)*2.2-crack(u)*1.8-smoothstep(.027,.019,d)*9.+smoothstep(.040,.030,d)*smoothstep(.022,.030,d)*1.6;}`,
-    C: `vec4 d=bd(u);float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u),g=gr(u),id;vec2 t=tie(u,id);float h0=smoothstep(.027,.020,length(t));a=vec3(.560,.585,.600)*(1.+b*.30+f*.16)*(.90+.18*d.x)*(1.+g*.17);a=mix(a,a*vec3(1.07,.99,.87),sat(vn(u*4.,vec2(4.),31)*1.6-.7));a*=1.-.34*d.y;a*=1.-.5*k;a*=1.-.5*c;float ru=step(.55,id)*smoothstep(.026,.006,abs(t.x+gn(vec2(u.y*9.,id*9.),vec2(9.,64.),67)*.008))*smoothstep(-.42,-.02,t.y)*step(t.y,.0);a=mix(a,a*vec3(.62,.38,.22),ru*.62);a=mix(a,vec3(.16,.15,.15),h0*.9);r=.86+f*.1;c0=(1.-.6*k)*(1.-.6*c)*(1.-.35*d.y)*(1.-.75*h0);`,
+    C: `vec4 d=bd(u);float b=fb(u,vec2(3.),21,6),f=fb(u,vec2(48.),25,4),k=pore(u),c=crack(u),g=gr(u),id;vec2 t=tie(u,id);float h0=smoothstep(.027,.020,length(t));a=vec3(.560,.585,.600)*(1.+b*.30+f*.16)*(.90+.18*d.x)*(1.+g*.17);a=mix(a,a*vec3(1.07,.99,.87),sat(vn(u*4.,vec2(4.),31)*1.6-.7));a*=1.-.34*d.y;a*=1.-.5*k;a*=1.-.5*c;float ru=step(.55,id)*smoothstep(.026,.006,abs(t.x+gn(vec2(u.y*9.,id*9.),vec2(9.,64.),67)*.008))*smoothstep(-.42,-.02,t.y)*step(t.y,.0);a=mix(a,a*vec3(.62,.38,.22),ru*.62);a*=mix(vec3(1.),pic(u),.9);a=mix(a,vec3(.16,.15,.15),h0*.9);r=.86+f*.1;c0=(1.-.6*k)*(1.-.6*c)*(1.-.35*d.y)*(1.-.75*h0);`,
+    pic: 'cast',
+    S: 'vec2 S(vec2 u){return rel(u).xy;}',
   },
   granite: {
     m: 1.6,
     H: `float pit(vec2 u){vec3 k=wo(u*60.,vec2(60.),8);return step(.93,k.z)*smoothstep(.3,.1,k.x);}
      float H(vec2 u){vec3 a=wo(u*170.,vec2(170.),2);return fb(u,vec2(6.),1,3)*.8+a.z*.26+fb(u,vec2(120.),7,3)*.5-pit(u)*.8;}`,
-    C: `vec3 A=wo(u*170.,vec2(170.),2),B=wo(u*260.+3.,vec2(260.),12);float b=fb(u,vec2(4.),21,5);a=mix(vec3(.60,.575,.56),vec3(.40,.395,.41),step(.55,A.z));a=mix(a,vec3(.70,.60,.55),step(.84,A.z));a=mix(a,vec3(.12,.115,.13),step(.90,B.z)*smoothstep(.55,.25,B.x));a*=1.+b*.26;r=.62+.2*A.z;c0=1.-pit(u)*.4;`,
+    C: `vec3 A=wo(u*170.,vec2(170.),2),B=wo(u*260.+3.,vec2(260.),12);float b=fb(u,vec2(4.),21,5);a=mix(vec3(.60,.575,.56),vec3(.40,.395,.41),step(.55,A.z));a=mix(a,vec3(.70,.60,.55),step(.84,A.z));a=mix(a,vec3(.12,.115,.13),step(.90,B.z)*smoothstep(.55,.25,B.x));a=mix(a,pic(u*2.)*vec3(.52,.50,.49),.88)*(1.+b*.22);r=.60+.2*A.z;c0=1.-pit(u)*.4;`,
+    pic: 'granite',
+    S: 'vec2 S(vec2 u){return rel(u*2.).xy*.8;}',
   },
   // squared by hand: the face keeps its hollows and the marks of the chisel
   rock: {
     m: 2.6,
     H: `float H(vec2 u){float a=fb(u,vec2(4.),1,6),r=1.-abs(gn(u*9.+vec2(a),vec2(9.),5))*1.6;vec2 q=u*vec2(34.,34.)+a*1.4;float ch=pow(.5+.5*sin((q.x+q.y)*6.2831853),3.)*sat(vn(u*7.,vec2(7.),8)*2.2-1.);return a*13.+r*4.+ch*1.5+fb(u,vec2(64.),15,4)*2.6;}`,
-    C: `float b=fb(u,vec2(3.),21,5),f=fb(u,vec2(60.),25,4);a=vec3(.66,.635,.63)*(1.+b*.26+f*.22);vec3 A=wo(u*220.,vec2(220.),2);a*=1.+(A.z-.5)*.2;a=mix(a,a*vec3(1.05,.98,.88),sat(vn(u*5.,vec2(5.),31)*2.-.9)*.8);r=.88;c0=sat(.75+h*.03);`,
+    C: `float b=fb(u,vec2(3.),21,5),f=fb(u,vec2(60.),25,4);a=vec3(.66,.635,.63)*(1.+b*.26+f*.22);vec3 A=wo(u*220.,vec2(220.),2);a*=1.+(A.z-.5)*.2;a=mix(a,a*vec3(1.05,.98,.88),sat(vn(u*5.,vec2(5.),31)*2.-.9)*.8);a=mix(a,pic(u*2.)*vec3(.50,.485,.475)*(1.+b*.3),.9);r=.88;c0=sat(.75+h*.03);`,
+    pic: 'stone',
+    S: 'vec2 S(vec2 u){return rel(u*2.).xy;}',
   },
   // Sawn boards, grain along v. The rings of one wide log are cut lengthwise: tall arches down the middle, straight
   // lines to the sides. Rings differ in width and strength, each begins pale and ends in a thin dark line with one sharp
@@ -89,7 +99,9 @@ const SURF = {
      float ring(vec2 u,out float late){float sd;vec3 k=kn(u,sd);float x=fract(u.x-.32+k.x*sd*exp(-k.y*k.y*.10)*.016)-.5,y=u.y*6.2831853,h=.10+.055*sin(y)+.028*sin(2.*y+1.);float R=sqrt(x*x+h*h)+fb(u,vec2(5.,1.),9,3)*.006+vn(u*vec2(60.,5.),vec2(60.,5.),8)*.0016;float t=R*47.+1.5*vn(vec2(R*13.,.5),vec2(64.,1.),61)+.8*vn(vec2(R*37.,.5),vec2(64.,1.),62),j=floor(t),f=t-j;late=pow(f,2.6)*smoothstep(1.,.94,f)*(.30+.70*hs(vec2(j,0.),vec2(64.,1.),63));return f;}
      float fibre(vec2 u){return vn(u*vec2(420.,7.),vec2(420.,7.),13)*.55+vn(u*vec2(170.,3.),vec2(170.,3.),14)*.45;}
      float H(vec2 u){float l,sd;ring(u,l);vec3 k=kn(u,sd);return l*.9+fibre(u)*.8-checks(u,vec2(9.,2.),17,.62,.0030)*3.5+k.x*smoothstep(1.,.4,k.y)*.8;}`,
-    C: `float l,sd;ring(u,l);vec3 k=kn(u,sd);float b=fb(u,vec2(5.,1.),23,4),q=fb(u,vec2(26.,1.),24,3),f=fibre(u),c=checks(u,vec2(9.,2.),17,.62,.0030);a=mix(vec3(.50,.375,.262),vec3(.215,.135,.083),sat(l*1.0));a*=(.72+.56*f)*(1.+b*.42+q*.38);a=mix(a,vec3(dot(a,vec3(.35,.45,.2)))*vec3(1.05,1.02,.98),sat(.30+b*1.3));float K=k.x*smoothstep(1.12,.80,k.y);a=mix(a,a*.62,k.x*smoothstep(2.4,1.0,k.y)*.6);a=mix(a,mix(vec3(.075,.040,.024),vec3(.20,.115,.066),sat(k.y*.8+.18*sin(k.y*13.))),K*.94);a=mix(a,vec3(.03,.02,.015),c);r=.50+.26*f-.10*l;c0=1.-.75*c;`,
+    C: `float l,sd;ring(u,l);vec3 k=kn(u,sd);float b=fb(u,vec2(5.,1.),23,4),q=fb(u,vec2(26.,1.),24,3),f=fibre(u),c=checks(u,vec2(9.,2.),17,.62,.0030);a=mix(vec3(.50,.375,.262),vec3(.215,.135,.083),sat(l*1.0));a*=(.72+.56*f)*(1.+b*.42+q*.38);a=mix(a,vec3(dot(a,vec3(.35,.45,.2)))*vec3(1.05,1.02,.98),sat(.30+b*1.3));float K=k.x*smoothstep(1.12,.80,k.y);a=mix(a,a*.62,k.x*smoothstep(2.4,1.0,k.y)*.6);a=mix(a,mix(vec3(.075,.040,.024),vec3(.20,.115,.066),sat(k.y*.8+.18*sin(k.y*13.))),K*.94);a*=mix(vec3(1.),pic(u),.8);a=mix(a,vec3(.03,.02,.015),c);r=.50+.26*f-.10*l;c0=1.-.75*c;`,
+    pic: 'boards',
+    S: 'vec2 S(vec2 u){return rel(u).xy*.8;}',
   },
   // A round post that has stood in the weather for years: silver outside, brown where the rain does not reach, split
   // along its length by drying. One tile goes once round the post and is four times as tall as it is wide (tall).
@@ -103,7 +115,9 @@ const SURF = {
      float deep(vec2 u,float w){return checks(u,vec2(5.,1.),31,.30,w);}
      float split(vec2 u){vec2 q=flow(u);return max(max(deep(q,.0170),checks(q,vec2(13.,3.),35,.62,.0075)),checks(q,vec2(27.,8.),37,.62,.0034)*.8);}
      float H(vec2 u){vec3 k=kn(u);return fib(u)*3.2+vn(flow(u)*vec2(170.,9.),vec2(170.,9.),13)*.9-split(u)*11.-k.x*smoothstep(1.25,.4,k.y)*1.6;}`,
-    C: `vec2 q=flow(u);float g=fib(u),f=vn(q*vec2(170.,9.),vec2(170.,9.),13),b=fb(u,vec2(3.,4.),23,4),c=split(u),e=deep(q,.040);vec3 k=kn(u);a=mix(vec3(.105,.066,.042),vec3(.43,.345,.265),sat(.50+g*2.1));a=mix(a,vec3(dot(a,vec3(.4,.4,.2)))*vec3(1.04,1.03,1.05),sat(.35+b*1.9)*.75);a*=.72+.50*f;a=mix(a,vec3(.12,.066,.036),e*.6);float K=k.x*smoothstep(1.3,.75,k.y);a=mix(a,mix(vec3(.040,.024,.015),vec3(.12,.07,.042),sat(k.y*.9+.25*sin(k.y*9.))),K*.92);a=mix(a,vec3(.012,.008,.006),c);r=.80+.12*f;c0=1.-.88*c;`,
+    C: `vec2 q=flow(u);float g=fib(u),f=vn(q*vec2(170.,9.),vec2(170.,9.),13),b=fb(u,vec2(3.,4.),23,4),c=split(u),e=deep(q,.040);vec3 k=kn(u);a=mix(vec3(.105,.066,.042),vec3(.43,.345,.265),sat(.50+g*2.1));a=mix(a,vec3(dot(a,vec3(.4,.4,.2)))*vec3(1.04,1.03,1.05),sat(.35+b*1.9)*.75);a*=.72+.50*f;a=mix(a,vec3(.12,.066,.036),e*.6);float K=k.x*smoothstep(1.3,.75,k.y);a=mix(a,mix(vec3(.040,.024,.015),vec3(.12,.07,.042),sat(k.y*.9+.25*sin(k.y*9.))),K*.92);a*=mix(vec3(1.),pic(vec2(u.x,u.y*4.)),.6);a=mix(a,vec3(.012,.008,.006),c);r=.80+.12*f;c0=1.-.88*c;`,
+    pic: 'drift',
+    S: 'vec2 S(vec2 u){return rel(vec2(u.x,u.y*4.)).xy*.8;}',
   },
   // cherry bark: satin bands round the trunk, dotted with long pores that lie across it
   bark: {
@@ -131,20 +145,82 @@ const SURF = {
      float H(vec2 u){float i;return P(u,i)*24.+fb(u,vec2(70.),7,3)*2.4;}`,
     C: `float i,p=P(u,i);a=mix(vec3(.46,.44,.46),vec3(.74,.70,.67),i);a=mix(a,vec3(.60,.50,.46),step(.8,fract(i*7.3)));a*=1.+fb(u,vec2(60.),25,3)*.3;a*=mix(.34,1.,smoothstep(.10,.55,p));r=.86;c0=smoothstep(.0,.6,p);`,
   },
-  // the bed of the bay: worn pebbles half sunk in sand
+  // Shingle: two layings of one beach, the second turned round, so that no stone comes back at the same place; sand has
+  // filled the low spots.
   pebble: {
     m: 2.4,
-    H: `float rd(vec2 u,float n,int s,float keep,out float id){vec2 w;vec3 k=wo(u*n,vec2(n),s,w);id=k.z;float r=.34+.16*fract(k.z*13.);float a=k.z*31.;vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*w*vec2(1.,1.28);return step(keep,fract(k.z*5.7))*sqrt(sat(1.-dot(q,q)/(r*r)));}
-     float P(vec2 u,out float id){float a,b,c,x=rd(u,11.,1,.30,a),y=rd(u+.21,21.,2,.35,b)*.6,z=rd(u+.63,40.,3,.4,c)*.34;id=a;float m=x;if(y>m){m=y;id=b;}if(z>m){m=z;id=c;}return m;}
-     float H(vec2 u){float i;return P(u,i)*26.+fb(u,vec2(9.),7,5)*7.;}`,
-    C: `float i,p=P(u,i);vec3 sd=vec3(.74,.68,.58)*(1.+fb(u,vec2(50.),21,4)*.4),s=mix(vec3(.40,.42,.47),vec3(.80,.76,.72),fract(i*3.1));s=mix(s,vec3(.62,.46,.40),step(.82,fract(i*9.7)));s*=1.+fb(u,vec2(70.),25,3)*.22;a=mix(sd,s,smoothstep(.02,.12,p));r=.8;c0=mix(.62,1.,smoothstep(.0,.3,p+.12));`,
+    pic: 'shingle',
+    H: `float pick(vec2 u){return smoothstep(-.03,.03,gn(u*5.,vec2(5.),61)+gn(u*23.,vec2(23.),62)*.35);}
+     vec2 qa(vec2 u){return u*2.;}
+     vec2 qb(vec2 u){return vec2(u.y,-u.x)*2.+vec2(.37,.61);}
+     float sand(vec2 u,float z){return smoothstep(-.02,.10,fb(u,vec2(3.),63,4)*.55+.04+.10-z*.42);}
+     float H(vec2 u){return fb(u,vec2(6.),7,3)*9.+fb(u,vec2(120.),8,2)*.5;}`,
+    S: `vec2 S(vec2 u){vec3 a=rel(qa(u)),b=rel(qb(u));b.xy=vec2(-b.y,b.x);vec3 r=mix(a,b,pick(u));return r.xy*1.15*(1.-.92*sand(u,r.z));}`,
+    C: `float k=pick(u),z=mix(rel(qa(u)).z,rel(qb(u)).z,k),q=sand(u,z);a=mix(pic(qa(u)),pic(qb(u)),k)*vec3(.40,.385,.37);a*=mix(.42,1.,smoothstep(.08,.42,z));vec3 g=wo(u*300.,vec2(300.),33);vec3 sd=vec3(.50,.435,.345)*(1.+fb(u,vec2(40.),21,4)*.34)*(.84+.32*g.z);a=mix(a,sd,q);r=mix(.66,.92,q);c0=mix(smoothstep(.0,.40,z),.95,q);h=(mix(z,.5,q)-.5)*30.;`,
   },
-  // earth and short turf under the standing grass
-  turf: {
-    m: 2.2,
-    H: `float H(vec2 u){return fb(u,vec2(20.),1,6)*22.+vn(u*vec2(240.),vec2(240.),9)*5.;}`,
-    C: `float b=fb(u,vec2(8.),21,6),n=vn(u*230.,vec2(230.),9);a=mix(vec3(.13,.25,.06),vec3(.38,.52,.14),sat(.5+b+(n-.5)*.7));a=mix(a,vec3(.34,.25,.17),sat(vn(u*9.,vec2(9.),33)*3.-2.2)*.7);r=.95;c0=.6+.4*n;`,
+  // what the sea has rolled round: fine grain, soft veins, no edges
+  cobble: {
+    m: 1.1,
+    pic: 'stone',
+    H: `float H(vec2 u){return fb(u,vec2(9.),1,4)*2.+fb(u,vec2(90.),4,3)*.5;}`,
+    S: 'vec2 S(vec2 u){return rel(u*2.).xy*.42;}',
+    C: `float b=fb(u,vec2(3.),21,5),v=abs(gn(u*vec2(3.,2.)+b*.6,vec2(3.,2.),24));vec3 g=wo(u*190.,vec2(190.),2);a=vec3(.52,.51,.50)*mix(vec3(1.),pic(u*2.),.55)*(1.+b*.24)*(.90+.20*g.z);a=mix(a,vec3(.70,.69,.67),smoothstep(.030,.006,v)*step(.5,vn(u*2.,vec2(2.),29))*.6);r=.62+.12*g.z;c0=1.;`,
   },
+  // Loam between the grass: crumbs, small stones, last year's stalks lying across it, moss where it stays damp.
+  earth: {
+    m: 1.6,
+    H: `float stalk(vec2 u,vec2 n,int s,out float id){vec2 q=u*n,i=floor(q),f=fract(q);float m=0.;id=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),c=i+g,o=hs2(c,n,s),d=f-g-o;float a=hs(c,n,s+7)*6.283,l=.35+.55*hs(c,n,s+9);vec2 e=vec2(cos(a),sin(a));float t=clamp(dot(d,e),-l,l);vec2 w=d-e*t+vec2(-e.y,e.x)*(t*t-l*l*.4)*.35;float r=smoothstep(.055,.020,length(w))*step(.30,hs(c,n,s+11));if(r>m){m=r;id=hs(c,n,s+13);}}return m;}
+     float stone(vec2 u,out float id){vec3 k=wo(u*30.,vec2(30.),71);id=k.z;return step(.80,k.z)*sqrt(sat(1.-k.x*k.x*9.));}
+     float H(vec2 u){float i;return fb(u,vec2(11.),1,6)*20.+vn(u*150.,vec2(150.),9)*4.+stalk(u,vec2(22.),3,i)*2.6+stalk(u+.31,vec2(34.),17,i)*1.8+stone(u,i)*7.;}`,
+    C: `float b=fb(u,vec2(6.),21,6),n=vn(u*170.,vec2(170.),9),i,j,l;a=mix(vec3(.058,.038,.024),vec3(.165,.112,.070),sat(.42+b*1.2+(n-.5)*.55));float t=stone(u,l);a=mix(a,mix(vec3(.20,.19,.19),vec3(.38,.35,.32),fract(l*17.)),step(.05,t));a=mix(a,mix(vec3(.050,.085,.018),vec3(.115,.150,.032),n),smoothstep(.50,.72,vn(u*7.,vec2(7.),33)*.7+b*.5)*.85);float p=stalk(u,vec2(22.),3,i),q=stalk(u+.31,vec2(34.),17,j);a=mix(a,mix(vec3(.20,.145,.080),vec3(.42,.335,.200),i),p*.9);a=mix(a,mix(vec3(.14,.105,.060),vec3(.33,.26,.15),j),q*.7);r=.93-.2*p;c0=sat(.45+h*.03+.3*n);`,
+  },
+  // old steel by the sea
+  rust: {
+    m: 0.9,
+    pic: 'rust',
+    H: `float H(vec2 u){return fb(u,vec2(60.),4,3)*.3;}`,
+    S: 'vec2 S(vec2 u){return rel(u).xy*.8;}',
+    C: `float b=fb(u,vec2(3.),21,5);a=pic(u)*vec3(.185,.150,.140)*(1.+b*.3);r=.80+.1*b;c0=smoothstep(.0,.5,rel(u).z+.15);`,
+  },
+};
+// One photograph-like tile each, taken apart and put together again beforehand (tex/README.md). They are only needed while
+// the surfaces are baked. Without them the station still stands, only plainer.
+const PICS = {};
+{
+  const size = PHONE || Q.get('q') === 'phone' ? { resizeWidth: 512, resizeHeight: 512 } : {},
+    get = async (f, space) => {
+      let t;
+      try {
+        const r = await fetch(new URL(`./tex/${f}.jpg`, import.meta.url));
+        if (!r.ok) throw r.status;
+        t = new THREE.Texture(
+          await createImageBitmap(await r.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...size }),
+        );
+        t.flipY = false;
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+      } catch {
+        t = new THREE.DataTexture(new Uint8Array(space ? [137, 137, 137, 255] : [128, 128, 128, 255]), 1, 1);
+      }
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 8;
+      if (space) t.colorSpace = space;
+      t.needsUpdate = true;
+      return t;
+    };
+  await Promise.all(
+    ['shingle', 'stone', 'cast', 'granite', 'boards', 'drift', 'rust'].map(async (n) => {
+      PICS[n] = await Promise.all([get(n, THREE.SRGBColorSpace), get(n + '-n')]);
+    }),
+  );
+}
+// once every surface is baked they can go
+export const tidy = () => {
+  for (const n in PICS)
+    for (const t of PICS[n]) {
+      t.dispose();
+      t.image?.close?.();
+    }
 };
 const VS = 'in vec3 position;out vec2 u;void main(){u=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
 let R = null,
@@ -169,10 +245,10 @@ export const raw = (fragmentShader, uniforms = {}, o = {}) =>
     ...o,
   });
 const baked = {};
-const bake = (name) => {
+export const bake = (name) => {
   if (baked[name]) return baked[name];
   const s = SURF[name],
-    n = ['paint', 'zinc', 'bark', 'turf'].includes(name) ? Math.min(1024, QL.tex) : QL.tex,
+    n = ['paint', 'zinc', 'bark', 'rust', 'cobble'].includes(name) ? Math.min(1024, QL.tex) : QL.tex,
     t = new THREE.WebGLRenderTarget(n, n, { count: 2, depthBuffer: false, generateMipmaps: true });
   t.textures.forEach((x, i) => {
     x.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace;
@@ -180,9 +256,14 @@ const bake = (name) => {
     x.minFilter = THREE.LinearMipmapLinearFilter;
     x.anisotropy = QL.name === 'phone' ? 4 : 16;
   });
-  const m = raw(`${LIB}${s.H}
+  const m = raw(`${LIB}${
+    s.pic
+      ? `uniform sampler2D tC,tN;vec3 pic(vec2 u){return texture(tC,u).rgb*4.;}
+   vec3 rel(vec2 u){vec3 k=texture(tN,u).xyz;vec2 n=k.xy*2.-1.;return vec3(-n/sqrt(max(.05,1.-dot(n,n))),k.z);}`
+      : ''
+  }${s.H}${s.S || 'vec2 S(vec2 u){return vec2(0.);}'}
    in vec2 u;layout(location=0) out vec4 A;layout(location=1) out vec4 B;
-   void main(){float e=1./${n.toFixed(1)},h=H(u),x=H(u+vec2(e,0.)),y=H(u+vec2(0.,e));vec2 g=vec2(x-h,y-h)*.001/(e*${s.m.toFixed(2)});g.y/=${(s.tall || 1).toFixed(1)};vec3 n=normalize(vec3(-g,1.));vec3 a;float r,c0;{${s.C}}A=vec4(clamp(a,0.,1.),sat(.5+h*.03));B=vec4(n.xy*.5+.5,clamp(r,.03,1.),sat(c0));}`);
+   void main(){float e=1./${n.toFixed(1)},h=H(u),x=H(u+vec2(e,0.)),y=H(u+vec2(0.,e));vec2 g=vec2(x-h,y-h)*.001/(e*${s.m.toFixed(2)});g.y/=${(s.tall || 1).toFixed(1)};g+=S(u);vec3 n=normalize(vec3(-g,1.));vec3 a;float r,c0;{${s.C}}A=vec4(clamp(a,0.,1.),sat(.5+h*.03));B=vec4(n.xy*.5+.5,clamp(r,.03,1.),sat(c0));}`, s.pic ? { tC: { value: PICS[s.pic][0] }, tN: { value: PICS[s.pic][1] } } : {});
   pass(t, m);
   m.dispose();
   return (baked[name] = { a: t.textures[0], b: t.textures[1], m: s.m });
@@ -230,8 +311,9 @@ const cache = new Map();
    wear: how pale the bevels are rubbed. wet: the tide reaches it (algae, a damp band, caustics).
    run: rain has drawn streaks down it from the ledge above. silver: grey where the sun has bleached it.
    room: it may stand under the roof of the shelter, where the sunny platform lights it from below. */
-export const surf = (name, o = {}) => {
-  const key = name + JSON.stringify(o, (k, v) => (v && v.isTexture ? v.uuid : v));
+/* `more` as for dress(), with `own` for its uniforms */
+export const surf = (name, o = {}, more = {}) => {
+  const key = name + (more.id || '') + JSON.stringify(o, (k, v) => (v && v.isTexture ? v.uuid : v));
   if (cache.has(key)) return cache.get(key);
   const {
       tint = '#fff',
@@ -248,6 +330,7 @@ export const surf = (name, o = {}) => {
       run = 0,
       silver = 0,
       room = 0,
+      weed = 1,
       ...rest
     } = o,
     t = bake(name),
@@ -256,14 +339,20 @@ export const surf = (name, o = {}) => {
       ? new THREE.MeshPhysicalMaterial({ ...P, clearcoat: coat, clearcoatRoughness: coatRough })
       : new THREE.MeshStandardMaterial(P);
   if (wet) m.defines = { ...m.defines, WET: '' };
+  if (!weed) m.defines = { ...m.defines, CLEAN: '' };
   if (run) m.defines = { ...m.defines, RUN: '' };
   if (silver) m.defines = { ...m.defines, SILVER: '' };
   if (room) m.defines = { ...m.defines, ROOM: '' };
-  dress(m, {
-    tA: { value: t.a },
-    tB: { value: t.b },
-    sK: { value: new THREE.Vector4(1 / (t.m * scale), bump, wear, dirt) },
-  });
+  dress(
+    m,
+    {
+      ...more.own,
+      tA: { value: t.a },
+      tB: { value: t.b },
+      sK: { value: new THREE.Vector4(1 / (t.m * scale), bump, wear, dirt) },
+    },
+    more,
+  );
   cache.set(key, m);
   return m;
 };
@@ -271,7 +360,7 @@ export const surf = (name, o = {}) => {
 // side, head, map, rough, normal, light, out for the fragment side; give it an `id` so that programs are not mixed up.
 export const dress = (m, own = {}, more = {}) => {
   m.customProgramCacheKey = () =>
-    'st' + (own.tA ? 't' : 'p') + ['WET', 'RUN', 'SILVER', 'ROOM'].filter((k) => m.defines?.[k] === '').join('') + (more.id || '');
+    'st' + (own.tA ? 't' : 'p') + ['WET', 'RUN', 'SILVER', 'ROOM', 'CLEAN'].filter((k) => m.defines?.[k] === '').join('') + (more.id || '');
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own, shared);
     s.vertexShader = s.vertexShader
@@ -360,6 +449,9 @@ export const dress = (m, own = {}, more = {}) => {
         #ifdef WET
         // the tide: a dark glossy band, a thin line of weed at the water, green fading out below it
         float tideY=vWp.y+(gMac.g-.5)*.16+(gMac.a-.5)*.05,damp=smoothstep(.17,.10,tideY),weed=smoothstep(.065,.03,tideY)*smoothstep(-.30,-.02,tideY),grow=${own.tA ? '.35+1.3*sA.a' : '1.'};
+        #ifdef CLEAN
+        weed*=.12;
+        #endif
         diffuseColor.rgb*=mix(vec3(1.),vWp.y<-.02?vec3(.90,.98,.96):vec3(.50,.50,.49),damp);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.135,.045)*grow,weed*(vWp.y<0.?.45-.35*vLn.y:.82)*(1.-.75*step(.5,vLn.y)));
         #endif

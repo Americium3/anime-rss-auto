@@ -1,6 +1,7 @@
 // The loop, and the one door between the page and the scene.
 import * as M from './main.js';
 import { Lens } from './lens.js';
+import { tidy } from './kit.js';
 import { drawSun } from './light.js';
 import { flow, under, size as sizeWater } from './water.js';
 import './quay.js';
@@ -15,6 +16,7 @@ import { approach } from './arrive.js';
 const { scene, cam, renderer, DPR, time, STILL, L, Q, QL } = M;
 
 weld();
+tidy();
 let pr = DPR;
 const lens = new Lens(renderer, QL),
   fit = () => {
@@ -49,10 +51,11 @@ const paint = () => {
   renderer.autoClear = true;
   lens.time('lens', () => lens.finish());
 };
+const ROUNDS = +(Q.get('rounds') ?? 24);
 const draw = () => {
   for (const f of ticks) f(time.value);
   // both shades are gathered a little at a time, so a still picture needs a few rounds
-  if (STILL && QL.ao && !window.__one) for (let i = 0; i < 24; i++) paint();
+  if (STILL && QL.ao && !window.__one) for (let i = 0; i < ROUNDS; i++) paint();
   paint();
 };
 window.__lens = lens;

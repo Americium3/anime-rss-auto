@@ -1,5 +1,6 @@
 // The causeway and the track on it: squared stone laid course by course, crushed stone, wooden sleepers, steel.
 import * as M from './main.js';
+import { land } from './land.js';
 import { surf, dress, Bag, rbox, rod, lathe, geo } from './kit.js';
 const { THREE, scene, rail, beside, RX, TOP, RAIL, rr, rnd, QL } = M;
 
@@ -78,10 +79,10 @@ const lay = (b, mat, g, s, l, y, o = {}) => {
 
 const wet = surf('rock', { wet: 1, tint: '#efe6e0', dirt: 0.35, bump: 1.4 }),
   cap = surf('granite', { wear: 0.8, dirt: 0.3 }),
-  turf = surf('turf', { dirt: 0.2, side: THREE.DoubleSide }),
+  turf = land,
   bed = surf('gravel', { tint: '#efe6e2', bump: 1.1, dirt: 0.25 }),
   wood = surf('plank', { tint: '#8a7466', scale: 0.8, rough: 1.15, bump: 2.0, wear: 0.35, dirt: 0.5 }),
-  rust = surf('concrete', { tint: '#a8674b', bump: 0.8, scale: 0.25, rough: 1.0, dirt: 0.6 }),
+  rust = surf('rust', { bump: 1.2, dirt: 0.5 }),
   shine = surf('paint', { metal: 1, tint: '#eef2f6', rough: 0.45, dirt: 0 }),
   bag = new Bag(),
   under = new Bag(),
@@ -286,18 +287,3 @@ bag.add(bed, sweep([[1.17, TOP - 0.03], [1.12, ST - 0.07], [0.9, ST - 0.035], [-
 bag.done(scene);
 under.done(scene, { under: 1 });
 small.done(scene, { small: 1 });
-
-// ---------------------------------------------------------------- the bed of the bay
-{
-  const g = new THREE.PlaneGeometry(44, 92, 60, 120).rotateX(-Math.PI / 2),
-    p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const z = p.getZ(i) - 42,
-      x = p.getX(i) - 6;
-    p.setXYZ(i, x, M.ground(x, z) < -0.2 ? -0.68 + 0.05 * Math.sin(x * 1.3 + Math.sin(z)) * Math.sin(z * 1.1) : -1.4, z);
-  }
-  g.computeVertexNormals();
-  const q = new THREE.Mesh(g, surf('pebble', { wet: 1, dirt: 0.2 }));
-  q.layers.set(4);
-  scene.add(q);
-}
