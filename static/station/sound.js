@@ -20,13 +20,12 @@ if (typeof document === 'undefined') {
       v = (await ready)[name],
       chs = v ? v.render(rate, take, params) : null;
     self.postMessage(
-      { key, chs },
+      { key, chs, rate },
       chs ? chs.map((x) => x.buffer) : [],
     );
   };
 } else {
   const HERE = document.currentScript.src,
-    RATE = 48000,
     LOUD = 1.6;
   const store = (k, v) => {
     try {
@@ -81,6 +80,8 @@ if (typeof document === 'undefined') {
   const FIRST = ['tick', 'bell', 'flip', 'panel', 'shut', 'drop', 'flip@0.4'],
     SOON = ['chime', 'door', 'brake', 'engine_idle', 'engine_load', 'roll', 'joint@10', 'joint@6', 'air'],
     BED = ['sea', 'breeze', 'birds'];
+  const LEAN = /iP(hone|ad|od)|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) || navigator.deviceMemory <= 4,
+    WIDE = { sea: 1, breeze: 1 };
   const shelf = {}, // key -> { bufs: [AudioBuffer], made, last }
     waits = {}, // key -> [fn]
     urgent = [],
@@ -108,7 +109,7 @@ if (typeof document === 'undefined') {
     if (worker || apart) return;
     try {
       worker = new Worker(HERE, { type: 'module' });
-      worker.onmessage = (e) => (e.data.list ? listed(e.data.list) : arrived(e.data.key, e.data.chs));
+      worker.onmessage = (e) => (e.data.list ? listed(e.data.list) : arrived(e.data.key, e.data.chs, e.data.rate));
       // a browser that cannot start it this way makes the takes on the page itself, a little at a time
       worker.onerror = () => {
         worker = null;
@@ -138,7 +139,7 @@ if (typeof document === 'undefined') {
   const want = (key, now) => {
     const s = shelf[key] || (shelf[key] = { bufs: [], made: 0, last: -1 }),
       [name] = parse(key),
-      most = key.includes('@') ? Math.min(3, info(name).takes) : info(name).takes;
+      most = key.includes('@') || LEAN ? Math.min(3, info(name).takes) : info(name).takes;
     if (s.made >= most && list) return;
     const q = now ? urgent : later;
     if (!urgent.includes(key) && (now || !later.includes(key))) q.push(key);
@@ -150,24 +151,34 @@ if (typeof document === 'undefined') {
     if (!key) return;
     const [name, params] = parse(key),
       s = shelf[key] || (shelf[key] = { bufs: [], made: 0, last: -1 }),
-      most = key.includes('@') ? Math.min(3, info(name).takes) : info(name).takes;
+      most = key.includes('@') || LEAN ? Math.min(3, info(name).takes) : info(name).takes;
     if (!list[name] || s.made >= most) return next();
     busy = key;
-    const job = { key, name, take: s.made++, params, rate: RATE };
+    // made at the rate the speaker runs at, once it is known, so nothing has to be converted on the way out
+    const rate = ctx && (ctx.sampleRate === 44100 || ctx.sampleRate === 48000) ? ctx.sampleRate : 48000,
+      job = { key, name, take: s.made++, params, rate };
     if (worker) worker.postMessage(job);
     else
       apart.then((by) =>
         idle(() => {
-          arrived(key, by[name].render(RATE, job.take, params));
+          arrived(key, by[name].render(rate, job.take, params), rate);
         }),
       );
     // the others of the same thing follow when nothing more pressing is asked for
     if (s.made < most && !later.includes(key)) later.push(key);
   };
-  const arrived = (key, chs) => {
+  const arrived = (key, chs, rate) => {
     busy = null;
     if (chs) {
-      const b = new AudioBuffer({ numberOfChannels: chs.length, length: chs[0].length, sampleRate: RATE });
+      // A phone has one small speaker and little room: there a take is kept in one channel, but for the sea and
+      // the wind, which are nothing without their width.
+      if (LEAN && chs.length > 1 && !WIDE[key]) {
+        const a = chs[0],
+          b = chs[1];
+        for (let i = 0; i < a.length; i++) a[i] = (a[i] + b[i]) * 0.5;
+        chs = [a];
+      }
+      const b = new AudioBuffer({ numberOfChannels: chs.length, length: chs[0].length, sampleRate: rate });
       chs.forEach((x, i) => b.copyToChannel(x, i));
       shelf[key].bufs.push(b);
       const who = waits[key] || [];
@@ -257,11 +268,25 @@ if (typeof document === 'undefined') {
     }
     return c;
   };
+  // A phone only believes a press that makes a sound there and then, so every waking plays one sample of nothing.
+  const prime = () => {
+    try {
+      const s = ctx.createBufferSource();
+      s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      s.connect(ctx.destination);
+      s.start(0);
+    } catch (e) {
+      // it only has to be tried
+    }
+  };
   const wake = () => {
     if (ctx) {
+      // suspended by the page, or interrupted by a call or the lock screen: the next press brings it back
       if (ctx.state !== 'running') {
         due = performance.now() + 1000;
-        ctx.resume();
+        const p = ctx.resume();
+        if (p) p.catch(() => {});
+        prime();
       }
       return;
     }
@@ -273,6 +298,10 @@ if (typeof document === 'undefined') {
     top.oversample = '2x';
     out.connect(top).connect(ctx.destination);
     due = performance.now() + 1000;
+    // made inside the press, and told to run inside it: a phone starts it suspended
+    const p = ctx.resume();
+    if (p) p.catch(() => {});
+    prime();
     ctx.onstatechange = () => {
       if (ctx.state !== 'running') return;
       const now = performance.now();
@@ -592,7 +621,16 @@ if (typeof document === 'undefined') {
       if (ctx) ctx.suspend();
     } else if (ctx && Sound.mode !== 'off') {
       media.on();
-      ctx.resume();
+      // after a call or the lock screen this may be refused until the next press; that press asks again
+      const p = ctx.resume();
+      if (p) p.catch(() => {});
+    }
+  });
+  // a page brought back from the browser's store of visited pages finds its speaker asleep
+  addEventListener('pageshow', () => {
+    if (ctx && !document.hidden && Sound.mode !== 'off' && ctx.state !== 'running') {
+      const p = ctx.resume();
+      if (p) p.catch(() => {});
     }
   });
   // the takes for the first press are made before it, while the page is still settling
