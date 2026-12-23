@@ -18,5 +18,8 @@ def _isolated(tmp_path):
          mock.patch.object(llm_judge, "VERDICTS_PATH", tmp_path / "llm_verdicts.json"), \
          mock.patch.object(llm_judge, "QUEUE_PATH", tmp_path / "llm_queue.json"), \
          mock.patch.object(anime_rss, "HELD_PATH", tmp_path / "held_deletions.json"), \
+         mock.patch.object(anime_rss, "RULE_OWNERS_PATH", tmp_path / "rule_owners.json"), \
+         mock.patch.object(anime_rss, "SEED_STATES_PATH", tmp_path / "seed_states.json"), \
+         mock.patch.object(anime_rss, "JF_PLAYED_SEEN_PATH", tmp_path / "jf_played_seen.json"), \
          mock.patch.dict(anime_rss._FEED_RELEASED, clear=True):
         yield
