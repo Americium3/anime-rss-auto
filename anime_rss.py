@@ -3032,7 +3032,13 @@ def reconcile_removed(
         remove_subscription(
             rname, rdef, feed_paths, cookie, delete_files=False, unsubscribe_mikan=False
         )
+    owners = load_rule_owners()
     for rname, rdef in rule_only:
+        # The rule is what says whose the files are. Without it nothing could stop
+        # an episode of this show that starts seeding again.
+        sp = rdef.get("savePath", "")
+        if sp and _norm_save_path(sp) not in owners:
+            record_rule_owner(sp, ctx.rule_bgm_id_of(rdef))
         remove_subscription(
             rname, rdef, feed_paths, cookie, delete_files=False, unsubscribe_mikan=False
         )
@@ -3148,6 +3154,15 @@ def save_seed_states(states: dict[str, str]) -> None:
     SEED_STATES_PATH.write_text(
         json.dumps(states, ensure_ascii=False, indent=0), encoding="utf-8"
     )
+
+
+def _note_stopped_by_us(hashes: list[str]) -> None:
+    """Tell mark-watched that these were stopped by the program, not by the user."""
+    states = load_seed_states()
+    if not states:
+        return                                 # no baseline yet: the first pass records it
+    states.update({h: "stoppedUP" for h in hashes if h in states})
+    save_seed_states(states)
 
 
 def rules_by_savepath(rules: dict) -> dict[str, dict]:
@@ -3423,10 +3438,11 @@ def resolve_torrent_target(
     if rdef is None:
         # Panel-imported one-shots (manual_resolve) have no rule to answer for
         # them — the import ledger claims the hash back to its bgm subject.
-        mi = load_manual_imports().get((t.get("hash") or "").lower())
-        if not (mi and mi.get("bgm_id")):
+        # A finished show's rule is gone too; the owners ledger remembers it.
+        mi = load_manual_imports().get((t.get("hash") or "").lower()) or {}
+        bgm_id = int(mi.get("bgm_id") or load_rule_owners().get(sp) or 0)
+        if not bgm_id:
             return None, None, "无对应 qB 规则（非自动下载的种子）"
-        bgm_id = int(mi["bgm_id"])
     else:
         bgm_id = rule_bgm_id(rdef, mikan_cache)
     if not bgm_id:
@@ -3864,13 +3880,21 @@ def _jf_item_played_now(item_id: str) -> bool | None:
         return None
 
 
+# The hook's threads and the sweep both write the ledger. `_JF_FORGOTTEN` holds what
+# the hook dropped while a sweep was running, so the sweep does not put it back.
+_JF_SEEN_LOCK = threading.Lock()
+_JF_FORGOTTEN: set[str] = set()
+
+
 def _jf_forget_played(item_id: str) -> None:
     """Drop an item from the jf-played ledger so the next sweep judges it again."""
     if not item_id:
         return
-    seen = load_jf_played_seen()
-    if seen.pop(item_id, None) is not None:
-        save_jf_played_seen(seen)
+    with _JF_SEEN_LOCK:
+        _JF_FORGOTTEN.add(item_id)
+        seen = load_jf_played_seen()
+        if seen.pop(item_id, None) is not None:
+            save_jf_played_seen(seen)
 
 
 def _jf_resolve_event(payload: dict, *, allow_unmapped: bool = False
@@ -4004,7 +4028,10 @@ def handle_jellyfin_event(payload: dict, token_provider, *, dry_run: bool = Fals
     else:
         _stop_seeding(copies, "jfhook", ep)
     if eid is None:
-        return                                 # stopped; the bgm mark waits for jf-played
+        # Stopped; the bgm mark waits for jf-played, which skips what its ledger
+        # calls done. An episode watched a second time can still be in there.
+        _jf_forget_played(item_id)
+        return
     token = token_provider() if callable(token_provider) else token_provider
     if not token:
         print("   [jfhook] 未配置 bgm token，跳过标记")
@@ -4018,6 +4045,8 @@ def handle_jellyfin_event(payload: dict, token_provider, *, dry_run: bool = Fals
             print(f"   [jfhook] ✓ ep{ep} 看过 (subject {bgm_id}): {nm}")
     except Exception as ex:  # noqa: BLE001
         print(f"   [jfhook] ! {'撤销' if undo else ''}标记失败 ep{ep} (subject {bgm_id}): {ex}")
+        if not undo:
+            _jf_forget_played(item_id)         # jf-played marks it instead
 
 
 # --------------------------------------------------------------------------- #
@@ -4094,7 +4123,10 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
         print("# jf-played: 未配置 bgm token，跳过")
         return 0
     ctx = ctx or SyncContext("", token)
-    seen = load_jf_played_seen()
+    with _JF_SEEN_LOCK:
+        _JF_FORGOTTEN.clear()
+        seen = load_jf_played_seen()
+    before = set(seen)
     baseline = not seen
     uid = _jf_user_id()
     if not uid:
@@ -4200,10 +4232,55 @@ def jellyfin_played_reconcile_pass(token: str | None, *, ctx: "SyncContext | Non
         # mark_watched_pass from ever firing on it.
         _stop_seeding(seeding, "jf-played", ep, stopped)
     if not dry_run:
-        save_jf_played_seen(seen)
+        # Add to the file as it is now: this pass can take minutes, and writing back
+        # the copy read at its start undid what the hook forgot in the meantime
+        # (Fool Night ep 9, unticked and watched again, 2026-12-22).
+        with _JF_SEEN_LOCK:
+            now = load_jf_played_seen()
+            now.update({i: "" for i in seen if i not in before and i not in _JF_FORGOTTEN})
+            save_jf_played_seen(now)
     if marked:
         print(f"# jf-played: 补标 {marked} 集（webhook 当时没送到/没认出）")
     return marked
+
+
+def stop_finished_shows_pass(ctx: "SyncContext", *, dry_run: bool = False) -> int:
+    """Stop whatever still seeds of a show that is marked 看过 as a whole.
+
+    The hook and the sweep go episode by episode and only as far back as the last
+    JF_PLAYED_SCAN_LIMIT plays, so a finished show that started seeding again
+    stayed that way (战车椅子, 2026-12-21: eleven episodes, half of them watched
+    too long ago). Only shows whose rule is gone are looked at; the import and
+    owners ledgers say whose the files are, and the old-cour red line holds.
+    """
+    rule_by_path = rules_by_savepath(ctx.rules())
+    owners, imports = load_rule_owners(), load_manual_imports()
+    done: list[str] = []
+    for t in qb_get_json("/api/v2/torrents/info"):
+        sp = _norm_save_path(t.get("save_path"))
+        if (t.get("state") not in _SEEDING_STATES or sp in rule_by_path
+                or _jf_path_is_protected(sp)):
+            continue
+        bgm_id = int((imports.get((t.get("hash") or "").lower()) or {}).get("bgm_id")
+                     or owners.get(sp) or 0)
+        if (not bgm_id or _old_cour_reason(bgm_id, ctx.season, ctx.span)
+                or ctx.collection_type_of(bgm_id) != 2):
+            continue
+        nm = (t.get("name") or "")[:55]
+        if dry_run:
+            print(f"   [finished][dry] 会停做种 (subject {bgm_id} 已看过): {nm}")
+            done.append(t["hash"])
+            continue
+        try:
+            qb_stop(t["hash"])
+        except Exception as ex:  # noqa: BLE001
+            print(f"   [finished] ! 停做种失败: {nm}：{ex}")
+            continue
+        done.append(t["hash"])
+        print(f"   [finished] ✓ 已停做种 (subject {bgm_id} 已看过): {nm}")
+    if done and not dry_run:
+        _note_stopped_by_us(done)
+    return len(done)
 
 
 def run_jfhook_server(port: int, token_provider, *,
@@ -6324,6 +6401,7 @@ def load_held() -> dict[str, dict]:
     state: waiting (the model has not answered), disagree (it answered no),
     unsure (it answered below min_confidence and will not be asked again),
     kept (the user chose to keep it on the panel; never held again).
+    was: the torrent's state in qB before the hold stopped it.
     """
     try:
         return json.loads(HELD_PATH.read_text(encoding="utf-8"))
@@ -6378,6 +6456,7 @@ def _model_agrees_to_delete(t: dict, raw: bool, pack: bool, title: str,
     if not prev and not dry_run:
         try:
             qb_stop(h)
+            _note_stopped_by_us([t["hash"]])   # held is not watched
         except Exception as ex:  # noqa: BLE001
             print(f"     ! 暂停失败: {ex}")
     if not prev or prev.get("state") != state:
@@ -6389,8 +6468,16 @@ def _model_agrees_to_delete(t: dict, raw: bool, pack: bool, title: str,
         "reason": "raw" if raw else "pack", "state": state,
         "verdict": {k: v.get(k) for k in ("subs", "pack", "confidence", "reason")} if v else None,
         "since": (prev or {}).get("since") or int(time.time()),
+        "was": prev.get("was") if prev else t.get("state"),
     }
     return False
+
+
+def resume_held(h: str, entry: dict) -> None:
+    """Start a torrent the hold had stopped. One that was stopped before stays so:
+    putting eleven watched episodes back set all of them seeding (2026-12-21)."""
+    if entry.get("was") not in _STOPPED_UP_STATES:
+        qb_start(h)
 
 
 def _release_hold(t: dict, held: dict, dry_run: bool) -> None:
@@ -6402,7 +6489,7 @@ def _release_hold(t: dict, held: dict, dry_run: bool) -> None:
     if dry_run:
         return
     try:
-        qb_start(h)
+        resume_held(h, held[h])
     except Exception as ex:  # noqa: BLE001
         print(f"     ! 恢复失败: {ex}")
         return          # still held: the next pass tries again
@@ -7060,6 +7147,12 @@ def run_sync_once(user, cookie, season, purge, token=None):
             jellyfin_played_reconcile_pass(token, ctx=ctx)
         except Exception:  # noqa: BLE001
             print("!!! jf-played 出错（不影响本轮 sync）：")
+            traceback.print_exc()
+    if CONFIG.get("stop_finished_shows_enabled", True):
+        try:
+            stop_finished_shows_pass(ctx)
+        except Exception:  # noqa: BLE001
+            print("!!! stop-finished 出错（不影响本轮 sync）：")
             traceback.print_exc()
     mirror_changed = False
     if CONFIG.get("jellyfin_heal_empty_enabled", True):

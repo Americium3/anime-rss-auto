@@ -1412,7 +1412,7 @@ def api_held_decide(body: HeldDecision):
         core.mirror_unlink(ent.get("save_path") or "", {ent.get("name") or ""} - {""})
         held.pop(h, None)
     elif body.action == "keep":
-        core.qb_start(h)
+        core.resume_held(h, ent)
         ent["state"] = "kept"
     else:
         raise HTTPException(400, {"code": "bad_action"})
