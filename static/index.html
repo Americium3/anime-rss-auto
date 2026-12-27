@@ -13,7 +13,7 @@
 <link rel="icon" href="/static/brand/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
 <link rel="manifest" href="/static/brand/manifest.webmanifest">
-<title>Syzygy</title>
+<title>Anime Autopilot</title>
 <script>
 // Console recorder, off unless ?probe is asked for. It has to be the first
 // script in the document rather than part of the main one: the assertion this
@@ -136,9 +136,11 @@ h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
 .card > .air { border-radius: calc(1.15rem * var(--k)); }
 .card > .air::before { content: ""; position: absolute; inset: calc(1.56rem * var(--k)); background: url("/static/station/art/ui/glass.webp") 0 0 / 100% 100%; box-shadow: inset 0 0 0 .05rem rgb(255 255 255 / .5), inset .1rem .3rem 1.4rem rgb(30 58 104 / .12); }
 .scrim { position: fixed; inset: 0; z-index: 20; opacity: 0; pointer-events: none; transition: opacity .35s; background: rgb(24 66 120 / .16); }
-.drawer-open .scrim { opacity: 1; pointer-events: auto; -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
+.drawer-open .scrim { opacity: 1; pointer-events: auto; }
+/* the station goes out of focus by itself (lens.js); only the plain page has to be blurred */
+.plain.drawer-open .scrim { -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
 /* the boards on the platform are the answer to a search, so they stay clear and can be pressed */
-.finding .scrim { opacity: 0; pointer-events: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.finding .scrim { opacity: 0; pointer-events: none; }
 /* on the plain page too, though there a press beside the plate still only puts it away */
 .plain:has(#find[data-open="1"]) .scrim { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .card, .deskpanel, .slate { position: relative; }
@@ -488,7 +490,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   const recent = Date.now() - (+localStorage.getItem("lastVisit") || 0) < 30 * 60e3;
   const art = new Set();
   let shown = 0, line = { text: "", name: true }, here = false;
-  const goal = () => Math.min(1, art.size / 10) * .35 + (L.fonts ? .2 : 0) + (L.data ? .2 : 0) + (L.ready ? .25 : 0);
+  const goal = () => Math.min(1, art.size / 10) * .35 + (L.fonts ? .2 : 0) + (L.data ? .2 : 0) + (L.ready ? .25 : L.made * .24);
   const step = () => {
     if (here) return;
     shown += Math.max(0, goal() - shown) * .07;
@@ -496,7 +498,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
     requestAnimationFrame(step);
   };
   const L = window.__load = {
-    t0: performance.now(), ready: false, fonts: false, data: false,
+    t0: performance.now(), ready: false, made: 0, fonts: false, data: false,
     ride: want === "full" && recent && !q.has("ride") ? "short" : want,
     done() { L.ready = true; },
     got(name) { art.add(name); },
@@ -540,7 +542,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
      signs, so with the station up these are for the keyboard and for screen
      readers; without it they are the page. -->
 <main id="plain">
-  <div id="controls" role="toolbar" aria-label="Syzygy"></div>
+  <div id="controls" role="toolbar" aria-label="Anime Autopilot"></div>
   <div id="cards"></div>
 </main>
 
@@ -2190,6 +2192,7 @@ function showPanel(id) {
     d.style.setProperty("--hold", (low || bare - d.offsetTop) + "px");
   }
   window.Station?.approach(!arm);
+  window.Station?.soften(id !== "find");
   if (id === "cardsheet") sfx("caseopen");
   else sfx("panel", { kind: HUNG[id] });
   window.__bed?.({ clock: id === "desk" ? 0.9 : 0 });
@@ -2204,6 +2207,7 @@ function closeDrawers(silent) {
   $("plain").inert = false;
   document.body.classList.remove("drawer-open");
   window.Station?.approach(false);
+  window.Station?.soften(false);
   if (was === "cardsheet") sfx("caseshut");
   else sfx("shut", { kind: HUNG[was] });
   window.__bed?.({ clock: 0 });
@@ -4867,7 +4871,7 @@ setInterval(refresh, 30000);
 // The station itself. It is a separate download because three.js is large, and
 // the page has to work without it.
 if (!document.body.classList.contains("plain"))
-  import("/static/station/frame.js").catch(__load.fail);
+  import("/static/station/boot.js").then(m => m.begun).catch(__load.fail);
 else import("/static/station/type.js");
 </script>
 </body>

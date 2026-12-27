@@ -1,6 +1,7 @@
 // The workshop: quality steps, surfaces baked on the graphics card, the one material they all share, and the shapes that
 // everything on the station is built from.
 import * as THREE from './vendor/three.js';
+import { open, job, ask, strips, gate } from './prep.js';
 
 export const Q = new URLSearchParams(location.search);
 // WebGL's own numbers, for the few constants that vendor/three.js does not export
@@ -208,19 +209,16 @@ const PICS = {};
       t.needsUpdate = true;
       return t;
     };
-  await Promise.all(
-    ['shingle', 'stone', 'cast', 'granite', 'boards', 'drift', 'rust'].map(async (n) => {
-      PICS[n] = await Promise.all([get(n, THREE.SRGBColorSpace), get(n + '-n')]);
-    }),
-  );
+  for (const n of ['shingle', 'stone', 'cast', 'granite', 'boards', 'drift', 'rust']) PICS[n] = Promise.all([get(n, THREE.SRGBColorSpace), get(n + '-n')]);
 }
 // once every surface is baked they can go
-export const tidy = () => {
+export const tidy = async () => {
   for (const n in PICS)
-    for (const t of PICS[n]) {
+    for (const t of await PICS[n]) {
       t.dispose();
       t.image?.close?.();
     }
+  for (const n in relief) relief[n].dispose();
 };
 const VS = 'in vec3 position;out vec2 u;void main(){u=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
 let R = null,
@@ -244,41 +242,77 @@ export const raw = (fragmentShader, uniforms = {}, o = {}) =>
     depthWrite: false,
     ...o,
   });
-const baked = {};
+// A surface is baked in three steps with one picture each: how high every point lies, then its colour, then which way it
+// faces, how rough it is and how deep in a pit. (All at once would be a shader with two outputs, and Windows translates
+// those a second time, on the main line, at the moment they are first used: that alone stopped the ride for seconds.)
+// The height travels as the bits of a float, in a picture that every card can draw into.
+const baked = {},
+  relief = {};
+const surface = (n, colour, o) => {
+  const t = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true });
+  t.texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping;
+  t.texture.minFilter = THREE.LinearMipmapLinearFilter;
+  t.texture.anisotropy = QL.name === 'phone' ? 4 : 16;
+  Object.assign(t.texture, o);
+  R.initRenderTarget(t);
+  return t;
+};
 export const bake = (name) => {
   if (baked[name]) return baked[name];
   const s = SURF[name],
     n = ['paint', 'zinc', 'bark', 'rust', 'cobble'].includes(name) ? Math.min(1024, QL.tex) : QL.tex,
-    t = new THREE.WebGLRenderTarget(n, n, { count: 2, depthBuffer: false, generateMipmaps: true });
-  t.textures.forEach((x, i) => {
-    x.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-    x.wrapS = x.wrapT = THREE.RepeatWrapping;
-    x.minFilter = THREE.LinearMipmapLinearFilter;
-    x.anisotropy = QL.name === 'phone' ? 4 : 16;
-  });
-  const m = raw(`${LIB}${
-    s.pic
-      ? `uniform sampler2D tC,tN;vec3 pic(vec2 u){return texture(tC,u).rgb*4.;}
+    [a, b] = [surface(n, true), surface(n, false)],
+    h = (relief[n] ||= new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })),
+    U = { hT: { value: h.texture }, tC: { value: null }, tN: { value: null } },
+    head = `${LIB}${
+      s.pic
+        ? `uniform sampler2D tC,tN;vec3 pic(vec2 u){return texture(tC,u).rgb*4.;}
    vec3 rel(vec2 u){vec3 k=texture(tN,u).xyz;vec2 n=k.xy*2.-1.;return vec3(-n/sqrt(max(.05,1.-dot(n,n))),k.z);}`
-      : ''
-  }${s.H}${s.S || 'vec2 S(vec2 u){return vec2(0.);}'}
-   in vec2 u;layout(location=0) out vec4 A;layout(location=1) out vec4 B;
-   void main(){float e=1./${n.toFixed(1)},h=H(u),x=H(u+vec2(e,0.)),y=H(u+vec2(0.,e));vec2 g=vec2(x-h,y-h)*.001/(e*${s.m.toFixed(2)});g.y/=${(s.tall || 1).toFixed(1)};g+=S(u);vec3 n=normalize(vec3(-g,1.));vec3 a;float r,c0;{${s.C}}A=vec4(clamp(a,0.,1.),sat(.5+h*.03));B=vec4(n.xy*.5+.5,clamp(r,.03,1.),sat(c0));}`, s.pic ? { tC: { value: PICS[s.pic][0] }, tN: { value: PICS[s.pic][1] } } : {});
-  pass(t, m);
-  m.dispose();
-  return (baked[name] = { a: t.textures[0], b: t.textures[1], m: s.m });
+        : ''
+    }${s.H}${s.S || 'vec2 S(vec2 u){return vec2(0.);}'}
+   uniform highp sampler2D hT;float up(int x,int y){uvec4 k=uvec4(texelFetch(hT,(ivec2(gl_FragCoord.xy)+ivec2(x,y))%${n},0)*255.+.5);return uintBitsToFloat(k.x|k.y<<8|k.z<<16|k.w<<24);}
+   in vec2 u;out vec4 o;`,
+    M = [
+      raw(`${head}void main(){uint k=floatBitsToUint(H(u));o=vec4(k&255u,(k>>8)&255u,(k>>16)&255u,k>>24)/255.;}`, U),
+      raw(`${head}void main(){vec3 a;float r,c0,h=up(0,0);{${s.C}}o=vec4(clamp(a,0.,1.),sat(.5+h*.03));}`, U),
+      raw(
+        `${head}void main(){float h=up(0,0),k=.001*${n.toFixed(1)}/${s.m.toFixed(2)};vec2 g=vec2(up(1,0)-h,up(0,1)-h)*k;g.y/=${(s.tall || 1).toFixed(1)};g+=S(u);
+        vec3 n=normalize(vec3(-g,1.));vec3 a;float r,c0;{${s.C}}o=vec4(n.xy*.5+.5,clamp(r,.03,1.),sat(c0));}`,
+        U,
+      ),
+    ],
+    T = [h, a, b];
+  M.forEach((m, i) => ask(m, T[i]));
+  job(name, async () => {
+    if (s.pic) {
+      const P = await PICS[s.pic];
+      [U.tC.value, U.tN.value] = P;
+      for (const t of P) {
+        if (R.properties.get(t).__webglTexture) continue;
+        R.initTexture(t);
+        await gate();
+      }
+    }
+    for (let i = 0; i < 3; i++) await strips(T[i], M[i]);
+    M.forEach((m) => m.dispose());
+  });
+  return (baked[name] = { a: a.texture, b: b.texture, m: s.m });
+};
+// a picture that is drawn once, while the station is being made ready
+const once = (t, fragment) => {
+  const m = raw(fragment);
+  ask(m, t);
+  job('once', async () => {
+    await strips(t, m);
+    m.dispose();
+  });
+  return t.texture;
 };
 // soft noise in four channels for whatever has to vary over metres
 const noise = () => {
-  const t = new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false, generateMipmaps: true });
-  t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping;
-  t.texture.minFilter = THREE.LinearMipmapLinearFilter;
-  const m = raw(
-    `${LIB}in vec2 u;out vec4 o;void main(){o=.5+.9*vec4(fb(u,vec2(4.),1,5),fb(u,vec2(8.),11,5),fb(u,vec2(5.),21,4),fb(u,vec2(16.),31,3));}`,
-  );
-  pass(t, m);
-  m.dispose();
-  return t.texture;
+  const t = surface(256, false, { anisotropy: 1 });
+  return once(t, `${LIB}in vec2 u;out vec4 o;void main(){o=.5+.9*vec4(fb(u,vec2(4.),1,5),fb(u,vec2(8.),11,5),fb(u,vec2(5.),21,4),fb(u,vec2(16.),31,3));}`);
 };
 
 // ---------------------------------------------------------------- the material everything shares
@@ -291,12 +325,16 @@ export const shared = {
   uCaus: { value: null },
   uRound: { value: null }, // the finished station all round, a cube that coach.js draws
   uTime: { value: 0 },
+  uVeil: { value: 0 }, // the clock of the clouds whose shadows pass over (light.js)
+  uGI: { value: null }, // the light between all things, a lattice that bounce.js brings
 };
 // light.js puts the GLSL of the sun's shadow here before the first material is made
-export const glsl = { sun: '' };
+// and bounce.js that of the light from everything else
+export const glsl = { sun: '', bounce: '' };
 export const setup = (renderer, ql) => {
   R = renderer;
   QL = ql;
+  open(R);
   shared.uNoise.value = noise();
 };
 // how many metres of sea the moving wave texture covers before it repeats
@@ -420,7 +458,9 @@ export const dress = (m, own = {}, more = {}) => {
         uniform sampler2D uNoise,uAO,uCaus;uniform float uTime;
         #define WA ${WA.toFixed(3)}
         ${own.tA ? 'uniform sampler2D tA,tB;uniform vec4 sK;' : ''}
-        float gSun=1.,gCav=1.;vec4 gMac;${glsl.sun}
+        float gSun=1.,gCav=1.;vec4 gMac;${glsl.sun}${glsl.bounce}
+        // a direction of the camera's in the world; a crease without a normal looks up
+        vec3 outward(vec3 n){n=inverseTransformDirection(n,viewMatrix);return dot(n,n)>.5?n:vec3(0.,1.,0.);}
         // the net of light under the waves: where two sheets of it agree, a fine line is left
         float net(vec2 x){return min(texture2D(uCaus,x/(WA*.52)).r,texture2D(uCaus,mat2(.8,.6,-.6,.8)*x/(WA*.37)+.37).r);}${more.head || ''}`,
       )
@@ -498,12 +538,28 @@ export const dress = (m, own = {}, more = {}) => {
           ),
       )
       .replace(
+        '#include <lights_fragment_maps>',
+        // what comes from all round: looked up for this very place, and where the sky is hidden the mirror shows what hides it
+        `around(vWp+outward(geoN)*.22);
+        ` +
+          THREE.ShaderChunk.lights_fragment_maps
+            .replace('irradiance += getIBLIrradiance( geometryNormal );', 'irradiance+=PI*falls(outward(geometryNormal));')
+            .replace(
+              'radiance += iblRadiance;',
+              '{vec3 rW=outward(reflect(-geometryViewDir,geometryNormal));radiance+=mix(comes(rW),iblRadiance,open(rW));}',
+            )
+            .replace(
+              'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
+              '{vec3 rW=outward(reflect(-geometryViewDir,geometryClearcoatNormal));clearcoatRadiance+=mix(comes(rW),getIBLRadiance(geometryViewDir,geometryClearcoatNormal,material.clearcoatRoughness),open(rW));}',
+            ),
+      )
+      .replace(
         '#include <aomap_fragment>',
         `{float ao=uAOk.z>.5?texture2D(uAO,gl_FragCoord.xy*uAOk.xy).r:1.;
         ${more.rim ? '// at the rim of a thin board the shade belongs to what lies behind it: take the lightest of the neighbours\n        if(uAOk.z>.5)for(int i=0;i<4;i++)ao=max(ao,texture2D(uAO,(gl_FragCoord.xy+vec2(i<2?1.5:-1.5,i%2==0?1.5:-1.5))*uAOk.xy).r);' : ''}
         ao*=mix(1.,gCav,.75);
         // what the sky cannot reach goes violet before it goes dark
-        reflectedLight.indirectDiffuse*=pow(vec3(ao),vec3(1.12,1.22,.86));
+        reflectedLight.indirectDiffuse*=pow(vec3(ao),vec3(1.04,1.10,.94));
         float so=clamp(pow(saturate(dot(normal,normalize(vViewPosition)))+ao,exp2(-16.*material.roughness-1.))-1.+ao,0.,1.);reflectedLight.indirectSpecular*=so;
         #ifdef USE_CLEARCOAT
         clearcoatSpecularIndirect*=ao;
@@ -516,7 +572,7 @@ export const dress = (m, own = {}, more = {}) => {
         {vec3 q=smoothstep(vec3(-2.62,2.5,-18.9),vec3(-2.30,2.6,-18.6),vWp)*smoothstep(vec3(2.82,5.05,-16.1),vec3(2.50,4.9,-16.9),vWp),Nw=inverseTransformDirection(normal,viewMatrix);
         // what the bright slabs in front throw in under the roof, and the sky through the windows on whatever faces them
         vec3 up=vec3(1.55,1.38,1.16)*(.42-.40*Nw.y+.38*Nw.z)*mix(1.,.62,smoothstep(3.6,5.,vWp.y)),wn=vec3(.55,.80,1.)*max(0.,-Nw.z)*1.4;
-        reflectedLight.indirectDiffuse+=BRDF_Lambert(diffuseColor.rgb)*(max(up,0.)+wn)*q.x*q.y*q.z*mix(.55,1.,ao)*1.9;}
+        reflectedLight.indirectDiffuse+=BRDF_Lambert(diffuseColor.rgb)*(max(up,0.)+wn)*q.x*q.y*q.z*mix(.55,1.,ao)*.7;}
         #endif
         ${more.out || ''}}`,
       );
@@ -925,12 +981,13 @@ const rusty = () => {
   t.texture.colorSpace = THREE.SRGBColorSpace;
   t.texture.minFilter = THREE.LinearMipmapLinearFilter;
   t.texture.anisotropy = QL.name === 'phone' ? 4 : 16;
-  const m = raw(`${LIB}in vec2 u;out vec4 o;void main(){float c=floor(u.x*4.);vec2 q=vec2(fract(u.x*4.),1.-u.y);int s=int(c)*7;
+  once(
+    t,
+    `${LIB}in vec2 u;out vec4 o;void main(){float c=floor(u.x*4.);vec2 q=vec2(fract(u.x*4.),1.-u.y);int s=int(c)*7;
     float x=(q.x-.5)*2.,run=0.;for(int i=0;i<7;i++){float r=hs(vec2(float(i),c),vec2(64.),3),p=(hs(vec2(float(i),c),vec2(64.),4)-.5)*1.1+(vn(vec2(q.y*5.,float(i)),vec2(64.),s+5)-.5)*.10,w=.03+.10*r,l=.25+.75*hs(vec2(float(i),c),vec2(64.),6);run+=smoothstep(w,w*.2,abs(x-p))*smoothstep(l,l*.25,q.y)*(.5+.5*r);}
     run*=.62+.55*vn(vec2(u.x*220.,q.y*7.),vec2(220.,64.),s+9);float a=sat(run*.9)*smoothstep(1.,.8,abs(x))*smoothstep(0.,.02,q.y);
-    o=vec4(mix(vec3(.30,.115,.040),vec3(.13,.045,.02),sat(run*.7)),a);}`);
-  pass(t, m);
-  m.dispose();
+    o=vec4(mix(vec3(.30,.115,.040),vec3(.13,.045,.02),sat(run*.7)),a);}`,
+  );
   return (rust = dress(
     new THREE.MeshStandardMaterial({ map: t.texture, roughness: 0.92, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   ));

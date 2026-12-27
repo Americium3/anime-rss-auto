@@ -33,12 +33,13 @@ const cloud = (geo, list, mat, order) => {
 };
 const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q*k.x*k.x+c,q*k.x*k.y+k.z*s,q*k.z*k.x-k.y*s,q*k.x*k.y-k.z*s,q*k.y*k.y+c,q*k.y*k.z+k.x*s,q*k.z*k.x+k.y*s,q*k.y*k.z-k.x*s,q*k.z*k.z+c);}`,
   // light falls on a petal, and a good part of it comes out on the other side
-  LIT = `varying vec3 N,C;varying float sun,fade;const vec3 S=vec3(${SUN.toArray()
+  LIT = `varying vec3 N,C;varying float sun,fade;varying vec3 gU,gD;const vec3 S=vec3(${SUN.toArray()
     .map((v) => v.toFixed(4))
     .join()});
   vec3 lit(){vec3 n=normalize(N)*(gl_FrontFacing?1.:-1.);float l=dot(n,S);
-    return C*vec3(1.34,1.20,1.10)*smoothstep(-.1,.9,l)*sun+C*vec3(.46,.44,.66)*(.7+.3*n.y)+C*vec3(.86,.50,.62)*smoothstep(.05,-.8,l)*sun;}`,
-  SHADE = Object.fromEntries(['shA', 'shB', 'shMA', 'shMB', 'shK'].map((k) => [k, M.shared[k]]));
+    // it is thin: even edge on to the sun it glows, and what falls on its back shows on its face
+    return C*vec3(1.34,1.20,1.10)*smoothstep(-.35,.9,l)*sun+C*mix(gD,gU,.5+.32*n.y)*vec3(1.,.88,.94)+C*vec3(.86,.50,.62)*smoothstep(.35,-.8,l)*sun;}`,
+  SHADE = Object.fromEntries(['shA', 'shB', 'shMA', 'shMB', 'shK', 'uGI', 'uVeil'].map((k) => [k, M.shared[k]]));
 
 // ---------------------------------------------------------------- in the air
 {
@@ -47,7 +48,7 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
       side: THREE.DoubleSide,
       ...CLEAR,
       uniforms: { ...blowing, ...SHADE, ax: { value: VX / LW }, hk: { value: LH / 900 } },
-      vertexShader: `precision highp sampler2DShadow;attribute vec3 col;attribute vec4 a,b;varying vec3 N,C;varying float sun,fade;uniform float ax,hk;${ROT}${WIND}${glsl.look}
+      vertexShader: `precision highp sampler2DShadow;attribute vec3 col;attribute vec4 a,b;varying vec3 N,C;varying float sun,fade;varying vec3 gU,gD;uniform float ax,hk;${ROT}${WIND}${glsl.look}${glsl.bounce}
         void main(){float d=mix(4.4,36.,pow(a.z,1.2)),wide=d*1.63,life=mix(9.,17.,b.x),ph=fract(t/life+a.w);
           float y=mix(d*.52*hk+3.8,-.02,ph+.05*sin(ph*19.+a.x*6.)),x=mix(-wide*ax*1.55,wide*(1.-ax)*1.9,fract(a.x+ph*.42+t*.004)),z=-d;
           // a falling petal rocks from side to side: it slides along its own slope, stalls, and slides back
@@ -56,7 +57,7 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
           // some of them spin instead
           vec3 k=normalize(vec3(b.y-.5,b.z-.3,b.w-.5)+.001);float spin=step(.62,b.z);
           mat3 r=mix(1.,0.,spin)*(R(vec3(0.,0.,1.),rock)*R(vec3(1.,0.,0.),-1.2+.5*sin(q*.5))*R(vec3(0.,0.,1.),a.x*40.+t*.3))+spin*(R(k,t*mix(2.2,4.4,b.x)+a.x*40.));
-          vec3 v=r*(position*mix(.062,.105,b.w));N=r*normal;C=col*mix(.96,1.04,b.x);sun=sunlit(at+SUND*.05,SUND);
+          vec3 v=r*(position*mix(.062,.105,b.w));N=r*normal;C=col*mix(.96,1.04,b.x);sun=sunlit(at+SUND*.05,SUND);around(at);gU=falls(vec3(0.,1.,0.));gD=falls(vec3(0.,-1.,0.));
           // one that drifts right before the eye would be a pink cloud
           v*=smoothstep(.7,2.6,distance(at,cameraPosition));
           gl_Position=projectionMatrix*viewMatrix*vec4(at+v,1.);}`,
@@ -110,12 +111,12 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
     uniforms: { t: time, ...SHADE },
-    vertexShader: `precision highp sampler2DShadow;attribute vec3 col;attribute vec4 a,b;varying vec3 N,C;varying float sun,fade;uniform float t;${glsl.look}
+    vertexShader: `precision highp sampler2DShadow;attribute vec3 col;attribute vec4 a,b;varying vec3 N,C;varying float sun,fade;varying vec3 gU,gD;uniform float t;${glsl.look}${glsl.bounce}
       void main(){float r=b.x+b.w*sin(t*.25+b.z*9.)*.5,s=sin(r),c=cos(r),k=sin(b.y),j=cos(b.y);
         // on its back, a little askew
         mat3 q=mat3(c,0.,s,-s,0.,c,0.,1.,0.);q=q*mat3(j,0.,-k,0.,1.,0.,k,0.,j);
         vec3 p=a.xyz;p.xz+=b.w*vec2(sin(t*.21+a.z*.7)*.16+sin(t*.5+a.x*1.3+a.z)*.05,cos(t*.17+a.x*.6)*.14);p.y+=b.w*.008*sin(t*1.3+a.x*2.+a.z);
-        vec3 v=q*position*a.w;N=q*normal;if(N.y<0.)N=-N;C=col*mix(vec3(.90,.70,.80),vec3(1.,.88,.94),b.z);sun=sunlit(p+vec3(0.,.02,0.),SUND);
+        vec3 v=q*position*a.w;N=q*normal;if(N.y<0.)N=-N;C=col*mix(vec3(.90,.70,.80),vec3(1.,.88,.94),b.z);sun=sunlit(p+vec3(0.,.02,0.),SUND);around(p+vec3(0.,.2,0.));gU=falls(vec3(0.,1.,0.));gD=gU;
         gl_Position=projectionMatrix*viewMatrix*vec4(p+v+vec3(0.,abs(k)*a.w*.4,0.),1.);}`,
     fragmentShader: `${LIT}void main(){gl_FragColor=vec4(lit(),1.);}`,
   });
@@ -136,8 +137,8 @@ const ROT = `mat3 R(vec3 k,float r){float s=sin(r),c=cos(r),q=1.-c;return mat3(q
       side: THREE.DoubleSide,
       ...CLEAR,
       uniforms: { ...SHADE },
-      vertexShader: `precision highp sampler2DShadow;attribute vec3 col;varying vec3 N,C;varying float sun,fade;${glsl.look}
-        void main(){vec4 p=modelMatrix*vec4(position,1.);N=mat3(modelMatrix)*normal;C=col;sun=sunlit(p.xyz+SUND*.04,SUND);gl_Position=projectionMatrix*viewMatrix*p;}`,
+      vertexShader: `precision highp sampler2DShadow;attribute vec3 col;varying vec3 N,C;varying float sun,fade;varying vec3 gU,gD;${glsl.look}${glsl.bounce}
+        void main(){vec4 p=modelMatrix*vec4(position,1.);N=mat3(modelMatrix)*normal;C=col;sun=sunlit(p.xyz+SUND*.04,SUND);around(p.xyz);gU=falls(vec3(0.,1.,0.));gD=falls(vec3(0.,-1.,0.));gl_Position=projectionMatrix*viewMatrix*p;}`,
       fragmentShader: `${LIT}void main(){gl_FragColor=vec4(lit()*vec3(.72,.62,.67),1.);}`,
     }),
     flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)),

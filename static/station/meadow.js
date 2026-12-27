@@ -4,6 +4,7 @@
 import * as M from './main.js';
 import { surf, glsl } from './kit.js';
 import { WIND, blowing } from './wind.js';
+import { AIR } from './air.js';
 const { THREE, scene, SUN, rnd, rr, ss, QL, L, RX, PX0, PX1, TOP, F, DPR, ground, turf, bankR, beside, shared } = M;
 const phone = QL.name === 'phone',
   V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -303,7 +304,7 @@ const flax = (lo) => {
 };
 
 // ---------------------------------------------------------------- the light on them
-const SHADE = Object.fromEntries(['shA', 'shB', 'shMA', 'shMB', 'shK', 'uNoise'].map((k) => [k, shared[k]])),
+const SHADE = Object.fromEntries(['shA', 'shB', 'shMA', 'shMB', 'shK', 'uNoise', 'uVeil'].map((k) => [k, shared[k]])),
   px = { value: 1 },
   fitPx = () => (px.value = 1 / (F * L.S * DPR));
 fitPx();
@@ -314,14 +315,13 @@ const mat = new THREE.ShaderMaterial({
     ...blowing,
     ...SHADE,
     px,
-    fc: { value: scene.fog.color },
-    fr: { value: new THREE.Vector2(scene.fog.near, scene.fog.far) },
+    uGI: shared.uGI,
   },
   // A leaf is narrower than a pixel, and a value read beside it instead of on it can be anything: hence centroid.
   // a: where it stands and how it is turned. b: size, height, how yellow, how much it stands in the shade of others
   vertexShader: `#define TAPS 1
     precision highp sampler2DShadow;attribute vec3 w,n,c;attribute vec4 k,a,b;uniform float px;uniform sampler2D uNoise;
-    varying vec3 vN,vP;centroid varying vec3 vC;centroid varying vec4 vK;varying float vZ;${WIND}${glsl.look}
+    varying vec3 vN,vP;centroid varying vec3 vC;centroid varying vec4 vK;varying float vZ;varying vec3 gU,gD;${WIND}${glsl.look}${glsl.bounce}
     void main(){
       float s=sin(a.w),q=cos(a.w);mat3 R=mat3(q,0.,-s,0.,1.,0.,s,0.,q);vec3 r=a.xyz;
       float D=length(r-cameraPosition),ref=k.w*b.x;
@@ -329,7 +329,7 @@ const mat = new THREE.ShaderMaterial({
       vec3 g=w*b.x*clamp(.55*px*D/max(ref,1e-5),1.,k.z>3.5&&k.z<4.5?2.2:9.),v=R*(position*vec3(b.x,b.x*b.y,b.x)+g);
       float H=max(0.,v.y),e=H*H/(H+.12);
       // the wind crosses the meadow in long waves, and each blade trembles a little for itself
-      float band=sin(dot(r.xz,vec2(.62,.27))-t*1.35+sin(r.z*.33+t*.11)*1.3),wave=smoothstep(.05,1.,band)*(.55+.45*sin(t*.21+r.x*.07));
+      float wave=front(r.xz,t);
       vec3 o=wind(r*1.6,.42)*e+vec3(.62,0.,.16)*wave*e*.55+vec3(sin(t*5.3+k.y*40.+r.x*9.),0.,cos(t*4.7+k.y*31.))*.028*e;
       v+=vec3(o.x,-dot(o.xz,o.xz)/(2.*H+.05),o.z);
       vP=r+v;vN=R*n;vN.xz+=o.xz*1.2;
@@ -345,11 +345,11 @@ const mat = new THREE.ShaderMaterial({
       else if(K>2.5)C=mix(vec3(.30,.225,.120),vec3(.29,.20,.17),fract(k.y*5.))*(.75+.5*h);
       else if(K>1.5)C=mix(vec3(.040,.080,.020),vec3(.170,.185,.065),h);
       else if(K>.5)C=mix(vec3(.11,.080,.042),vec3(.40,.31,.165),h)*(.8+.4*j);
-      vC=C*mix(1.,1.16,wave*h);
+      vC=C*mix(1.,1.16,wave*h);around(r+vec3(0.,.5,0.));gU=falls(vec3(0.,1.,0.))*1.5;gD=falls(vec3(0.,-1.,0.))*1.5;
       float in_=smoothstep(.0,1.,H/(.26*b.y+.02));
       vK=vec4(h,K,sunlit(vP+vec3(0.,.03,0.),SUND)*mix(1.,mix(.24,1.,in_),b.w),mix(1.,mix(.30,1.,in_),b.w));
       vec4 m=viewMatrix*vec4(vP,1.);vZ=-m.z;gl_Position=projectionMatrix*m;}`,
-  fragmentShader: `varying vec3 vN,vP;centroid varying vec3 vC;centroid varying vec4 vK;varying float vZ;uniform vec3 fc;uniform vec2 fr;const vec3 S=vec3(${SUN.toArray()
+  fragmentShader: `varying vec3 vN,vP;centroid varying vec3 vC;centroid varying vec4 vK;varying float vZ;varying vec3 gU,gD;${AIR}const vec3 S=vec3(${SUN.toArray()
     .map((v) => v.toFixed(4))
     .join()});
     void main(){vec3 N=normalize(vN)*(gl_FrontFacing?1.:-1.),v=normalize(cameraPosition-vP);
@@ -358,11 +358,11 @@ const mat = new THREE.ShaderMaterial({
         b=clamp(-d,0.,1.)*pow(clamp(dot(-v,S)*.5+.5,0.,1.),1.5);
       vec3 o=vC*vec3(1.88,1.62,1.26)*vK.z*(f+pet*.30*clamp(-d,0.,1.))
         +pow(vC,vec3(.80))*mix(vec3(.80,.86,.30),vec3(1.1,.95,.85),pet)*1.5*b*vK.z
-        +vC*vec3(.46,.54,.68)*(.66+.34*N.y)*vK.w+vC*vec3(.26,.32,.12)*vK.w*(1.-N.y)*.5;
+        +vC*mix(gD,gU,.5+.5*N.y)*vK.w;
       // the waxy side of a blade
       float g=pow(max(0.,dot(N,normalize(S+v))),22.)*.16*(1.-pet*.6)*step(vK.y,5.5);
       o+=vec3(1.,.96,.86)*g*vK.z*smoothstep(.15,.7,vK.x);
-      gl_FragColor=vec4(mix(o,fc,smoothstep(fr.x,fr.y,vZ)),1.);}`,
+      gl_FragColor=vec4(air(o,vZ),1.);}`,
 });
 
 // ---------------------------------------------------------------- where they stand
@@ -414,7 +414,18 @@ const put = (geo, list, layer) => {
   g.setAttribute('b', new THREE.InstancedBufferAttribute(B, 4));
   g.instanceCount = list.length;
   (window.__grown ??= []).push([list.length, (geo.index.count / 3) | 0]);
-  const q = new THREE.Mesh(g, mat);
+  const q = new THREE.Mesh(g, mat),
+    P = geo.attributes.position.array;
+  let high = 0,
+    wide = 0;
+  for (let i = 0; i < P.length; i += 3) {
+    high = Math.max(high, P[i + 1]);
+    wide = Math.max(wide, Math.hypot(P[i], P[i + 2]));
+  }
+  q.userData.reach = (i) => {
+    const h = high * B[i * 4] * B[i * 4 + 1];
+    return [h / 2, Math.hypot(h / 2, wide * B[i * 4]) + h * 0.35 + 0.05];
+  };
   q.frustumCulled = false;
   q.layers.set(layer);
   scene.add(q);
@@ -447,6 +458,30 @@ const long = (x, z) => ss(0.35, 0.75, lump(x, z, 0.75, 1)) * 0.6 + ss(0.3, 0.8, 
     put(plant(0).geo(), list.filter(close), 2);
     put(plant(1).geo(), list.filter((l) => !close(l)), 0);
   }
+  // Where stone meets turf nobody mows: along the foot of the platform, beside the wall of the causeway and round every
+  // post the grass stands denser and longer, and leans over the edge.
+  const rim = [];
+  for (const [x0, z0, x1, z1, n] of [
+    [PX1 + 0.13, -7.5, PX1 + 0.13, -10.84, 34],
+    [PX1 + 0.1, -10.8, 9.6, -10.8, 40],
+    [9.68, -10.8, 9.68, -34, 22],
+    [RX - 1.78, -6, RX - 1.78, -27, 20],
+    [RX - 4.02, -6, RX - 4.02, -27, 12],
+  ]) {
+    const l = Math.hypot(x1 - x0, z1 - z0),
+      [ox, oz] = [(z1 - z0) / l, (x0 - x1) / l],
+      side = x0 > 0 || x0 < RX - 3 ? -1 : 1;
+    for (let i = 0; i < l * n * Math.sqrt(k); i++) {
+      const u = rnd(),
+        off = Math.pow(rnd(), 2) * 0.2 * side,
+        x = x0 + (x1 - x0) * u + ox * off,
+        z = z0 + (z1 - z0) * u + oz * off,
+        v = verge(x, z) > -0.1;
+      if (!seen(x, z) || (!v && turf(x, z) < 0.2) || rnd() > 0.25 + 0.75 * lump(x, z, 1.7, 31)) continue;
+      rim.push([x, (v ? TOP + 0.02 : ground(x, z)) - 0.012, z, far(Math.hypot(x, z)) * rr(0.8, 1.25), rr(0.8, 1.35), rnd() * 0.5, 1]);
+    }
+  }
+  put(tuft(12, 0.06, [0.14, 0.34], { bend: [0.4, 1.6], n: 4 }).geo(), rim, 2);
   // along the line, out over the bay
   const s = [];
   for (let i = 0; i < 2600 * k; i++) {
@@ -583,4 +618,21 @@ const long = (x, z) => ss(0.35, 0.75, lump(x, z, 0.75, 1)) * 0.6 + ss(0.3, 0.8, 
       scene.add(im);
     }
   });
+}
+
+// ---------------------------------------------------------------- the pasture behind the meadow, down to the far beach
+// From here it is the edge of a field: tussocks before tussocks, each standing for a square metre and more. They are sown
+// evenly over the picture, not over the land.
+{
+  const list = [],
+    n = 7000 * (0.25 + 0.75 * QL.blades);
+  for (let i = 0; i < n; i++) {
+    const D = 1 / (1 / 37 + (1 / 98 - 1 / 37) * Math.pow(rnd(), 0.8)),
+      x = rr(4.6, D * 1.15),
+      z = -D,
+      c = turf(x, z);
+    if (!seen(x, z) || c < 0.5 || rnd() > 0.35 + 0.65 * lump(x, z, 0.32, 5)) continue;
+    list.push([x, ground(x, z) - 0.03, z, rr(1.9, 3) * (0.7 + D / 90), rr(0.7, 1.1), rnd() * 0.75, 0.85]);
+  }
+  put(tuft(8, 0.11, [0.13, 0.31], { bend: [0.4, 1.5], w: [0.004, 0.008], n: 2 }).geo(), list, 0);
 }

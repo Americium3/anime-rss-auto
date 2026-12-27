@@ -12,6 +12,7 @@ export class Rig extends Bag {
     this.nodes = [];
     this.no = new Map();
     this.table = { value: null };
+    this.meshes = new Set();
     RIGS.push(this);
   }
   num(on) {
@@ -42,6 +43,7 @@ export class Rig extends Bag {
       q.frustumCulled = false;
       q.layers.set(layer);
       parent.add(q);
+      this.meshes.add(q);
       return q;
     };
     const solid = [],
@@ -113,8 +115,17 @@ export class Rig extends Bag {
       set(o + 15, Math.fround(q.sheen || 0));
     });
     if (any) this.table.value.needsUpdate = true;
+    return any;
+  }
+  // whether any part stands more than `e` from where it stood in `was`, a copy of the table
+  strayed(was, e) {
+    const d = this.data;
+    for (let o = 0; o < d.length; o += 16) for (let i = 0; i < 12; i++) if (Math.abs(d[o + i] - was[o + i]) > e) return true;
+    return false;
   }
 }
+// everything that never moves, as one bare shape; it hides what stands behind it (seen.js)
+export let wall = null;
 
 // ---------------------------------------------------------------- what never moves
 // The files that build the station each leave one mesh for every material. Once all of them have run, the same material is
@@ -165,6 +176,7 @@ export const weld = () => {
     const q = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
     q.layers.set(layer);
     scene.add(q);
+    if (layer === 5) wall = q;
   }
 };
 
@@ -252,14 +264,14 @@ export class Sheet {
   print(c, a) {
     this.todo.push([c, a]);
   }
-  flush() {
-    this.todo.forEach(([c, a], i) => {
+  // `most`: a print is carried over to the card in one piece, and many at once would hold up the frame
+  flush(most) {
+    this.todo.splice(0, most).forEach(([c, a], i, L) => {
       const t = new THREE.CanvasTexture(a);
-      // small versions once, after the last print of the frame
-      this.t.texture.generateMipmaps = i === this.todo.length - 1;
+      // small versions once, after the last print
+      this.t.texture.generateMipmaps = i === L.length - 1 && !this.todo.length;
       this.r.copyTextureToTexture(t, this.t.texture, null, new THREE.Vector2(c.x - PAD, c.y - PAD));
       t.dispose();
     });
-    this.todo.length = 0;
   }
 }

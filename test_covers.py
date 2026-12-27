@@ -90,7 +90,7 @@ class ShellCase(unittest.TestCase):
 
     def test_files_are_stamped_and_folders_are_not(self):
         html = webui.render_shell()
-        self.assertRegex(html, r'import\("/static/station/frame\.js\?v=\d+"\)')
+        self.assertRegex(html, r'import\("/static/station/boot\.js\?v=\d+"\)')
         self.assertRegex(html, r'url\("/static/station/art/ui/case\.webp\?v=\d+"\)')
         with tempfile.TemporaryDirectory() as d:
             page = Path(d) / "index.html"

@@ -313,15 +313,18 @@ const badge = (d, r, on) => {
 // ---------------------------------------------------------------- the show in focus: one big station sign in the water
 const focus = {};
 {
-  const D = 4.75,
-    FS = 0.86 + WIDE * 0.14,
+  const FS = 0.86 + WIDE * 0.14,
+    // where its middle is on the picture, and how far away it stands: in the water, never so far out in a wide window that
+    // it would come to stand in the causeway and the wall would hide a part of it
+    mid = (L) => 31 - WIDE * 7 + 190 * FS + Math.max(0, L.LW - 1440) * 0.11 + L.IL - (L.VX - VX),
+    D = Math.min(4.75, ((M.RX + 1.8) * F) / (mid(M.L) - 186 * FS - VX)),
     U = (D / F) * FS,
     g = new THREE.Group(),
     W0 = 356,
     X = W0 / 2 - 14,
     // the posts stand behind everything
     ZP = -30;
-  const place = (L) => at(31 - WIDE * 7 + 190 * FS + Math.max(0, L.LW - 1440) * 0.11 + L.IL - (L.VX - VX), HY, D);
+  const place = (L) => at(mid(L), HY, D);
   g.position.copy(place(M.L));
   g.rotation.y = 0.15;
   scene.add(g);
@@ -812,8 +815,8 @@ const sync = {};
   chase(rig, spin, U, 11.6);
   let v = 0;
   tick.push(() => {
-    v += ((sync.busy ? 0.13 : 0) - v) * 0.05;
-    spin.rotation.z -= v;
+    v += ((sync.busy ? 0.13 : 0) - v) * M.ease(0.05);
+    spin.rotation.z -= v * M.beat.n;
   });
   // the number of the page between two buttons
   const pg = (sync.page = stead(VX, 846, D, S));
@@ -922,7 +925,7 @@ const pole = { days: [] };
       x.fillRect(-a / 2, -38, a, b);
       x.restore();
     }
-    small(x, 'Syzygy', 0, 15, 6.5, '#7f8fa9');
+    small(x, 'Anime Autopilot', 0, 15, 5.2, '#7f8fa9');
   };
   pole.clock = c;
   press(c, 'desk');
@@ -1067,7 +1070,7 @@ const pole = { days: [] };
   slip.off = true;
   slip.visible = false;
   tick.push((t) => {
-    if (slip.scale.x < 1) slip.scale.setScalar(Math.min(1, slip.scale.x + (1.01 - slip.scale.x) * 0.12));
+    if (slip.scale.x < 1) slip.scale.setScalar(Math.min(1, slip.scale.x + (1.01 - slip.scale.x) * M.ease(0.12)));
     if (!slip.off && window.__settled)
       slip.rotation.z = 0.05 * Math.sin(t * 9) * Math.pow(Math.max(0, Math.sin(t * 0.9)), 14);
   });

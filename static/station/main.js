@@ -3,6 +3,8 @@ import * as THREE from './vendor/three.js';
 import { fonts } from './type.js';
 import { Q, quality, setup, dress, shared } from './kit.js';
 import { SUN, sunSetup, skySetup } from './light.js';
+import { haze } from './air.js';
+import { bounce } from './bounce.js';
 import { hills, clouds } from './far.js';
 await fonts;
 let seed = 1898290984;
@@ -59,7 +61,8 @@ document.getElementById('stage').append(renderer.domElement);
 setup(renderer, QL);
 sunSetup(renderer, QL);
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog('#a8d8fb', 30, 330);
+// (that there is any is all it says; how thick it is stands in air.js)
+scene.fog = new THREE.Fog(haze, 1, 2);
 export const eye = new THREE.Vector3(0, EYE, 0);
 const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
 cam.position.set(0, EYE, 0);
@@ -80,6 +83,13 @@ cam.updateMatrixWorld();
 cam.layers.enable(2);
 const at = (px, py, d) => new THREE.Vector3(((px - VX) / F) * d, EYE + ((HY - py) / F) * d, -d);
 const time = shared.uTime;
+// when the frame that is being drawn began, by the browser's clock, and how many hundredths of a second it covers
+export const beat = { at: performance.now(), n: 1 };
+// what the eye makes of the picture: how wide the pupil still is from the dim carriage (1: used to the light), and how far
+// the station is out of focus because something nearer is being looked at
+export const sight = { light: 1, soft: 0 };
+// a step of k towards a goal a hundred times a second, however often the station is really drawn
+export const ease = (k) => 1 - Math.pow(1 - k, beat.n);
 time.value = +(Q.get('t') || 0);
 const tex = (w, h, f, o = {}) => {
   const c = document.createElement('canvas');
@@ -95,7 +105,8 @@ const tex = (w, h, f, o = {}) => {
 // a plain matt colour under the station's light
 const lam = (c, o = {}) => dress(new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...o }));
 
-const maps = { hills: hills(renderer, QL), clouds: clouds(renderer, QL) };
+bounce(WIDE);
+const maps = { hills: hills(QL), clouds: clouds(QL) };
 skySetup(renderer, scene, maps, time, EYE);
 
 // ---- the quay: water step, middle step, platform
@@ -235,4 +246,5 @@ export {
   look,
   rings,
   QL,
+  maps,
 };

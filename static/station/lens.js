@@ -1,7 +1,7 @@
 // What happens to the picture between the scene and the screen: contact shade, bloom, a soft shoulder, a little sharpening.
 import * as THREE from './vendor/three.js';
 import { pass, raw, shared, glsl, GLN } from './kit.js';
-import { RX } from './main.js';
+import { RX, sight } from './main.js';
 
 const target = (o = {}) =>
   new THREE.WebGLRenderTarget(4, 4, {
@@ -134,19 +134,26 @@ export class Lens {
       { c: { value: null } },
       { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true },
     );
+    // out of focus: the whole picture, smaller and smaller and then larger again. One is a little soft, the other very.
+    this.far = [1, 1, 2, 3].map(() => target());
+    this.mSoft = raw(
+      `precision highp float;uniform sampler2D c;in vec2 u;out vec4 o;void main(){vec2 e=1.15/vec2(textureSize(c,0));vec3 s=vec3(0.);for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)s+=textureLod(c,u+e*vec2(x,y),0.).rgb*float((2-abs(x))*(2-abs(y)));o=vec4(s/16.,1.);}`,
+      { c: { value: null } },
+    );
     this.mEnd = raw(
-      `precision highp float;uniform sampler2D c,b;in vec2 u;out vec4 o;
+      `precision highp float;uniform sampler2D c,b,f0,f1;uniform vec2 eye;in vec2 u;out vec4 o;
       // straight up to 0.7, then a shoulder that never quite reaches the top: a white board in the sun keeps its shading
       vec3 T(vec3 x){x=min(x,vec3(64.));vec3 s=.70+.30*(1.-exp((.70-x)/.30));return mix(x,s,step(.70,x));}
-      vec3 S(ivec2 i){return T(max(texelFetch(c,clamp(i,ivec2(0),textureSize(c,0)-1),0).rgb,0.));}
+      vec3 S(ivec2 i){return T(max(texelFetch(c,clamp(i,ivec2(0),textureSize(c,0)-1),0).rgb,0.)*eye.x);}
       void main(){ivec2 i=ivec2(gl_FragCoord.xy);vec3 B=textureLod(b,u,0.).rgb*.30;
-        vec3 m=T(max(texelFetch(c,i,0).rgb,0.)+B),q=(S(i+ivec2(1,0))+S(i-ivec2(1,0))+S(i+ivec2(0,1))+S(i-ivec2(0,1)))*.25,x=S(i);
+        vec3 m=T((max(texelFetch(c,i,0).rgb,0.)+B)*eye.x),q=(S(i+ivec2(1,0))+S(i-ivec2(1,0))+S(i+ivec2(0,1))+S(i-ivec2(0,1)))*.25,x=S(i);
         vec3 d=x-q;m=max(m+clamp(d*.42,-.05,.05),0.);
+        if(eye.y>0.){vec3 a=T(textureLod(f0,u,0.).rgb+B),z=T(textureLod(f1,u,0.).rgb+B);m=eye.y<.5?mix(m,a,eye.y*2.):mix(a,z,eye.y*2.-1.);}
         float l=dot(m,vec3(.2126,.7152,.0722));m=mix(vec3(l),m,1.10);
         m+=vec3(1.,.96,.86)*.030*smoothstep(1.1,.0,distance(u,vec2(.02,1.05)));
         m=clamp(m,0.,1.);m=mix(m*12.92,1.055*pow(m,vec3(1./2.4))-.055,step(.0031308,m));
         float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));o=vec4(m+(n-.5)/255.,1.);}`,
-      { c: U.c, b: { value: this.mips[0].texture } },
+      { c: U.c, b: { value: this.mips[0].texture }, f0: { value: this.far[0].texture }, f1: { value: this.far[1].texture }, eye: { value: new THREE.Vector2(1, 0) } },
     );
     // timing by pass, for the bench: ?bench
     const gl = renderer.getContext();
@@ -166,6 +173,7 @@ export class Lens {
     }
     this.sun?.forEach((t) => t.setSize(w, h));
     this.mips.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+    this.far.forEach((t, i) => t.setSize(Math.max(2, w >> [1, 1, 2, 3][i]), Math.max(2, h >> [1, 1, 2, 3][i])));
     this.k = 0;
   }
   time(name, f) {
@@ -244,6 +252,22 @@ export class Lens {
     for (let i = m.length - 1; i > 0; i--) {
       this.mBlur.uniforms.c.value = m[i].texture;
       pass(m[i - 1], this.mBlur);
+    }
+    this.mEnd.uniforms.eye.value.set(sight.light, sight.soft);
+    if (sight.soft || !this.eased) {
+      const [a, z, k, l] = this.far,
+        go = (to, m, from) => {
+          m.uniforms.c.value = from.texture;
+          pass(to, m);
+        };
+      this.mDown.uniforms.k.value = 0;
+      go(a, this.mDown, this.main);
+      go(k, this.mDown, a);
+      go(l, this.mDown, k);
+      go(k, this.mSoft, l);
+      go(z, this.mSoft, k);
+      this.mSoft.uniforms.c.value = this.mDown.uniforms.c.value = this.main.texture;
+      this.eased = true;
     }
     pass(null, this.mEnd);
     r.autoClear = auto;

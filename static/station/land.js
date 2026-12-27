@@ -21,8 +21,12 @@ export const land = surf(
       gTurf=smoothstep(.36,.64,1.-vBare+(a.a-.5)*.5-(sA.a-.5)*.55);
       vec2 q=vWp.xz;float n1=texture2D(uNoise,q*.043).r,n2=texture2D(uNoise,q*.19+.3).g,n3=texture2D(uNoise,q*1.9).a;
       vec3 far=mix(vec3(.060,.118,.022),vec3(.170,.235,.050),clamp(.5+(n1-.5)*1.5+(n2-.5)*1.1,0.,1.))*(.72+.56*n3);
+      // between the tussocks of the far pasture it is not smooth either
+      float tuft=.62*texture2D(uNoise,q*vec2(.31,.034)).a+.38*texture2D(uNoise,q*vec2(.83,.071)+.37).a;
+      far*=mix(1.,.55+.9*smoothstep(.22,.80,tuft),smoothstep(17.,40.,dz));
       // under standing grass little light reaches the soil
-      vec3 e=mix(a.rgb*vTint.rgb*mix(1.,.62,smoothstep(.75,1.,1.-vBare)),far,smoothstep(17.,40.,dz));
+      // and moss and fallen blades cover most of it
+      vec3 e=mix(a.rgb*vTint.rgb*mix(1.,.62,smoothstep(.75,1.,1.-vBare)),far*mix(.55,1.,smoothstep(17.,40.,dz)),max(.62*smoothstep(.55,1.,1.-vBare)*smoothstep(.25,.6,n3+n2*.5),smoothstep(17.,40.,dz)));
       diffuseColor.rgb=mix(diffuseColor.rgb,e,gTurf);
       // what lies under the sea has a coat of brown weed on it, and the deeper the thicker
       diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.47,.36)*(.75+.5*n2),smoothstep(-.02,-.42,vWp.y+(n3-.5)*.22));

@@ -2,8 +2,9 @@
 import * as M from './main.js';
 import { Lens } from './lens.js';
 import { tidy } from './kit.js';
-import { drawSun } from './light.js';
-import { flow, under, size as sizeWater } from './water.js';
+import { job, jobs, gate, breath, rehearse } from './prep.js';
+import { drawSun, stale } from './light.js';
+import { flow, under, spread, size as sizeWater } from './water.js';
 import './quay.js';
 import './line.js';
 import './nature.js';
@@ -13,11 +14,12 @@ import { update, printed, sheet, pole } from './signs.js';
 import { RIGS, weld } from './rig.js';
 import { point } from './touch.js';
 import { to } from './walk.js';
-import { approach, away } from './arrive.js';
+import { approach, soften, away, stands } from './arrive.js';
+import { survey, watch, use, lost, told as seen, MAIN } from './seen.js';
+import { pace } from './pace.js';
 const { scene, cam, renderer, DPR, time, STILL, L, Q, QL } = M;
 
 weld();
-tidy();
 let pr = DPR;
 const lens = new Lens(renderer, QL),
   fit = () => {
@@ -28,17 +30,25 @@ const lens = new Lens(renderer, QL),
   };
 fit();
 const ticks = window.__tick;
+let then = time.value;
+const tick = () => {
+  M.beat.n = Math.max(0, Math.min(12, (time.value - then) * 100));
+  then = time.value;
+  M.shared.uVeil.value = time.value;
+  for (const f of ticks) f(time.value);
+};
 // every view of a frame shows the same moment, so where things stand is worked out once
 scene.matrixWorldAutoUpdate = false;
-const paint = () => {
-  const all = STILL && !window.__one;
+const paint = (all = STILL && !window.__one) => {
   scene.updateMatrixWorld();
-  sheet.flush();
+  sheet.flush(all ? Infinity : 2);
   for (const r of RIGS) r.sync();
-  lens.time('sun', () => drawSun(renderer, scene, all || window.__train.moving));
+  watch(performance.now());
+  lens.time('sun', () => drawSun(renderer, scene, all || window.__train.moving, RIGS, use));
   lens.time('sea', flow);
   lens.time('under', () => under(all));
   renderer.autoClear = false;
+  use(MAIN);
   lens.moved = window.__train.moving && window.__train.step;
   lens.time('first', () => lens.first(scene, cam));
   lens.time('ao', () => lens.shade());
@@ -53,13 +63,36 @@ const paint = () => {
   lens.time('lens', () => lens.finish());
 };
 const ROUNDS = +(Q.get('rounds') ?? 24);
+// Nothing is drawn before all of it is ready: until then only the clocks run.
+let set = false;
 const draw = () => {
-  for (const f of ticks) f(time.value);
+  tick();
+  if (!set) return;
   // both shades are gathered a little at a time, so a still picture needs a few rounds
   if (STILL && QL.ao && !window.__one) for (let i = 0; i < ROUNDS; i++) paint();
   paint();
 };
 window.__lens = lens;
+
+// ---------------------------------------------------------------- getting ready
+// how far it is, for the line on the display over the door of the train
+const tell = (k) => (window.__load.made = k);
+const practise = async (part) => {
+  scene.updateMatrixWorld();
+  await rehearse(() => {
+    paint(true);
+    window.__train.reflect.once();
+  }, part);
+  // what was drawn on the way was no picture
+  stale();
+  fit();
+};
+const made = (async () => {
+  job('rings', spread);
+  await jobs();
+  tidy();
+  await practise((k) => tell(0.2 + 0.6 * k));
+})();
 
 // ---------------------------------------------------------------- the page's side of the door
 let told = 0;
@@ -73,17 +106,33 @@ const Station = {
     update(m);
     if (told++) return;
     const t0 = performance.now();
-    while (!printed() && performance.now() - t0 < 2500) await new Promise((r) => setTimeout(r, 40));
+    while (!printed() && performance.now() - t0 < 2500) await breath(40);
+    await made;
+    for (const r of RIGS) r.sync();
+    while (sheet.todo.length) {
+      sheet.flush(1);
+      await gate();
+    }
+    // the first words may have brought something new
+    await practise(() => {});
     // the signs are up: what the train's paint and glass reflect is the finished station
-    window.__train.reflect();
+    await window.__train.reflect();
+    tell(0.95);
+    if (!STILL) await survey(1, stands(true));
+    set = true;
     if (walk) window.__draw(at);
     else draw();
+    if (STILL && !Q.has('intro')) {
+      await survey(2, stands(false));
+      draw();
+    }
     window.__load.done();
     document.body.dataset.ready = 1;
   },
   point,
   walk: to,
   approach,
+  soften,
   // where the cabinets are clamped to the pole of days, in pixels: how far its middle is from the right edge, and how
   // far down it is bare
   pole: () => {
@@ -96,7 +145,7 @@ const Station = {
 window.__draw = (t) => {
   while (time.value + 0.08 < t) {
     time.value += 0.08;
-    for (const f of ticks) f(time.value);
+    tick();
   }
   time.value = t;
   draw();
@@ -107,53 +156,53 @@ dispatchEvent(new Event('station'));
 
 // ---------------------------------------------------------------- the loop
 if (!STILL) {
-  // A machine that cannot keep up gets fewer pixels, not fewer frames. The best time to find out is the ride, while
-  // only a little of the station is to be seen; the ride costs something itself, so one step is given back after it. A
-  // quick machine that only stumbled while it was loading gets everything back.
-  let slow = 0,
-    n0 = 0,
-    was = 0,
-    since = 0;
-  // On a wide screen even half the pixels are plenty, and a graphics chip that is built in needs that.
-  const full = pr,
+  const LAG = +(Q.get('lag') || 0),
+    // a machine that cannot keep up with that gets fewer pixels, and gets them back when it can
+    full = pr,
     least = Math.min(full, L.W > 1800 ? 0.5 : 0.7),
-    sharp = (k) => {
-      pr = Math.max(least, Math.min(full, pr * k));
-      renderer.setPixelRatio(pr);
-      fit();
-      slow = 0;
-    };
-  addEventListener('arrived', () => pr < full && sharp(was > 50 ? full / pr : 1.25), { once: true });
-  setInterval(() => {
-    const fps = (was = n0);
-    n0 = 0;
-    // no picture at all in a second is a page that nobody sees, not a slow one
-    if (document.hidden || !fps || !told || ++since < 2) return;
-    slow = fps < 40 ? slow + 1 : 0;
-    if (slow > (window.__settled ? 3 : 1) && pr > least) sharp(fps < 20 ? 0.6 : 0.8);
-  }, 1000);
-  const LAG = +(Q.get('lag') || 0);
+    beat = pace(renderer, {
+      // behind a panel, out of focus, petals and water need far fewer pictures
+      calm: () => M.sight.soft === 1,
+      quick: QL.name === 'ultra' || QL.name === 'high',
+      sharp(k) {
+        const to = Math.max(least, Math.min(full, pr * k));
+        if (to === pr) return false;
+        pr = to;
+        renderer.setPixelRatio(pr);
+        fit();
+        return true;
+      },
+    });
   let last = performance.now(),
     turn = 0;
   renderer.setAnimationLoop((n) => {
+    if (set && !beat.turn(n)) return;
+    M.beat.at = n;
     // the ride keeps to the clock even where the frames are few
-    time.value += Math.max(0, Math.min(LAG || (window.__settled ? 0.05 : 0.12), (n - last) / 1000));
+    time.value += Math.max(0, Math.min(LAG || (window.__settled ? 0.1 : 0.12), (n - last) / 1000));
     last = n;
-    n0++;
-    // before the brake nothing of the station can be seen: now and then a picture, so that all is warm when it comes
-    if (away() && ++turn % 5) for (const f of ticks) f(time.value);
+    // before the brake nothing of the station can be seen: a picture now and then keeps it warm
+    if (set && away() && ++turn % 5) tick();
     else draw();
+    if (set) beat.drawn(n);
   });
+  // once you stand there, what is hidden from there can go
+  addEventListener('arrived', () => set && survey(2, stands(false)), { once: true });
 }
-let wait;
+let wait, look;
 addEventListener('resize', () => {
   clearTimeout(wait);
   wait = setTimeout(() => {
     if (!innerWidth || !innerHeight) return;
+    lost();
     M.measure();
     renderer.setSize(L.W, L.H);
     fit();
     for (const f of M.fits) f(L);
     if (STILL) draw();
+    else if (window.__settled) {
+      clearTimeout(look);
+      look = setTimeout(() => survey(2, stands(false)), 500);
+    }
   }, 60);
 });
