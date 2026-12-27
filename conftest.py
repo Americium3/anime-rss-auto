@@ -9,11 +9,13 @@ import pytest
 
 import anime_rss
 import llm_judge
+import episode_maps
 
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path):
-    with mock.patch.object(anime_rss, "bgm_subject_platform", return_value=""), \
+    with mock.patch.object(episode_maps, "DB", tmp_path / "maps.sqlite3"), \
+         mock.patch.object(anime_rss, "bgm_subject_platform", return_value=""), \
          mock.patch.dict(anime_rss.LLM, {"enabled": False}), \
          mock.patch.object(llm_judge, "VERDICTS_PATH", tmp_path / "llm_verdicts.json"), \
          mock.patch.object(llm_judge, "QUEUE_PATH", tmp_path / "llm_queue.json"), \

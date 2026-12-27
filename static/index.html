@@ -336,7 +336,11 @@ button.season-tag:hover, button.season-tag[aria-pressed="true"] { background: va
 .arm .slate::before { content: ""; position: absolute; left: calc(100% - .3rem); top: calc(var(--hold, 3.4rem) - 1.3rem); width: 5.4rem; height: 2.6rem; border: 0 solid transparent; border-image: url("/static/station/art/ui/pipe.webp") 0 88 fill / 0 var(--s2_2); z-index: -1; filter: drop-shadow(.3rem .5rem .4rem rgb(12 34 74 / .4)); }
 .arm h2 { font: 2.3rem/1 var(--brush); color: var(--navy); letter-spacing: .2rem; } .arm .band { margin: 1rem -.6rem 1.3rem; }
 .arm h4 { font: 1.4rem/1.2 var(--brush); color: var(--navy); margin: 1.5rem 0 .7rem; }
-#find { top: calc(var(--bare, 58vh) - 2.9rem); width: 32rem; } #find .slate { padding: 1.7rem 1.9rem; display: flex; gap: 1rem; align-items: center; } #find input { font-size: 1.4rem; } #find .n { font-size: 1.1rem; color: var(--deep); white-space: nowrap; } #find .n:empty { display: none; }
+.map-key { margin: 1rem .5rem .6rem 0; }
+.map-host { inset: 0; margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: transparent; }
+.map-host::backdrop { background: rgb(19 50 89 / .28); backdrop-filter: blur(4px); }
+.map-host iframe { width: 100%; height: 100%; border: 0; }
+#find { top: calc(var(--bare, 58vh) - 2.9rem); width: 40rem; } #find .slate { padding: 1.7rem 1.9rem; display: flex; gap: 1rem; align-items: center; } #find input { font-size: 1.4rem; } #find .n { font-size: 1.1rem; color: var(--deep); white-space: nowrap; } #find .n:empty { display: none; }
 #sort { bottom: 5.4rem; width: 33rem; } #sort .slate::before { top: auto; bottom: calc(var(--hold, 12rem) - 1.3rem); }
 .sortkeys, .cours { display: flex; flex-wrap: wrap; gap: .6rem; } .cours { max-height: 15rem; overflow: auto; padding: .3rem .3rem .5rem; margin: 0 -.3rem; }
 #settings { top: 1.6rem; width: 39rem; } #settings .slate { max-height: calc(100vh - 3.2rem); display: flex; flex-direction: column; }
@@ -576,6 +580,7 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
     <button class="shut" onclick="endSearch()">✕</button>
     <input id="search" type="search" autocomplete="off" oninput="pageNo = 0; renderCards(); seek()">
     <span class="n" id="find-n" role="status"></span>
+    <button class="btn ghost small" data-i18n="episodeMaps" onclick="openMaps()"></button>
     <i class="air" aria-hidden="true"><b></b></i>
   </div>
 </div>
@@ -598,6 +603,10 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
     <h2 id="set-h" data-i18n="settings"></h2>
     <div class="band"></div>
     <div class="drawer-body">
+      <div class="set-row">
+        <button class="btn ghost small" data-i18n="episodeMaps" onclick="openMaps()"></button>
+        <button class="btn small" data-i18n="createMap" onclick="openMaps('new')"></button>
+      </div>
       <div class="set-row">
         <span id="lab-sound" data-i18n="sound"></span>
         <div class="seg" id="soundseg" role="group" aria-labelledby="lab-sound">
@@ -707,6 +716,8 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
 const I18N = {
   en: {
     settings: "Settings",
+    episodeMaps: "Episode maps",
+    createMap: "Create new map",
     language: "Language",
     season: "Season", syncNow: "Sync now", syncing: "Syncing…",
     subgroupPriority: "Subgroup priority", daemonLog: "Daemon log", show: "Show", hide: "Hide",
@@ -939,6 +950,8 @@ const I18N = {
   },
   zh: {
     settings: "设置",
+    episodeMaps: "集数映射",
+    createMap: "新建映射",
     language: "语言",
     season: "季度", syncNow: "立即同步", syncing: "同步中…",
     subgroupPriority: "字幕组优先级", daemonLog: "守护进程日志", show: "展开", hide: "收起",
@@ -2063,7 +2076,8 @@ function card(show, watching) {
       <div class="meta">${pill}${courTag(show)}${scoreTag(show)}${airRow}</div>
       ${watching ? gaugeHtml(show) + groupRow(show) + graceRow(show) + torrentRow(show) : ""}
       ${watching && show.rule && show.rule.mikan_id ? kwBox(show) : ""}
-      ${show.no_mikan ? noMikanBox(show.bgm_id) : boundBox(show)}
+      <button class="btn ghost small map-key" onclick="openMaps(${Number(show.bgm_id)})">${t("episodeMaps")}</button>
+      ${show.mapped ? "" : show.no_mikan ? noMikanBox(show.bgm_id) : boundBox(show)}
     </div>
   </div><i class="air" aria-hidden="true"><b></b></i></div>`;
 }
@@ -2135,6 +2149,29 @@ function torrentRow(show) {
    scene behind it is out of the tab order, and Escape, the pink button or a
    press outside puts it away.
 --------------------------------------------------------------------------- */
+function openMaps(subject = "") {
+  const host = document.createElement("dialog");
+  host.className = "map-host";
+  const frame = document.createElement("iframe");
+  frame.title = t("episodeMaps");
+  const url = new URL("/static/episode-maps/index.html", location.origin);
+  url.searchParams.set("lang", lang);
+  url.searchParams.set("subject", subject);
+  frame.src = url.href;
+  host.append(frame);
+  document.body.append(host);
+  const receive = e => {
+    if (e.origin === location.origin && e.source === frame.contentWindow && e.data === "close-map") host.close();
+  };
+  window.addEventListener("message", receive);
+  host.onclose = () => {
+    window.removeEventListener("message", receive);
+    host.remove();
+    refresh(); refreshCollections(); refreshProgress();
+  };
+  host.showModal();
+  frame.focus();
+}
 const PANELS = ["cardsheet", "board", "find", "sort", "settings", "desk", "notices"];
 // what swings: an enamel board, a small plate, a steel cabinet, a cork board
 const HUNG = { board: 1, find: 3, sort: 4, settings: 4, desk: 5, notices: 5 };

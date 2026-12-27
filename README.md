@@ -270,3 +270,10 @@ model agrees; until then the torrent is stopped and listed on the panel under æš
   empty (unmounted-drive protection) and aborts on implausibly large deletions.
 - The web UI binds to 127.0.0.1 by default; set `webui_host: "0.0.0.0"` only
   on a trusted LAN (it has no authentication).
+## Episode maps
+
+Open **Settings** and choose **Create new map**. Paste a Mikan show URL or a Bangumi subject URL. For a manual match, enter one URL per line in playback order, with one entry on at least one side. Check the group, starting numbers and lengths before saving. A feed exception applies only to the named source on this map.
+
+The lamps write directly to Bangumi. Turning a lamp off puts that subject on hold and keeps existing files. The numbered tiles only select episodes. Save a map before adding subjects to the watchlist to avoid starting an ordinary whole-feed rule. If a rule already exists, the editor asks before replacing it.
+
+The watch process reads mapped feeds itself and sends individual releases to qBittorrent. Each Mikan entry keeps one folder. Pause a map in the editor to suspend its downloads without handing the feed back to the ordinary planner. Back up the local episode_maps.sqlite3 database with your configuration.

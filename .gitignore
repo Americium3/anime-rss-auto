@@ -33,3 +33,5 @@ llm_queue.json
 held_deletions.json
 cover_cache/
 qb_last.json
+episode_maps.sqlite3*
+static/map-demo/

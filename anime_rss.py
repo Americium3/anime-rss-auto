@@ -42,6 +42,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import llm_judge
+import episode_maps as maps
 
 try:  # Win11 Chinese locale -> force utf-8 stdout；行缓冲让 watch.log 即时落盘
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
@@ -966,7 +967,10 @@ def mikan_queue_pass(cookie: str | None) -> None:
         print(f"# mikan: 登录失效，{len(pend)} 个订阅变更待办")
         _mikan_login_notice(False, len(pend))
         return
+    reserved = maps.ids()[1]
     for key, it in list(pend.items()):
+        if int(it["mikan_id"]) in reserved:
+            continue
         label = f"{it['op']} {it['mikan_id']}/{it['subgroup'] or '*'}"
         try:
             _mikan_op(cookie, it["op"], it["mikan_id"], it["subgroup"])
@@ -1000,7 +1004,8 @@ def mikan_drop_sweep_pass(ctx: "SyncContext", cookie: str | None) -> None:
     todo = [s for s in dropped if int(s["bgm_id"]) not in done]
     if not todo:
         return
-    live = set()
+    mapped, live = maps.ids()
+    todo = [s for s in todo if s["bgm_id"] not in mapped]
     for r in ctx.rules().values():
         for f in r.get("affectedFeeds", []):
             m = re.search(r"bangumiId=(\d+)", f)
@@ -2104,7 +2109,10 @@ def reconcile_custom_keywords(*, ctx: "SyncContext | None" = None, dry_run: bool
     rules = ctx.rules() if ctx else existing_rules()
     cache = ctx.rule_bgmid if ctx else {}
     changed = 0
+    reserved = maps.ids()[1]
     for rname, rdef in rules.items():
+        if reserved.intersection(_feed_mikan_ids(rdef)):
+            continue
         kw = rule_custom_keyword(rdef, cache)
         if not kw:
             continue
@@ -2262,7 +2270,11 @@ def build_plan(user: str, season: str, *, ctx: "SyncContext | None" = None,
 
     plan = []
     span_cache = ctx.span
+    mapped, reserved = maps.ids()
+    existing_feeds.update(reserved)
     for s in shows:
+        if s["bgm_id"] in mapped:
+            continue
         still = cour_still_airing(s["bgm_id"], calendar_season_of(s["date"]), span_cache)
         if is_manual_old_show(s["date"], s["bgm_id"], still):
             sea = calendar_season_of(s["date"])
@@ -2450,6 +2462,9 @@ def apply_entries(to_add: list[dict], cookie: str | None, dry_run: bool,
     seen_subs = _subscribed_event_keys() if not dry_run else set()
     promoted = ctx.promoted_this_run if ctx else set()
     for e in to_add:
+        mapped, reserved = maps.ids()
+        if e.get("bgm_id") in mapped or e.get("mikan_id") in reserved:
+            continue
         name = e["name"]
         season = e["season"]
         feed = feed_url(e["mikan_id"], e["subgroup"])  # rebuild from possibly-edited ids
@@ -2873,6 +2888,8 @@ def remove_subscription(
     rname, rdef, feed_paths, cookie, *, delete_files: bool, unsubscribe_mikan: bool = True
 ) -> None:
     """Tear down one show's qB rule + feed; optionally mikan sub and local files."""
+    if maps.ids()[1].intersection(_feed_mikan_ids(rdef)):
+        return
     if delete_files:
         save_path = rdef.get("savePath", "")
         torrents = qb_torrents_under(save_path) if save_path else []
@@ -2952,7 +2969,10 @@ def reconcile_removed(
     rule_only, dropped, purge, unaired = [], [], [], []
     season_cache = ctx.season
     span_cache = ctx.span
+    reserved = maps.ids()[1]
     for rname, rdef in rules.items():
+        if reserved.intersection(_feed_mikan_ids(rdef)):
+            continue
         if rname in ctx.created_this_run:
             # A rule THIS pass's apply just created is never a teardown candidate: the
             # reverse map can still answer with a sibling cour's bgm id in the same
@@ -3067,7 +3087,10 @@ def retire_one_shot_rules(ctx: "SyncContext", cookie: str | None, *,
     torrents = qb_get_json("/api/v2/torrents/info")
     feed_paths = ctx.feed_paths()
     n = 0
+    reserved = maps.ids()[1]
     for rname, rdef in rules.items():
+        if reserved.intersection(_feed_mikan_ids(rdef)):
+            continue
         # Only a rule made as a one-shot asks for 简 alone. The owner check by
         # itself is not enough: STEEL BALL RUN's rule sits on 第一赛段's page,
         # a one-episode subject, and was taken down as if it were a movie.
@@ -3433,6 +3456,9 @@ def resolve_torrent_target(
     reason is a short human string explaining a skip (or 'ok'). Either both ids
     are present (reason 'ok') or both are None.
     """
+    mapped = maps.target(sys.modules[__name__], t)
+    if mapped is not None:
+        return (mapped[0], mapped[2], "ok") if mapped else (None, None, "outside episode map")
     sp = (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
     rdef = rule_by_path.get(sp)
     if rdef is None:
@@ -4255,6 +4281,7 @@ def stop_finished_shows_pass(ctx: "SyncContext", *, dry_run: bool = False) -> in
     """
     rule_by_path = rules_by_savepath(ctx.rules())
     owners, imports = load_rule_owners(), load_manual_imports()
+    mapped_items = maps.load()
     done: list[str] = []
     for t in qb_get_json("/api/v2/torrents/info"):
         sp = _norm_save_path(t.get("save_path"))
@@ -4263,7 +4290,12 @@ def stop_finished_shows_pass(ctx: "SyncContext", *, dry_run: bool = False) -> in
             continue
         bgm_id = int((imports.get((t.get("hash") or "").lower()) or {}).get("bgm_id")
                      or owners.get(sp) or 0)
-        if (not bgm_id or _old_cour_reason(bgm_id, ctx.season, ctx.span)
+        mapped = maps.target(sys.modules[__name__], t, mapped_items)
+        if mapped is not None:
+            if not mapped or ctx.collection_type_of(mapped[0]) != 2:
+                continue
+            bgm_id = mapped[0]
+        elif (not bgm_id or _old_cour_reason(bgm_id, ctx.season, ctx.span)
                 or ctx.collection_type_of(bgm_id) != 2):
             continue
         nm = (t.get("name") or "")[:55]
@@ -5510,6 +5542,7 @@ def scan_unresolved(user: str, *, ctx: "SyncContext | None" = None) -> list[dict
             shows.extend((ctype, s) for s in ctx.collection(ctype))
         except Exception as ex:  # noqa: BLE001
             print(f"# unresolved-scan: 读取收藏({ctype})失败，跳过：{ex}")
+    manual_ids.update(maps.ids()[0])
     for ctype, s in shows:
         gkey = str(s["bgm_id"])
         if gkey in seen_ids:
@@ -5832,7 +5865,10 @@ def premiere_watch_pass(user: str, token: str | None = None, *,
     span_cache = ctx.span   # bgm_first_airdate now reads the shared span cache
     today = datetime.date.today().isoformat()
     fired = 0
+    mapped = maps.ids()[0]
     for s in wishlist:
+        if s["bgm_id"] in mapped:
+            continue
         gkey = str(s["bgm_id"])
         still = cour_still_airing(s["bgm_id"], calendar_season_of(s["date"]), span_cache)
         if gkey in seen or is_manual_old_show(s["date"], s["bgm_id"], still):
@@ -5969,10 +6005,11 @@ def autocomplete_watched_pass(user: str, token: str | None = None, *,
     today = str(datetime.date.today())
     released = _released_episodes(ctx)
     done = 0
+    mapped = maps.ids()[0]
     for s in watching:
         bgm_id = s["bgm_id"]
         sea = calendar_season_of(s["date"])
-        if is_manual_old_show(s["date"], bgm_id,
+        if bgm_id not in mapped and is_manual_old_show(s["date"], bgm_id,
                               cour_still_airing(bgm_id, sea, span_cache)):
             continue
         # 廉价预筛：finale 尚未开播的番绝不可能收满 -> 用（几乎免费的）span 缓存的末集
@@ -6215,7 +6252,10 @@ def reconcile_mikan_moves(ctx: "SyncContext", *, dry_run: bool = False) -> int:
     rules = ctx.rules()
     watching = {int(s["bgm_id"]): s for s in ctx.collection(3)}
     moved = 0
+    mapped, reserved = maps.ids()
     for bid, show in watching.items():
+        if bid in mapped:
+            continue
         cached = ctx.resolve_disk.get(str(bid))
         if not cached or not cached.get("mikan_id") or not _is_guess(cached.get("confidence")):
             continue
@@ -6238,7 +6278,7 @@ def reconcile_mikan_moves(ctx: "SyncContext", *, dry_run: bool = False) -> int:
             continue
         fresh = ctx.resolve(show, force_search=True)
         new_mid = fresh.get("mikan_id")
-        if not new_mid or int(new_mid) == old_mid:
+        if not new_mid or int(new_mid) == old_mid or int(new_mid) in reserved or old_mid in reserved:
             continue
         if gid not in (fresh.get("available_subgroups") or []):
             print(f"  ! mikan-move {rname}: {old_mid} -> {new_mid}，"
@@ -6300,7 +6340,10 @@ def reconcile_rule_blacklist(*, ctx: "SyncContext | None" = None, dry_run: bool 
     mikan_cache = ctx.rule_bgmid if ctx else {}   # reuse the seeded mikan_id->bgm_id map
     span_cache = ctx.span if ctx else {}
     changed = 0
+    reserved = maps.ids()[1]
     for rname, rdef in rules.items():
+        if reserved.intersection(_feed_mikan_ids(rdef)):
+            continue
         sp = (rdef.get("savePath") or "").replace("\\", "/")
         m = _COUR_IN_PATH_RE.search(sp)
         if (m and m.group(1) < SKIP_BEFORE_SEASON
@@ -6345,7 +6388,10 @@ def reconcile_rule_cjk_whitelist(*, ctx: "SyncContext | None" = None, dry_run: b
     mikan_cache = ctx.rule_bgmid if ctx else {}
     span_cache = ctx.span if ctx else {}
     changed = 0
+    reserved = maps.ids()[1]
     for rname, rdef in rules.items():
+        if reserved.intersection(_feed_mikan_ids(rdef)):
+            continue
         sp = (rdef.get("savePath") or "").replace("\\", "/")
         m = _COUR_IN_PATH_RE.search(sp)
         if (m and m.group(1) < SKIP_BEFORE_SEASON
@@ -6510,6 +6556,7 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
     _HARD_REJECTED_NAMES.clear()
     if not HARD_REJECT_TAGS and not CONFIG.get("reject_batch_packs", True):
         return 0
+    protected = {maps.norm(src["path"]) for m in maps.load() for src in m["sources"]}
     manual_hashes = set(load_manual_imports())  # 主人亲手粘的包，不删
     torrents = qb_get_json("/api/v2/torrents/info")
     rules = ctx.rules() if ctx else existing_rules()
@@ -6538,7 +6585,7 @@ def reject_hard_variants(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
         if (cour < SKIP_BEFORE_SEASON and not _old_cour_exempt(
                 cour, _torrent_bgm_id(t, rule_by_path, mikan_cache), span_cache)):
             continue  # 旧番 -> 不碰（正在更新的半年番/年番豁免）
-        if t["hash"].lower() in manual_hashes:
+        if maps.norm(t.get("save_path")) in protected or t["hash"].lower() in manual_hashes:
             continue  # 主人亲手粘的种子：生肉标记与合集包都不删（点名要的就是它）
         sp = (t.get("save_path") or "").replace("\\", "/").rstrip("/").lower()
         rdef = rule_by_path.get(sp)
@@ -6615,7 +6662,10 @@ def prefer_variant_dedup(*, ctx: "SyncContext | None" = None, dry_run: bool = Fa
     rule_by_path = rules_by_savepath(rules)
     span_cache = ctx.span if ctx else {}
     groups: dict[tuple[str, str], list[dict]] = {}
+    protected = {maps.norm(src["path"]) for m in maps.load() for src in m["sources"]}
     for t in torrents:
+        if maps.norm(t.get("save_path")) in protected:
+            continue
         cour = _cour_of_torrent(t)
         if cour is None:
             continue  # 无法判定季度 -> 不碰
@@ -7094,6 +7144,7 @@ def run_sync_once(user, cookie, season, purge, token=None):
     except Exception:  # noqa: BLE001
         print("!!! mikan-move 出错（不影响本轮 sync）：")
         traceback.print_exc()
+    maps.sync(sys.modules[__name__], token)
     plan = build_plan(user, season, ctx=ctx)
     to_add = [e for e in plan if e["include"] and e.get("feed") and e.get("name")]
     if to_add:
