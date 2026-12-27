@@ -5,6 +5,8 @@ import * as M from './main.js';
 import { Bag, rbox, rod, lathe, pipe, plaque, roundRect, geo, dress, shared, glsl, RIG } from './kit.js';
 import { Rig } from './rig.js';
 import { text, HAND } from './type.js';
+import { Round, breath } from './prep.js';
+import { AIR } from './air.js';
 const { THREE, scene, renderer, QL, tex, RX, RAIL } = M;
 
 const fine = QL.name !== 'phone',
@@ -27,26 +29,31 @@ const cube = new THREE.WebGLCubeRenderTarget(fine ? 512 : 256, {
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
   }),
-  eyes = new THREE.CubeCamera(0.3, 2000, cube),
-  pm = new THREE.PMREMGenerator(renderer);
+  eyes = new THREE.CubeCamera(0.3, 2000, null);
+renderer.initRenderTarget(cube);
+const near = new Round(cube.width, cube);
 eyes.position.set(RX + 0.3, RAIL + 2.6, -12.6);
-let near = null;
-export const lookRound = () => {
+// the train does not see itself, and nothing that was gathered for the window's own view counts here
+const apart = (f) => {
   const { z, w } = shared.uAOk.value,
     was = train.visible;
   train.visible = false;
+  train.userData.shy = true;
   shared.uAOk.value.z = shared.uAOk.value.w = 0;
-  eyes.update(renderer, scene);
-  shared.uRound.value = cube.texture;
-  near = pm.fromCubemap(cube.texture, near);
+  f();
   Object.assign(shared.uAOk.value, { z, w });
+  train.userData.shy = false;
   train.visible = was;
 };
+export const lookRound = async () => {
+  await near.see(scene, eyes, apart);
+  shared.uRound.value = cube.texture;
+  await near.blur();
+};
+// one of the six looks, for whoever wants to know what they take
+lookRound.once = () => apart(() => near.face(cube, 0, 0, scene, eyes.children[0]));
 export const train = new THREE.Group();
 scene.add(train);
-// the station itself is taken in later, when it stands; until then this only makes the maps
-renderer.initRenderTarget(cube);
-near = pm.fromCubemap(cube.texture);
 
 // ---------------------------------------------------------------- materials
 // every one of them lives under the same reflections
@@ -180,11 +187,11 @@ const glass = new THREE.ShaderMaterial({
   blending: THREE.CustomBlending,
   blendSrc: THREE.OneFactor,
   blendDst: 205, // one minus source alpha
-  uniforms: { ...shared, env: { value: cube.texture }, fogC: { value: scene.fog.color } },
+  uniforms: { ...shared, env: { value: cube.texture } },
   vertexShader: `attribute vec3 lp;attribute vec4 tint;varying vec3 vW,vN,vL;varying vec4 vT;
     ${RIG}
     void main(){mat4 m=rig(pi);vec4 w=m*vec4(position,1.);vW=w.xyz;vN=mat3(m)*normal;vL=lp;vT=tint;gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader: `varying vec3 vW,vN,vL;varying vec4 vT;uniform samplerCube env;uniform sampler2D uNoise;uniform vec3 fogC;${glsl.look}
+  fragmentShader: `varying vec3 vW,vN,vL;varying vec4 vT;uniform samplerCube env;uniform sampler2D uNoise;${glsl.look}${AIR}
     // What stands behind the viewer and shows in the windscreen: open sky, the rim of one big cloud, the crowns of the trees
     // and a pole with its arm. A blurred picture of the real place would only look like dirt on the glass.
     vec3 behind(vec3 p,vec3 r){float y=r.y/max(length(r.xz),.05),a=atan(r.x,r.z);
@@ -212,7 +219,7 @@ const glass = new THREE.ShaderMaterial({
       // the lamps are lit: by day no more than a warm bloom in the cover
       if(vL.z>-.4&&vL.y<2.1){vec2 a=vec2(abs(vL.x)-1.005,vL.y-1.9);col+=vec3(1.,.70,.36)*(.55*exp(-dot(a,a)/.0011)+.20*exp(-dot(a,a)/.0050));}
       float al=1.-(1.-f)*(1.-fl)*dot(vT.rgb,vec3(.3333));
-      float fg=smoothstep(30.,330.,d);col=mix(col,fogC*al,fg);
+      col=air(col,d,al);
       gl_FragColor=vec4(col,al);}`,
 });
 
@@ -422,6 +429,8 @@ const turnTo = (map, u, v, spin = 0) => {
 const put = (b, mat, g, map, u, v, off = 0, o = {}) => b.add(mat, g, map.at(u, v, off), { ...o, q: turnTo(map, u, v, o.spin) });
 
 // ---------------------------------------------------------------- the shell
+// (it is a lot of metal: between its parts the page may do something else)
+await breath();
 const shell = new Bag(),
   small = new Bag(), // too fine for the mirror in the water
   own = { still: 1 };
@@ -609,6 +618,7 @@ for (const s of [1, -1]) {
 }
 
 // ---------------------------------------------------------------- the front
+await breath();
 const WS = soft([[1.1, 2.2], [0.985, 3.56], [-0.985, 3.56], [-1.1, 2.2]], [0.11, 0.17, 0.17, 0.11], fine ? 10 : 5),
   LAMP = (s) => shift(roundRect(0.46, 0.2, 0.095, fine ? 10 : 5), s * 0.9, 1.9),
   SIGN = frame(-0.6, 0.6, 3.235, 3.475, 0.025);
@@ -718,6 +728,7 @@ const WS = soft([[1.1, 2.2], [0.985, 3.56], [-0.985, 3.56], [-1.1, 2.2]], [0.11,
 }
 
 // ---------------------------------------------------------------- lettering
+await breath();
 // one sheet for all of it: the car's number and the small plates every railcar carries
 const letters = tex(1024, 512, (x, w, h) => {
   x.clearRect(0, 0, w, h);
@@ -760,24 +771,37 @@ plates.polygonOffsetFactor = -2;
 }
 // the display: rows of amber diodes behind the glass
 {
-  // The word is set diode by diode: strokes two wide, capitals fourteen high, tails that go four below the line.
+  // The name is set diode by diode: strokes three wide, capitals twenty-two high, a tail that goes six below the line.
+  // A letter is its first row, then its rows from there down, each with how often it is repeated.
   const WORD = {
-      S: ['..######..', '.########.', '##......##', '##......##', '##........', '###.......', '.#######..', '..#######.', '.......###', '........##', '##......##', '##......##', '.########.', '..######..'],
-      y: ['##.....##', '##.....##', '##.....##', '##.....##', '##.....##', '##.....##', '##.....##', '###...###', '.########', '..####.##', '.......##', '##.....##', '.#######.', '..#####..'],
-      z: ['########', '########', '.....###', '....###.', '...###..', '..###...', '.###....', '###.....', '########', '########'],
-      g: ['..####.##', '.########', '###...###', '##.....##', '##.....##', '##.....##', '###...###', '.########', '..####.##', '.......##', '.......##', '##.....##', '.#######.', '..#####..'],
+      A: [0, '....#####....', 3, '...###.###...', 4, '..###...###..', 4, '.###.....###.', 2, '.###########.', 3, '.###.....###.', 2, '###.......###', 4],
+      n: [6, '###.####..', 1, '#########.', 1, '##########', 1, '####..####', 1, '###....###', 12],
+      i: [0, '...', 1, '###', 3, '...', 2, '###', 16],
+      m: [6, '###.###...###..', 1, '########.#####.', 1, '###############', 1, '####..####..###', 1, '###...###...###', 12],
+      e: [6, '..######..', 1, '.########.', 1, '####..####', 1, '###....###', 4, '##########', 2, '###.......', 3, '###....###', 1, '####..####', 1, '.########.', 1, '..######..', 1],
+      u: [6, '###....###', 12, '####..####', 1, '##########', 1, '.#########', 1, '..####.###', 1],
+      t: [2, '.###...', 4, '#######', 2, '.###...', 11, '.####..', 1, '.######', 1, '..#####', 1],
+      o: [6, '..######..', 1, '.########.', 1, '####..####', 1, '###....###', 10, '####..####', 1, '.########.', 1, '..######..', 1],
+      p: [6, '###.####..', 1, '#########.', 1, '####..####', 1, '###....###', 10, '####..####', 1, '#########.', 1, '###.####..', 1, '###.......', 6],
+      l: [0, '###', 22],
+      ' ': [0, '..', 1],
     },
-    NX = 96,
-    NY = 20,
+    NX = 176,
+    NY = 38,
     dots = tex(NX, NY, (x, w, h) => {
       x.fillStyle = '#000';
       x.fillRect(0, 0, w, h);
       x.fillStyle = '#fff';
-      const name = [...'Syzygy'];
-      let u = Math.round((w - name.reduce((a, c) => a + WORD[c][0].length, 0) - 3 * (name.length - 1)) / 2);
+      const name = [...'Anime Autopilot'];
+      let u = Math.round((w - name.reduce((a, c) => a + WORD[c][1].length, 0) - 3 * (name.length - 1)) / 2);
       for (const c of name) {
-        WORD[c].forEach((row, j) => [...row].forEach((q, i) => q === '#' && x.fillRect(u + i, (c === 'S' ? 1 : 5) + j, 1, 1)));
-        u += WORD[c][0].length + 3;
+        let [y, ...rows] = WORD[c];
+        for (y += 5; rows.length; ) {
+          const [row, n] = rows.splice(0, 2);
+          [...row].forEach((q, i) => q === '#' && x.fillRect(u + i, y, 1, n));
+          y += n;
+        }
+        u += WORD[c][1].length + 3;
       }
     });
   dots.magFilter = THREE.NearestFilter;
@@ -798,6 +822,7 @@ plates.polygonOffsetFactor = -2;
 }
 
 // ---------------------------------------------------------------- the cab, and the room behind it
+await breath();
 const inside = new Bag();
 {
   const m = Math.PI / 2;
@@ -868,6 +893,7 @@ const inside = new Bag();
 }
 
 // ---------------------------------------------------------------- the roof
+await breath();
 {
   const grey = '#aab2bb',
     m = Math.PI / 2,
@@ -909,6 +935,7 @@ const inside = new Bag();
 }
 
 // ---------------------------------------------------------------- below the floor
+await breath();
 const below = new Bag();
 {
   const m = Math.PI / 2,
@@ -1044,6 +1071,7 @@ const below = new Bag();
 }
 
 // ---------------------------------------------------------------- doors
+await breath();
 // A leaf as it hangs on the right side, measured from the middle of the doorway; the other one is its mirror image, and
 // turned round they serve the left side.
 const leaf = (k) => {
@@ -1078,6 +1106,7 @@ const leaf = (k) => {
 };
 
 // ---------------------------------------------------------------- bogies and wheels
+await breath();
 const bogie = new Bag(),
   wheels = new Bag();
 {
@@ -1131,6 +1160,7 @@ const bogie = new Bag(),
 }
 
 // ---------------------------------------------------------------- the copies
+await breath();
 // Two cars, sixteen leaves, four bogies, eight axles, all in one rig. The far car comes first, so that it is seen through
 // the glass of the near one.
 const rig = new Rig(),

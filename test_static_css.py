@@ -32,8 +32,8 @@ class StylesheetCase(unittest.TestCase):
         css = _css_without_comments()
         m = re.search(r"\}([^{}]*)\{[^{}]*-webkit-backdrop-filter:\s*blur\(var\(--glass-blur\)\)", css)
         self.assertIsNotNone(m)
-        # The one frosted surface is the scrim between the station and an open board.
-        self.assertEqual(m.group(1).strip(), ".drawer-open .scrim")
+        # The station goes out of focus by itself behind an open board; the scrim is frosted only where there is no station.
+        self.assertEqual(m.group(1).strip(), ".plain.drawer-open .scrim")
 
 
 class StationSignsCase(unittest.TestCase):
@@ -53,14 +53,14 @@ class StationSignsCase(unittest.TestCase):
 
 
 class NameCase(unittest.TestCase):
-    def test_the_app_goes_by_syzygy_and_nothing_else(self):
-        """The name gives nothing away, in either language (2026-12-21)."""
+    def test_the_app_goes_by_anime_autopilot_everywhere(self):
+        """It was called Syzygy for five days; nothing of that is left (2026-12-26)."""
         html = INDEX.read_text(encoding="utf-8")
-        self.assertIn("<title>Syzygy</title>", html)
+        self.assertIn("<title>Anime Autopilot</title>", html)
         man = json.loads((INDEX.parent / "brand" / "manifest.webmanifest").read_text(encoding="utf-8"))
-        self.assertEqual((man["name"], man["short_name"]), ("Syzygy", "Syzygy"))
+        self.assertEqual((man["name"], man["short_name"]), ("Anime Autopilot", "Autopilot"))
         for page in (html, *(p.read_text(encoding="utf-8") for p in (INDEX.parent / "station").glob("*.js"))):
-            self.assertNotRegex(page, r"(?i)anime autopilot")
+            self.assertNotRegex(page, r"(?i)syzygy")
 
 
 if __name__ == "__main__":

@@ -2,14 +2,24 @@
 // gives back to the shade.
 import * as THREE from './vendor/three.js';
 import { shared, glsl } from './kit.js';
+import { AIR } from './air.js';
+import { Round, early, job, ready, lamps } from './prep.js';
 
 // from which slope of the view to which each strip of cloud reaches (far.js draws them)
 export const SKY = [
   [-0.02, 0.62],
   [0.2, 0.84],
 ];
+// clouds are stored darker than they are, so that white still fits in
+const CLOUD = '1.25';
 export const SUN = new THREE.Vector3(-0.62, 0.74, 0.27).normalize();
 export const NOISE = `float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}`;
+
+// Fair-weather clouds drift over the bay, and their shadows over everything alike: meadow, trees, water, platform. Where
+// the viewer stands it stays sunny.
+export const VEIL = `uniform float uVeil;
+  float veil(vec2 x){vec2 q=x*vec2(.019,.027)-uVeil*vec2(.030,.011);float n=sin(q.x*2.1+1.7*sin(q.y*1.3+.4))+sin(q.y*2.7-1.1*sin(q.x*.9+2.)+1.);
+    return 1.-.40*smoothstep(.35,1.55,n)*smoothstep(11.,32.,-x.y);}`;
 
 // ---------------------------------------------------------------- shadows
 // The near map covers the steps and the signs, the far one the platform, the trees and the line. Both are drawn here
@@ -76,24 +86,27 @@ export const sunSetup = (renderer, ql) => {
   // Two ways to ask. sunlit() looks into the map itself, a few taps: for the mirror, the bed of the bay, whatever is too thin
   // to be in the first pass, and blossom, which asks once for each cluster. sunAt() reads the finished shade that lens.js has gathered for this pixel, if the
   // surface it was gathered for is this one.
-  glsl.look = `${HEAD}
+  // (texture, not textureLod: for Direct3D that one becomes a lookup which a vertex shader may not make)
+  glsl.look = `${HEAD}${VEIL}
   #ifndef TAPS
   #define TAPS 6
   #endif
   float soft(highp sampler2DShadow s,vec3 c,float k){
     float o=0.;for(int i=0;i<TAPS;i++){float r=sqrt((float(i)+.5)/float(TAPS)),t=float(i)*2.3999632+.4;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*k*1.5,c.z));}return o/float(TAPS);}
-  float sunlit(vec3 p,vec3 n){if(dot(n,SUND)<-.02)return 0.;${WALK((m, k, t) => `soft(sh${m},c,shK.${k}*shK.${t})`, '.006')}}`;
+  float bare(vec3 p,vec3 n){if(dot(n,SUND)<-.02)return 0.;${WALK((m, k, t) => `soft(sh${m},c,shK.${k}*shK.${t})`, '.006')}}
+  float sunlit(vec3 p,vec3 n){return bare(p,n)*veil(p.xz);}`;
   glsl.sun = `${glsl.look}uniform vec4 uAOk;uniform highp sampler2D uSM;
-  float sunAt(vec3 p,vec3 n){
+  float shadeAt(vec3 p,vec3 n){
     float z=1./gl_FragCoord.w,tol=.012+z*.0015+1.5*fwidth(z);
-    if(uAOk.w<.5)return sunlit(p,n);
+    if(uAOk.w<.5)return bare(p,n);
     ivec2 i=ivec2(gl_FragCoord.xy);vec2 m=texelFetch(uSM,i,0).rg,q;float d=abs(m.g-z),e;
     if(d<tol)return m.r;
     q=texelFetch(uSM,i+ivec2(1,0),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
     q=texelFetch(uSM,i-ivec2(1,0),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
     q=texelFetch(uSM,i+ivec2(0,1),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
     q=texelFetch(uSM,i-ivec2(0,1),0).rg;e=abs(q.g-z);if(e<d){d=e;m=q;}
-    return d<tol*2.?m.r:sunlit(p,n);}`;
+    return d<tol*2.?m.r:bare(p,n);}
+  float sunAt(vec3 p,vec3 n){return shadeAt(p,n)*veil(p.xz);}`;
   // A few taps a frame, turned by a new angle each time: over some twenty frames they add up to a wide clean penumbra,
   // narrow where a thing touches its shadow and broad far from it.
   glsl.pcss = `${HEAD}uniform highp sampler2D szA,szB;uniform float k;
@@ -125,15 +138,26 @@ export const caster = (more = {}) =>
   );
 const plain = caster();
 let turn = 0;
-export const drawSun = (renderer, scene, all) => {
+let rigs = [];
+// both maps have to be drawn anew
+export const stale = () => casc.forEach((c) => (c.was = null));
+const moved = (was, e) => rigs.length !== was.length || rigs.some((r, i) => r.strayed(was[i], e));
+/* rigs: everything that can move and throw a shadow. use(null) puts all of a thing on, not only what the camera sees */
+export const drawSun = (renderer, scene, all, list, use) => {
+  rigs = list;
   const was = scene.overrideMaterial,
     col = renderer.getClearColor(new THREE.Color()).clone(),
     al = renderer.getClearAlpha();
   scene.overrideMaterial = plain;
   renderer.setClearColor('#fff', 1);
+  let on = 0;
   casc.forEach((c, i) => {
-    // the steps and signs on every other frame, the trees and the line on every sixth: they only sway
+    // the steps and signs on every other frame at most, the trees and the line on every sixth
     if (!all && (i ? turn % 6 !== 1 : turn % 2)) return;
+    // and only when something that throws a shadow has moved by the width of a hair or two
+    if (!all && c.was && !moved(c.was, c.texel * 0.35)) return;
+    c.was = rigs.map((r) => r.data.slice());
+    on++ || use(null);
     renderer.setRenderTarget(c.t);
     renderer.clear();
     renderer.render(scene, c.cam);
@@ -148,27 +172,27 @@ export const drawSun = (renderer, scene, all) => {
 const SKYV = 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 const skyF = (
   env,
-) => `precision highp float;varying vec3 d;uniform float t;uniform sampler2D c0,c1,h0,h1t;${NOISE}
+) => `precision highp float;varying vec3 d;uniform float t;uniform sampler2D c0,c1,h0,h1t;${NOISE}${AIR}
  vec3 L(vec3 c){return pow(c,vec3(2.2));}
  float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
- // red is the light on the cloud, green how much of it there is; its outline boils very slowly
- vec4 tap(sampler2D s,vec2 u,vec2 lim){vec2 p=vec2(u.x,(u.y-lim.x)/(lim.y-lim.x)),X=dFdx(p),Y=dFdy(p);p+=(vec2(vn(u*vec2(210.,34.)+t*.05),vn(u*vec2(210.,34.)-t*.04+9.))-.5)*vec2(.0007,.006);
-  p.y=min(p.y,.999);vec2 g=vec2(p.x,max(p.y,.001)),k=textureGrad(s,g,X,Y).rg,w=textureGrad(s,g,vec2(.0011,0.),vec2(0.,.0068/(lim.y-lim.x))).rg;
-  // where the sun does not reach it a cloud has no outline, it frays: there the edge is taken from a blurred picture and torn
-  float l=k.g>.02?k.r/k.g:w.r/max(w.g,.004),lw=w.r/max(w.g,.004),fray=vn(u*vec2(620.,99.)+t*.03)*.6+vn(u*vec2(1700.,270.)-t*.04)*.4;
-  k.g=mix(k.g,smoothstep(.16,.92,w.g+(fray-.5)*.5),mix(.92,.30,smoothstep(.22,.62,lw)))*(1.-smoothstep(.985,.999,p.y));
-  vec3 c=mix(vec3(.40,.585,.90),vec3(.66,.80,.985),smoothstep(.0,.34,l));c=mix(c,vec3(.93,.965,1.03),smoothstep(.26,.58,l));c=mix(c,vec3(1.16,1.13,1.08),smoothstep(.52,.92,l));return vec4(c*k.g,k.g);}
- void main(){vec3 n=normalize(d);float th=atan(n.x,-n.z),v=n.y/max(length(n.xz),.001);float e=clamp(v,0.,2.);vec3 c=mix(L(vec3(.80,.95,1.)),L(vec3(.47,.80,1.)),smoothstep(0.,.17,e));c=mix(c,L(vec3(.20,.60,.98)),smoothstep(.10,.46,e));c=mix(c,L(vec3(.09,.42,.90)),smoothstep(.38,1.15,e));
+ // a strip of clouds; they boil very slowly
+ vec4 tap(sampler2D s,vec2 u,vec2 lim){vec2 p=vec2(u.x,(u.y-lim.x)/(lim.y-lim.x)),X=dFdx(p),Y=dFdy(p);p+=(vec2(vn(u*vec2(210.,34.)+t*.05),vn(u*vec2(210.,34.)-t*.04+9.))-.5)*vec2(.0005,.0045);
+  vec4 k=textureGrad(s,vec2(p.x,clamp(p.y,.001,.999)),X,Y);k.a*=step(p.y,.998);k.rgb*=${CLOUD};return k;}
+ void main(){vec3 n=normalize(d);float th=atan(n.x,-n.z),v=n.y/max(length(n.xz),.001);float e=clamp(v,0.,2.);
+  // near the horizon one looks through so much air that nothing but its own colour is left
+  vec3 c=mix(HAZE*vec3(1.06,1.05,1.03),L(vec3(.53,.82,.995)),smoothstep(0.,.17,e));c=mix(c,L(vec3(.20,.60,.98)),smoothstep(.10,.46,e));c=mix(c,L(vec3(.09,.42,.90)),smoothstep(.38,1.15,e));
   float x=th/6.2831853+.5;
   vec2 q=n.xz/max(n.y+.12,.05);float ci=fb(q*vec2(.55,1.5)+vec2(t*.006,0.));ci=smoothstep(.52,.86,ci)*smoothstep(.10,.34,e);c=mix(c,vec3(1.),ci*.42);
-  vec4 A=tap(c0,vec2(x-t*.00008,v),vec2(${SKY[0].map((v) => v.toFixed(3))}));A.rgb=mix(A.rgb,vec3(.62,.84,1.)*A.a,.5*smoothstep(.20,.0,e));c=c*(1.-A.a)+A.rgb;
-  vec4 B=tap(c1,vec2(x-t*.00022,v),vec2(${SKY[1].map((v) => v.toFixed(3))}))*step(.21,v);c=c*(1.-B.a)+B.rgb;
+  // the bank stands far out over the sea, its feet farther than its heads; the small clouds are nearer
+  vec4 A=tap(c0,vec2(x-t*.00008,v),vec2(${SKY[0].map((v) => v.toFixed(3))}));c=mix(c,air(A.rgb,mix(3600.,900.,smoothstep(0.,.42,e))),A.a);
+  vec4 B=tap(c1,vec2(x-t*.00022,v),vec2(${SKY[1].map((v) => v.toFixed(3))}))*step(.21,v);c=mix(c,air(B.rgb,mix(1500.,500.,smoothstep(.2,.6,e))),B.a);
   // the hills: a sharp strip ahead, a coarse one behind
   // (how fast they pass is measured before the test: along its edge there would be no neighbour to measure against)
   float hy=(max(v,-.0118)+.02)/.32;vec2 g=vec2(th/2.3+.5,hy),k=vec2(x,hy),gX=dFdx(g),gY=dFdy(g),kX=dFdx(k),kY=dFdy(k);
   if(hy<1.){vec4 h=abs(th)<1.1?textureGrad(h0,g,gX,gY):textureGrad(h1t,k,kX,kY);h.a*=1.-smoothstep(.86,.94,hy);
-    // shadows of clouds wander over them
-    h.rgb*=1.-.30*smoothstep(.50,.72,vn(vec2(x*22.-t*.03,hy*2.2+t*.004)))*smoothstep(1.2,.2,length(h.rgb-vec3(.40,.71,.96))+.35);c=mix(c,h.rgb,h.a);}
+    // shadows of clouds wander over them, over the near ones more than over those that are mostly air
+    h.rgb*=1.-.34*smoothstep(.50,.72,vn(vec2(x*22.-t*.03,hy*2.2+t*.004)))*(1.-smoothstep(.10,.45,h.b));
+    c=mix(c,mix(h.rgb,HAZE,mist(v)),h.a);}
   ${
     env
       ? `// for the light in the shade: a paler sky than the one you see, bright cloud behind the viewer, and the quay, the
@@ -201,15 +225,23 @@ export const skySetup = (renderer, scene, maps, time, eyeY) => {
   sky.position.y = eyeY;
   scene.add(sky);
   const room = new THREE.Scene(),
-    pm = new THREE.PMREMGenerator(renderer);
+    all = new Round(256),
+    eyes = new THREE.CubeCamera(0.1, 2000, null);
   room.add(ball(1));
-  scene.environment = pm.fromScene(room, 0, 0.1, 2000).texture;
-  pm.dispose();
+  scene.environment = all.texture;
+  const want = early(room, eyes.children[0], all.from);
+  job('sky', async () => {
+    await ready(want);
+    await all.see(room, eyes);
+    await all.blur();
+    all.pm.dispose();
+  });
   scene.environmentIntensity = 0.52;
   const sun = new THREE.DirectionalLight('#fff0d6', 7.6);
   sun.position.copy(SUN).multiplyScalar(60);
   // the camera that looks at the bed of the bay sees only layer 4, and it needs the sun as well
   sun.layers.enable(4);
   scene.add(sun, sun.target);
+  lamps(scene);
   return { sky, sun };
 };

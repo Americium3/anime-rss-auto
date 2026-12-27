@@ -79,7 +79,8 @@ const lay = (b, mat, g, s, l, y, o = {}) => {
 
 const wet = surf('rock', { wet: 1, tint: '#efe6e0', dirt: 0.35, bump: 1.4 }),
   // The wall of the causeway. It turns its back to the sun, so what shows its shape is the sky over the bay and what the
-  // sunny platform across the water throws back.
+  // sunny platform across the water throws back. bounce.js brings most of that; the rest of it, too fine for the lattice
+  // there, is told from which way a face of the stone is turned.
   block = surf(
     'rock',
     { wet: 1, dirt: 0.25, bump: 1.25, scale: 0.72 },
@@ -98,8 +99,8 @@ const wet = surf('rock', { wet: 1, tint: '#efe6e0', dirt: 0.35, bump: 1.4 }),
         // rain has run down from the ledge
         float st=smoothstep(.55,.75,texture2D(uNoise,vec2(vWp.z*1.05,vWp.y*.02)).a)*smoothstep(1.3,.1,.95-vWp.y);diffuseColor.rgb*=1.-.42*st;}`,
       out: `{vec3 Nw=inverseTransformDirection(normal,viewMatrix);float across=max(0.,dot(Nw,vec3(.78,-.12,.61))),sky=max(0.,dot(Nw,vec3(.35,.80,.49)));
-        reflectedLight.indirectDiffuse*=.42+1.05*sky;
-        reflectedLight.indirectDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(1.30,1.16,.94)*across*across*mix(1.,.55,smoothstep(.2,1.,vWp.y))*ao*(1.-gSun*.6);}`,
+        reflectedLight.indirectDiffuse*=.78+.42*sky;
+        reflectedLight.indirectDiffuse+=BRDF_Lambert(diffuseColor.rgb)*vec3(1.30,1.16,.94)*across*across*mix(1.,.55,smoothstep(.2,1.,vWp.y))*ao*(1.-gSun*.6)*.4;}`,
     },
   ),
   cap = surf('granite', { wear: 0.8, dirt: 0.3 }),

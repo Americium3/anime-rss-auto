@@ -3,6 +3,10 @@
 // shallow simulation that knows where the walls are.
 import * as M from './main.js';
 import { pass, raw, shared, glsl, WA } from './kit.js';
+import { use, MIRROR, BED } from './seen.js';
+import { ask, ready, gate } from './prep.js';
+import { AIR } from './air.js';
+import { FRONT, breeze } from './wind.js';
 const { THREE, scene, cam, renderer, time, QL, rings, dry, RX, CALM, L } = M;
 
 // ---------------------------------------------------------------- the tile of sea
@@ -154,9 +158,15 @@ const drops = Array.from({ length: 6 }, () => new THREE.Vector4()),
   );
 delete shared.ripMask;
 const seen = rings.map((r) => r.z);
-// the first call lets the rings round the posts spread before anybody sees them
-let left = 260,
+let left = 1,
   was = time.value;
+const step = () => {
+  ripM.uniforms.h.value = ripA.texture;
+  ripM.uniforms.k.value = (ripM.uniforms.k.value + 1) % 60000;
+  pass(ripB, ripM);
+  [ripA, ripB] = [ripB, ripA];
+  for (const d of drops) d.w = 0;
+};
 const ripple = () => {
   const dt = Math.min(0.1, Math.max(0, time.value - was));
   was = time.value;
@@ -168,11 +178,7 @@ const ripple = () => {
     drops[n++].set(r.x, r.y, 0.055 + 0.035 * Math.min(2, r.w), 0.014 * r.w);
   });
   while (left >= 1 || n) {
-    ripM.uniforms.h.value = ripA.texture;
-    ripM.uniforms.k.value = (ripM.uniforms.k.value + 1) % 60000;
-    pass(ripB, ripM);
-    [ripA, ripB] = [ripB, ripA];
-    for (const d of drops) d.w = 0;
+    step();
     n = 0;
     left = Math.max(0, left - 1);
   }
@@ -180,6 +186,15 @@ const ripple = () => {
   U.ripK.value = left;
 };
 for (const d of drops) d.set(0, 0, 1, 0);
+// the rings round the posts have spread before anybody sees them
+ask(ripM, ripB);
+export const spread = async () => {
+  await ready([ripM]);
+  for (let i = 1; i < 260; i++) {
+    step();
+    if (i % 32 === 0) await gate();
+  }
+};
 
 // ---------------------------------------------------------------- what lies under and what stands above
 // Two more views of the station, both cut off at the surface: one of the bed, one from below looking up at the mirror.
@@ -234,6 +249,7 @@ export const under = (all) => {
   renderer.setClearColor('#5fc4cf', 1);
   // the two views take turns
   if (all || round % 2) {
+    use(BED);
     renderer.setRenderTarget(bedT);
     renderer.render(scene, bedC);
   }
@@ -255,6 +271,7 @@ export const under = (all) => {
   cut(mirC, 1);
   if (all || !(round % 2)) {
     water.visible = false;
+    use(MIRROR);
     renderer.setRenderTarget(mirT);
     renderer.render(scene, mirC);
     water.visible = true;
@@ -276,6 +293,9 @@ const U = {
   ripK: { value: 0 },
   walls: { value: wallT },
   px: { value: new THREE.Vector2(1, 1) },
+  uWind: breeze,
+  h0: { value: M.maps.hills[0] },
+  h1: { value: M.maps.hills[1] },
 };
 export const water = new THREE.Mesh(
   new THREE.PlaneGeometry(2600, 2600).rotateX(-Math.PI / 2),
@@ -284,8 +304,8 @@ export const water = new THREE.Mesh(
     // multiplied in the same order as in the depth pass: any other order rounds differently, and at some angles the far
     // water then loses against its own depth and the sky shows through in pale stripes
     vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*(modelViewMatrix*vec4(p,1.));}',
-    fragmentShader: `precision highp float;varying vec3 p;uniform float uTime,ripK;uniform vec2 px;uniform sampler2D uNoise,sea,mir,bed,rip,walls;uniform highp sampler2D bedZ;uniform mat4 bedI,bedM;
-    ${glsl.sun}
+    fragmentShader: `precision highp float;varying vec3 p;uniform float uTime,ripK;uniform vec2 px;uniform sampler2D uNoise,sea,mir,bed,rip,walls;uniform highp sampler2D bedZ;uniform mat4 bedI,bedM;uniform sampler2D h0,h1;
+    ${glsl.sun}${AIR}${FRONT}uniform float uWind;
     vec3 L(vec3 c){return pow(c,vec3(2.2));}
     vec3 bedAt(vec2 u,out float far){float z=texture2D(bedZ,u).r;far=step(.99999,z);vec4 q=bedI*vec4(vec3(u,z)*2.-1.,1.);return q.xyz/q.w;}
     float ring(vec2 u){vec2 h=texture2D(rip,u).rg;return mix(h.g,h.r,ripK);}
@@ -294,7 +314,7 @@ export const water = new THREE.Mesh(
       // the same sea at three sizes, each turned, with calmer and rougher patches drifting over it
       const mat2 A=mat2(.8,.6,-.6,.8),B=mat2(.6,-.8,.8,.6);const float W=${WA.toFixed(2)};
       vec4 a=texture2D(sea,x/W),b=texture2D(sea,A*x/(W*.41)+.31),c=texture2D(sea,B*x/(W*3.7)+.17);
-      float br=texture2D(uNoise,x*.021+uTime*vec2(.0035,.002)).r,gust=smoothstep(.44,.66,br),gu=mix(.55,1.12,gust);
+      float br=texture2D(uNoise,x*.021+uTime*vec2(.0035,.002)).r,gust=min(1.,smoothstep(.44,.66,br)*.75+.55*front(x,uWind)*smoothstep(.36,.54,br)),gu=mix(.55,1.12,gust);
       vec2 s=(a.xy*.62+(b.xy*A)*.55+(c.xy*B)*.50)*gu;
       float rough=(max(0.,a.w-dot(a.xy,a.xy))*.38+max(0.,b.w-dot(b.xy,b.xy))*.30+max(0.,c.w-dot(c.xy,c.xy))*.25)*gu*gu;
       // cat's paws: where the breeze touches down, the skin of the water wrinkles
@@ -338,7 +358,9 @@ export const water = new THREE.Mesh(
       vec2 gc=x*vec2(5.,2.2);vec4 t=texture2D(uNoise,gc*.13+uTime*vec2(.05,.02)),t2=texture2D(uNoise,gc*.17-uTime*vec2(.03,.045));
       float sp=smoothstep(.70,.80,t.a*.5+t2.a*.5+.10*t.r)*smoothstep(12.,34.,d)*(1.-smoothstep(90.,260.,d));
       col+=vec3(1.,.98,.92)*sp*1.7*sun;
-      col=mix(col,L(vec3(.66,.90,.97)),smoothstep(140.,520.,d)*.8);
+      // out there the surface ends at the far shore: beach and boulders are in the picture of the hills (light.js)
+      float sl=-v.y/length(v.xz),ta=atan(-v.x,v.z);col=mix(air(col,d),HAZE,mist(sl));
+      if(d>200.){vec2 g=vec2(ta/2.3+.5,(max(sl,-.0118)+.02)/.32),k=vec2(ta/6.2831853+.5,g.y);vec4 h=abs(ta)<1.1?texture2D(h0,g):texture2D(h1,k);col=mix(col,mix(h.rgb,HAZE,mist(sl)),h.a);}
       gl_FragColor=vec4(col,1.);
     }`,
   }),
@@ -346,6 +368,8 @@ export const water = new THREE.Mesh(
 water.renderOrder = -1;
 water.layers.enable(5);
 water.frustumCulled = false;
+// it is not in its own mirror
+water.userData.shy = true;
 scene.add(water);
 export const size = (w, h) => {
   fresh = true;

@@ -20,8 +20,7 @@ float gobo(vec2 q){float x=abs(q.x);return slot(q.y,.80,2.02,.03)*(slot(x,.10,.5
 float sunny(vec2 q){float x=q.x+road;
   float b=smoothstep(.36,.62,vn(vec2(x*.16+3.,q.y*.22))*.72+vn(vec2(x*.47,q.y*.5+7.))*.28);
   vec2 g=vec2(x,q.y)*vec2(3.1,3.4)+vec2(sin(wind*.9+q.y*2.),cos(wind*.7+x*1.3))*.16;
-  float f=smoothstep(.42,.66,vn(g)*.62+vn(g*2.3+5.)*.38);
-  f=mix(f,.42,clamp(rush*1.3,0.,1.));
+  float f=.42;if(rush<.77)f=mix(smoothstep(.42,.66,vn(g)*.62+vn(g*2.3+5.)*.38),.42,rush*1.3);
   return 1.-b*(1.-f)*.86;}`;
   const ROOM = `${HEAD}${LIGHT}
 uniform vec2 size,sway;uniform vec4 fit;uniform vec4 pic;uniform float tilt,dolly,open,horizon,mass,cutx,fade,speed,wake,on,dim;
@@ -30,37 +29,43 @@ uniform sampler2D day,sun,hide,deep,leaf,strap,far,mid,wall,led,day2,sun2,hide2,
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 vec3 tone(vec3 c){vec3 s=.72+.28*(1.-exp(-(c-.72)/.28));c=mix(c,s,step(.72,c));return mix(12.92*c,1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055,step(.0031308,c));}
 vec4 lay(vec3 c,float a){return vec4(tone(max(c,0.)/max(a,.02))*a,a);}
-vec4 over(vec4 a,vec4 b){return a+b*(1.-a.a);}
 float grain;
+// The picture is put together from the front to the back, and a point that is covered asks for nothing further. Two thirds
+// of the window are carriage, so most of what goes by outside is never worked out.
+#define UNDER(T,X) {vec4 x_=X;T+=x_*(1.-T.a);}
+#define FULL .996
 // a strip of the way outside, drawn out along the way the train goes; at is in the picture's own widths and heights
 vec4 strip(sampler2D t,vec2 at,vec2 per,float run){vec2 d=vec2(textureSize(t,0));float px=1./fit.x;
-  float b=run*per.x,n=8.,l=max(log2(max(b*d.x/n*1.5,1e-3)),log2(max(px*per.y*d.y,1e-3)));vec4 s=vec4(0);
+  // as many looks as the smear is long, up to eight
+  float b=run*per.x,y=max(px*per.y*d.y,1e-3),n=clamp(ceil(b*d.x*1.5/max(y,1.)),1.,8.),l=max(log2(max(b*d.x/n*1.5,1e-3)),log2(y));vec4 s=vec4(0);
   for(float i=0.;i<n;i++)s+=textureLod(t,at+vec2(b*((i+grain)/n-.5),0),max(l,0.));
   return s/n;}
 vec4 lit(vec4 s,float g){vec3 c=s.a>.003?s.rgb/s.a:vec3(0);return vec4(tone(lin(c)*g)*s.a,s.a);}
-vec4 outside(vec2 u){float h=horizon-u.y,run=speed/60.*.55;
+vec4 outside(vec2 u){float h=horizon-u.y,run=speed/60.*.55,px=1./fit.x;vec4 c=vec4(0);
+  // petals drawn along by the train
+  for(float i=2.;i>=0.;i--){float d=70.+i*46.;vec2 g=vec2((u.x+road*d*1.1)/(210.-i*40.)+i*3.7,(h+sin(road*.8+i)*9.+wind*(9.+i*4.))/(74.-i*14.)),id=floor(g);
+    if(h1(id+5.5)<.5)continue;
+    vec2 f=(fract(g)-vec2(.25+.5*h1(id),.2+.6*h1(id+9.1)))*vec2(210.-i*40.,74.-i*14.);float len=run*d*.5,R=2.1+1.5*h1(id+3.3)-i*.35;
+    f.x-=clamp(f.x,-len,len);float a=(1.-smoothstep(R*.35,R+px,length(f*vec2(1.,1.5))))*min(1.,2.6*R/(R+len))*(1.-.7*smoothstep(0.,1.,abs(fract(g.x)-.25-.5*h1(id))*(210.-i*40.)/(len+R)));
+    UNDER(c,vec4(vec3(1.,.82,.88)*a,a)*.9);}
+  // a white guard rail by the line, its posts, and now and then a mast
+  float r=0.,t=0.,b=max(run*140.,px),q=mod(u.x+road*140.+900.,6300.)-3150.,m=clamp((min(q+b*.5,19.)-max(q-b*.5,-19.))/b,0.,1.);
+  UNDER(c,vec4(vec3(.66,.65,.63)*(.62+.42*smoothstep(-16.,14.,-q)),1)*m);
+  for(int i=0;i<2;i++){float y=h+(i==0?66.:100.);float e=slot(y,-3.4,3.4,px*.7);r=max(r,e);t+=e*(.72+.30*smoothstep(-3.,2.5,y));}
+  b=max(run*173.,px);q=mod(u.x+road*173.,690.)-345.;m=clamp((min(q+b*.5,5.)-max(q-b*.5,-5.))/b,0.,1.)*step(h,-63.);
+  t+=m*(1.-r)*(.70+.2*smoothstep(-5.,5.,-q));r+=m*(1.-r);UNDER(c,vec4(vec3(.97,.985,1.)*t,r));
+  if(c.a<FULL)UNDER(c,lit(strip(near,vec2((u.x+road*96.)/2372.5,clamp((250.-h)/420.,.002,.998)),vec2(1./2372.5,1./420.),run*96.),2.1));
+  if(c.a<FULL)UNDER(c,lit(strip(mid,vec2((u.x+road*39.)/2560.,clamp((330.-h)/450.,.002,.995)),vec2(1./2560.,1./450.),run*39.),1.85));
+  if(c.a>=FULL)return c;
   // sky, clouds and hills, so far off that they hardly move
-  float X=u.x+road*2.2;vec4 c=vec4(tone(lin(strip(far,vec2(.5+X/3400.,clamp((330.-h*(h>0.?1.5:1.))/333.75,.004,.988)),vec2(1./3400.,1./333.75),run*2.2).rgb)*1.62),1);
+  float X=u.x+road*2.2;vec3 e=tone(lin(strip(far,vec2(.5+X/3400.,clamp((330.-h*(h>0.?1.5:1.))/333.75,.004,.988)),vec2(1./3400.,1./333.75),run*2.2).rgb)*1.62);
   // the bay
   if(h<1.){float z=4600.*.864/max(.8,-h),wx=u.x*z/864.+road;
     float w=vn(vec2(wx*.22,z*.13+wind*.25))*.6+vn(vec2(wx*.61+4.,z*.33-wind*.4))*.4,k=clamp(z/2400.,0.,1.);
     vec3 a=mix(vec3(.035,.40,.47),vec3(.30,.66,.80),k)+(w-.5)*mix(.22,.05,k);
     a+=vec3(.9,.95,.95)*smoothstep(.70,.86,w)*mix(.55,.12,k);
-    c.rgb=mix(c.rgb,tone(a),(1.-smoothstep(-1.,1.,h)));}
-  c=over(lit(strip(mid,vec2((u.x+road*39.)/2560.,clamp((330.-h)/450.,.002,.995)),vec2(1./2560.,1./450.),run*39.),1.85),c);
-  c=over(lit(strip(near,vec2((u.x+road*96.)/2372.5,clamp((250.-h)/420.,.002,.998)),vec2(1./2372.5,1./420.),run*96.),2.1),c);
-  // a white guard rail by the line, its posts, and now and then a mast
-  float px=1./fit.x,r=0.,t=0.;
-  for(int i=0;i<2;i++){float y=h+(i==0?66.:100.);float e=slot(y,-3.4,3.4,px*.7);r=max(r,e);t+=e*(.72+.30*smoothstep(-3.,2.5,y));}
-  float b=max(run*173.,px),q=mod(u.x+road*173.,690.)-345.,m=clamp((min(q+b*.5,5.)-max(q-b*.5,-5.))/b,0.,1.)*step(h,-63.);
-  t+=m*(1.-r)*(.70+.2*smoothstep(-5.,5.,-q));r+=m*(1.-r);c=over(vec4(vec3(.97,.985,1.)*t,r),c);
-  b=max(run*140.,px);q=mod(u.x+road*140.+900.,6300.)-3150.;m=clamp((min(q+b*.5,19.)-max(q-b*.5,-19.))/b,0.,1.);
-  c=over(vec4(vec3(.66,.65,.63)*(.62+.42*smoothstep(-16.,14.,-q)),1)*m,c);
-  // petals drawn along by the train
-  for(float i=0.;i<3.;i++){float d=70.+i*46.;vec2 g=vec2((u.x+road*d*1.1)/(210.-i*40.)+i*3.7,(h+sin(road*.8+i)*9.+wind*(9.+i*4.))/(74.-i*14.)),id=floor(g);
-    vec2 f=(fract(g)-vec2(.25+.5*h1(id),.2+.6*h1(id+9.1)))*vec2(210.-i*40.,74.-i*14.);float len=run*d*.5,R=2.1+1.5*h1(id+3.3)-i*.35;
-    f.x-=clamp(f.x,-len,len);float a=(1.-smoothstep(R*.35,R+px,length(f*vec2(1.,1.5))))*step(.5,h1(id+5.5))*min(1.,2.6*R/(R+len))*(1.-.7*smoothstep(0.,1.,abs(fract(g.x)-.25-.5*h1(id))*(210.-i*40.)/(len+R)));
-    c=over(vec4(vec3(1.,.82,.88)*a,a)*.9,c);}
+    e=mix(e,tone(a),(1.-smoothstep(-1.,1.,h)));}
+  UNDER(c,vec4(e,1));
   return c;}
 // the display in its case over the door: small lamps behind smoked glass
 vec4 screen(vec4 a,vec2 q){vec2 e=vec2((q.x+203.9)/407.8,(q.y-96.8)/52.4);
@@ -69,18 +74,20 @@ vec4 screen(vec4 a,vec2 q){vec2 e=vec2((q.x+203.9)/407.8,(q.y-96.8)/52.4);
     a.rgb+=tone(l*1.15*on+vec3(.006,.007,.010)*mix(1.,dot_*2.,z));}
   return a;}
 // what stands at one point of the pictures; w: where in them, and how far away. q: the same as seen from the first place
-vec4 wall1(vec3 w,vec2 q,float DAY,float SUN){w.y=min(w.y,.998);
-  float al=smoothstep(.02,.98,texture(hide,w.xy).r);vec2 m=vec2(q.x,390.-q.y)*w.z/864.44+vec2(0,1.25)+vec2(-.3488,.3953)*(w.z+.25);
-  vec3 d=lin(texture(day,w.xy).rgb)*DAY;
+vec4 wall1(vec3 w,vec2 q,float DAY,float SUN,float l){w.y=min(w.y,.998);
+  float al=smoothstep(.02,.98,textureLod(hide,w.xy,l).r);vec2 m=vec2(q.x,390.-q.y)*w.z/864.44+vec2(0,1.25)+vec2(-.3488,.3953)*(w.z+.25);
+  vec3 d=lin(textureLod(day,w.xy,l).rgb)*DAY;
   // with the doors open the platform's light comes in over the floor
   d*=1.+open/185.*.55*exp(-pow(q.x/260.,2.)-pow((q.y-800.)/210.,2.));
-  return screen(lay(d+lin(texture(sun,w.xy).rgb)*SUN*sunny(m),al),q);}
+  vec3 k=textureLod(sun,w.xy,l).rgb;if(k.r+k.g+k.b>.02)d+=lin(k)*SUN*sunny(m);
+  return screen(lay(d,al),q);}
 vec4 wall2(vec3 w,vec2 q,float DAY,float SUN){w.y=min(w.y,.998);
   float al=smoothstep(.02,.98,textureLod(hide2,w.xy,0.).r);vec2 m=vec2(q.x,390.-q.y)*w.z/864.44+vec2(0,1.25)+vec2(-.3488,.3953)*(w.z+.25);
   vec3 d=lin(textureLod(day2,w.xy,0.).rgb)*DAY;
   // with the doors open the platform's light comes in over the floor
   d*=1.+open/185.*.55*exp(-pow(q.x/260.,2.)-pow((q.y-800.)/210.,2.));
-  return screen(lay(d+lin(textureLod(sun2,w.xy,0.).rgb)*SUN*sunny(m),al),q);}
+  vec3 k=textureLod(sun2,w.xy,0.).rgb;if(k.r+k.g+k.b>.02)d+=lin(k)*SUN*sunny(m);
+  return screen(lay(d,al),q);}
 // the first thing in the way of a line of sight, looked up in the pictures taken from s metres further on. ok is 0 where
 // those pictures could not see it
 struct Hit{vec2 w;float D,ok;};
@@ -92,45 +99,46 @@ Hit seek(sampler2D t,vec2 v,float s){float a=max(dolly+.04,s>0.?s+.3:.5),o=a,b=a
 void main(){
   vec2 s=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y),u=vec2((s.x-size.x*.5)/fit.x,(s.y-fit.y)/fit.x);
   grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-  // outside. When the last boughs have gone by, what is behind them is the station itself, on the page's own canvas
   vec4 c=vec4(0);
-  vec2 g=u;
-  if(cutx>u.x)c=outside(u);
-  if(abs(u.x-mass)<820.){float h=horizon-u.y;vec4 w=lit(strip(wall,vec2(.5+(u.x-mass)/1600.,clamp((262.-h)/460.,.002,.998)),vec2(1./1600.,1./460.),speed/60.*110.),2.0);c=over(w,c);}
   // the carriage leans and trembles; stepping out of it, everything comes nearer by its own distance
   float n=sin(tilt),k=cos(tilt);vec2 v=u-vec2(0,470);v=vec2(k*v.x+n*v.y,-n*v.x+k*v.y)+vec2(0,470)-sway;
   #define NEAR(D) (vec2(0,390)+(v-vec2(0,390))*max(0.,((D)-dolly)/(D)))
-  float DAY=2.*1.2*dim,SUN=4.*dim;
-  // the leaves of the door
-  vec2 q=NEAR(2.945);float sd=q.x<0.?-1.:1.;q.x-=sd*open;vec4 a=vec4(0);
-  if(sd*q.x>0.&&sd*q.x<204.&&q.y>186.&&q.y<764.){
-    vec2 w=vec2((q.x+205.)/410.,(q.y-185.)/580.);vec2 dx=dFdx(NEAR(2.945))/vec2(1230.,580.),dy=dFdy(NEAR(2.945))/vec2(1230.,580.);
-    w.x=clamp(w.x,.004,.996);
-    vec3 d=lin(textureGrad(leaf,vec2(w.x/3.,w.y),dx,dy).rgb)*DAY,b=lin(textureGrad(leaf,vec2((1.+w.x)/3.,w.y),dx,dy).rgb)*SUN;
-    float al=textureGrad(leaf,vec2((2.+w.x)/3.,w.y),dx,dy).r;
-    vec2 m=vec2((q.x+sd*open)/293.5-1.1145,1.25-(q.y-390.)/293.5+1.263);
-    a=lay(d+b*gobo(m)*sunny(m),al);}
-  c=over(a,c);
+  float DAY=2.*1.2*dim,SUN=4.*dim,sd;
+  // the straps, each hanging from its own place on the rail
+  vec2 q=NEAR(2.3),w;
+  if(q.y>90.&&q.y<252.){float ix=round((abs(q.x)/375.83-1.16)/.36);sd=q.x<0.?-1.:1.;
+    for(float i=ix+1.;i>ix-1.5;i--){if(i<0.||i>8.)continue;
+    vec2 p=vec2(sd*(1.16+.36*i)*375.83,113.8),r=q-p;float t=ang[int(i)+(sd<0.?9:0)];float sn=sin(t),cs=cos(t);r=vec2(cs*r.x+sn*r.y,-sn*r.x+cs*r.y);
+    if(abs(r.x)<30.&&r.y>-15.&&r.y<126.){vec2 z=vec2(.5+(p.x+r.x)/pic.x,(p.y+r.y-85.)/160.);
+      float al=texture(strap,vec2(z.x,.5+z.y*.5)).r;UNDER(c,lay(lin(texture(strap,vec2(z.x,z.y*.5)).rgb)*DAY,al));}}}
   // the room
-  q=NEAR(2.9);vec2 w=vec2(.5+q.x/pic.x,(q.y+pic.z)/pic.y);
+  q=NEAR(2.9);w=vec2(.5+q.x/pic.x,(q.y+pic.z)/pic.y);
+  float lod=max(0.,log2(float(textureSize(day,0).x)/pic.x/fit.x));
   // Stepping forward: along the line of sight from near to far, until something stands there. The nearer one gets to the
   // doors, the more is taken from a second set of pictures, seen from ${STAND} m further on, and each set fills in what the
   // other could not see from its own place.
-  if(dolly<=.01){if(w.x>0.&&w.x<1.&&w.y<1.03)c=over(wall1(vec3(w,texture(deep,w).r*2.42+.55),q,DAY,SUN),c);}
+  if(dolly<=.01){if(w.x>0.&&w.x<1.&&w.y<1.03)UNDER(c,wall1(vec3(w,textureLod(deep,w,0.).r*2.42+.55),q,DAY,SUN,lod));}
   else{
-    Hit A=seek(deep,v,0.),B=Hit(vec2(0),1.,0.);float two=0.;
-    if(second>.5&&dolly>.3){B=seek(deep2,v,${STAND.toFixed(2)});two=B.ok*max(smoothstep(.45,.95,dolly),1.-A.ok);}
+    Hit A=Hit(vec2(0),1.,0.),B=A;float two=0.,close=smoothstep(.45,.95,dolly);bool have=second>.5&&dolly>.3;
+    // from here on the second set is enough wherever it could see at all
+    if(have&&close>=1.){B=seek(deep2,v,${STAND.toFixed(2)});two=B.ok;if(two<1.)A=seek(deep,v,0.);}
+    else{A=seek(deep,v,0.);if(have&&(close>0.||A.ok<1.)){B=seek(deep2,v,${STAND.toFixed(2)});two=B.ok*max(close,1.-A.ok);}}
     vec4 a=vec4(0);
-    if(two<1.&&A.w.x>0.&&A.w.x<1.&&A.w.y<1.03)a=wall1(vec3(A.w,texture(deep,A.w).r*2.42+.55),NEAR(A.D),DAY,SUN);
+    if(two<1.&&A.w.x>0.&&A.w.x<1.&&A.w.y<1.03)a=wall1(vec3(A.w,textureLod(deep,A.w,0.).r*2.42+.55),NEAR(A.D),DAY,SUN,max(0.,lod+log2(max(.02,(A.D-dolly)/A.D))));
     if(two>0.)a=mix(a,wall2(vec3(B.w,textureLod(deep2,B.w,0.).r*2.42+.55),NEAR(B.D),DAY,SUN),two);
-    c=over(a,c);}
-  // the straps, each hanging from its own place on the rail
-  q=NEAR(2.3);
-  float ix=round((abs(q.x)/375.83-1.16)/.36);sd=q.x<0.?-1.:1.;
-  if(q.y>90.&&q.y<252.)for(float i=ix-1.;i<ix+1.5;i++){if(i<0.||i>8.)continue;
-    vec2 p=vec2(sd*(1.16+.36*i)*375.83,113.8),r=q-p;float t=ang[int(i)+(sd<0.?9:0)];float sn=sin(t),cs=cos(t);r=vec2(cs*r.x+sn*r.y,-sn*r.x+cs*r.y);
-    if(abs(r.x)<30.&&r.y>-15.&&r.y<126.){vec2 z=vec2(.5+(p.x+r.x)/pic.x,(p.y+r.y-85.)/160.);
-      float al=texture(strap,vec2(z.x,.5+z.y*.5)).r;c=over(lay(lin(texture(strap,vec2(z.x,z.y*.5)).rgb)*DAY,al),c);}}
+    UNDER(c,a);}
+  // the leaves of the door
+  q=NEAR(2.945);vec2 dx=dFdx(q)/vec2(1230.,580.),dy=dFdy(q)/vec2(1230.,580.);sd=q.x<0.?-1.:1.;q.x-=sd*open;
+  if(c.a<FULL&&sd*q.x>0.&&sd*q.x<204.&&q.y>186.&&q.y<764.){
+    w=vec2((q.x+205.)/410.,(q.y-185.)/580.);w.x=clamp(w.x,.004,.996);
+    vec3 d=lin(textureGrad(leaf,vec2(w.x/3.,w.y),dx,dy).rgb)*DAY,b=lin(textureGrad(leaf,vec2((1.+w.x)/3.,w.y),dx,dy).rgb)*SUN;
+    float al=textureGrad(leaf,vec2((2.+w.x)/3.,w.y),dx,dy).r;
+    vec2 m=vec2((q.x+sd*open)/293.5-1.1145,1.25-(q.y-390.)/293.5+1.263);
+    if(b.r+b.g+b.b>1e-4)d+=b*gobo(m)*sunny(m);
+    UNDER(c,lay(d,al));}
+  // outside. When the last boughs have gone by, what is behind them is the station itself, on the page's own canvas
+  if(c.a<FULL&&abs(u.x-mass)<820.){float h=horizon-u.y;UNDER(c,lit(strip(wall,vec2(.5+(u.x-mass)/1600.,clamp((262.-h)/460.,.002,.998)),vec2(1./1600.,1./460.),speed/60.*110.),2.0));}
+  if(c.a<FULL&&cutx>u.x)UNDER(c,outside(u));
   o=c*fade;}`;
   // dust, seen only where the sun comes in
   const MOTE_V = `${HEAD}${LIGHT}
@@ -246,13 +254,15 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
       };
 
     // ---- the ride itself
-    const S = { u: -1, d: 0, P: 3.4, D: (V * 3.4) / 2.5, open: 0, calm: false, still: null, horizon: 390, fade: 1 },
+    // Once the brake is on (`go`, a moment on the clock that page and worker share) the ride needs nobody: it stops, opens
+    // its doors and is walked out of (`way`: how far along the four points of the path) by that clock alone, however busy
+    // the page may be.
+    const S = { u: -1, d: 0, P: 3.4, D: (V * 3.4) / 2.5, open: 0, step: 4.5, fly: 3.6, way: null, go: null, from: 0, calm: false, still: null, horizon: 390, fade: 1 },
       swing = Array.from({ length: 18 }, (_, i) => ({ a: 0.03 * Math.sin(i * 2.1), v: 0, l: 0.235 + 0.05 * ((i * 0.618) % 1) }));
     let clock = 0,
       road = 0,
       road0 = null,
       last = 0,
-      seen = 0, // when the page last told us how far it is
       lean = 0,
       leanV = 0,
       slow = 0,
@@ -334,7 +344,7 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
       gl.drawArrays(gl.POINTS, 0, dots.length / 4);
     };
     const size = (w, h, k, f) => {
-      const m = Math.min(k, Math.sqrt(3.9e6 / (w * h))) * scale;
+      const m = Math.min(k, Math.sqrt(4.6e6 / (w * h))) * scale;
       W = canvas.width = Math.round(w * m);
       H = canvas.height = Math.round(h * m);
       F = { s: f.s * m, y: f.y * m, tall: f.tall };
@@ -350,15 +360,28 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
       if (dead) return;
       raf(loop);
       if (!ready || S.still !== null) return;
-      const dt = Math.min(0.05, Math.max(0, (n - last) / 1000 || 0));
+      const dt = Math.max(0, (n - last) / 1000 || 0);
       last = n;
-      // the page is busy now and then; between its messages the ride goes on by itself
-      if (S.u >= 0 && n - seen > 30 && S.u < S.P) S.u += dt;
-      draw(step(dt));
-      // fewer pixels for a machine that cannot keep up
-      slow = dt > 0.03 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 14 && scale > 0.5) {
-        scale *= 0.75;
+      if (S.go !== null) {
+        // even steps from picture to picture, led back to the clock a little at a time; after a real stumble at once
+        const u = S.from + (performance.timeOrigin + performance.now() - S.go) / 1000,
+          e = u - S.u - dt;
+        S.u = S.u < 0 || Math.abs(e) > 0.12 ? Math.max(0, u) : S.u + dt + e * 0.08;
+        if (S.way) {
+          const k = io(clamp((S.u - S.step) / S.fly)),
+            w = 1 - k;
+          S.d = 3 * w * w * k * S.way[1] + 3 * w * k * k * S.way[2] + k * k * k * S.way[3];
+          // out of the doors: one empty picture, and that was the ride
+          if (S.out) return;
+          S.out = S.d > 2.9;
+        }
+      }
+      draw(step(Math.min(0.1, dt)));
+      // Fewer pixels only for a machine that cannot even draw twenty-five of these a second for a while, and never so few
+      // that the picture goes soft.
+      slow = dt > 0.04 ? slow + 1 : Math.max(0, slow - 2);
+      if (slow > 24 && scale > 0.6) {
+        scale *= 0.8;
         slow = 0;
         size(...S.size);
       }
@@ -369,12 +392,7 @@ void main(){vec3 q=p.xyz;q.x+=sin(wind*.11+p.w*40.)*.22+wind*.012;q.z+=sin(wind*
         put('led', m.led, {});
         m.led.close?.();
       }
-      for (const k of ['P', 'D', 'open', 'calm', 'horizon', 'fade', 'still']) if (k in m) S[k] = m[k];
-      if ('u' in m) {
-        S.u = m.u;
-        S.d = m.d || 0;
-        seen = performance.now();
-      }
+      for (const k of ['P', 'D', 'open', 'step', 'fly', 'way', 'go', 'from', 'calm', 'horizon', 'fade', 'still']) if (k in m) S[k] = m[k];
       // a bench walks the ride to a moment and looks at it
       if (m.walk) {
         S.still = 1;

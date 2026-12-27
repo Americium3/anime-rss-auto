@@ -2,9 +2,11 @@
 // should fill, and every twig creeps towards the ones nearest to it. The blossom is modelled petal by petal, gathered
 // into clusters, and photographed once into an atlas that the thousands of clusters on the trees then share.
 import * as M from './main.js';
-import { surf, geo, Bag } from './kit.js';
-import { caster } from './light.js';
+import { surf, geo, Bag, shared, glsl } from './kit.js';
+import { AIR } from './air.js';
+import { caster, VEIL } from './light.js';
 import { WIND, blowing } from './wind.js';
+import { early, ready, job, gate } from './prep.js';
 const { THREE, scene, renderer, rnd, rr, ss, SUN, QL } = M;
 const V = (x, y, z) => new THREE.Vector3(x, y, z),
   fine = QL.name !== 'phone';
@@ -117,18 +119,20 @@ const COLS = 4,
   ROWS = 2,
   CELL = QL.name === 'phone' ? 256 : 512;
 export const atlas = (() => {
-  const t = new THREE.WebGLRenderTarget(COLS * CELL, ROWS * CELL, { count: 2, samples: 4, generateMipmaps: true });
-  t.textures.forEach((x, i) => {
-    x.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-    x.minFilter = THREE.LinearMipmapLinearFilter;
-    x.anisotropy = 4;
-  });
-  const m = new THREE.RawShaderMaterial({
-      glslVersion: '300 es',
-      side: THREE.DoubleSide,
-      vertexShader: `in vec3 position,normal,col;in mat4 instanceMatrix;uniform mat4 viewMatrix,projectionMatrix;out vec3 n,c,w;void main(){vec4 p=instanceMatrix*vec4(position,1.);n=mat3(instanceMatrix)*normal;c=col;w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
-      fragmentShader: `precision highp float;in vec3 n,c,w;layout(location=0) out vec4 A;layout(location=1) out vec4 B;void main(){vec3 q=normalize(n)*(gl_FrontFacing?1.:-1.);float d=smoothstep(-.34,.36,w.z);A=vec4(c*mix(vec3(.80,.66,.76),vec3(1.),d),1.);B=vec4(q.xy*.5+.5,d,1.);}`,
+  const T = [0, 1].map((i) => {
+      const t = new THREE.WebGLRenderTarget(COLS * CELL, ROWS * CELL, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+      t.texture.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+      return t;
     }),
+    m = ['c*mix(vec3(.80,.66,.76),vec3(1.),d)', '(normalize(n)*(gl_FrontFacing?1.:-1.)).xy*.5+.5,d'].map(
+      (what) =>
+        new THREE.RawShaderMaterial({
+          glslVersion: '300 es',
+          side: THREE.DoubleSide,
+          vertexShader: `in vec3 position,normal,col;in mat4 instanceMatrix;uniform mat4 viewMatrix,projectionMatrix;out vec3 n,c,w;void main(){vec4 p=instanceMatrix*vec4(position,1.);n=mat3(instanceMatrix)*normal;c=col;w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+          fragmentShader: `precision highp float;in vec3 n,c,w;out vec4 o;void main(){float d=smoothstep(-.34,.36,w.z);o=vec4(${what},1.);}`,
+        }),
+    ),
     S = new THREE.Scene(),
     cam = new THREE.OrthographicCamera(-COLS / 2, COLS / 2, ROWS / 2, -ROWS / 2, 0, 4),
     kinds = [flower({ seed: 1, open: 0.2 }), flower({ seed: 2, open: 0.45 }), flower({ seed: 3, open: 0.75, stamens: 8 }), bud()],
@@ -166,7 +170,7 @@ export const atlas = (() => {
     }
   }
   kinds.forEach((g, i) => {
-    const q = new THREE.InstancedMesh(g, m, put[i].length);
+    const q = new THREE.InstancedMesh(g, m[0], put[i].length);
     put[i].forEach((x, j) => q.setMatrixAt(j, x));
     q.frustumCulled = false;
     S.add(q);
@@ -175,7 +179,7 @@ export const atlas = (() => {
     // stalks from the twig to every flower
     const g = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
     g.setAttribute('col', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [0.52, 0.34, 0.24]).flat(), 3));
-    const q = new THREE.InstancedMesh(g, m, stalks.length);
+    const q = new THREE.InstancedMesh(g, m[0], stalks.length);
     stalks.forEach(([a, b], j) => {
       const d = b.clone().sub(a);
       o.position.copy(a).add(b).multiplyScalar(0.5);
@@ -187,17 +191,26 @@ export const atlas = (() => {
     q.frustumCulled = false;
     S.add(q);
   }
-  const col = renderer.getClearColor(new THREE.Color()).clone(),
-    al = renderer.getClearAlpha();
-  // what the edge pixels bleed into when the picture is made smaller is blossom as well
-  renderer.setClearColor(new THREE.Color(0.95, 0.62, 0.74), 0);
-  renderer.setRenderTarget(t);
-  renderer.clear();
-  renderer.render(S, cam);
-  renderer.setRenderTarget(null);
-  renderer.setClearColor(col, al);
-  m.dispose();
-  return { a: t.textures[0], b: t.textures[1] };
+  const wear = (i) => S.children.forEach((q) => (q.material = m[i])),
+    want = m.map((_, i) => (wear(i), early(S, cam, T[i]))).flat();
+  job('blossom', async () => {
+    await ready(want);
+    const col = renderer.getClearColor(new THREE.Color()).clone(),
+      al = renderer.getClearAlpha();
+    for (let i = 0; i < 2; i++) {
+      wear(i);
+      // what the edge pixels bleed into when the picture is made smaller is blossom as well
+      renderer.setClearColor(new THREE.Color(0.95, 0.62, 0.74), 0);
+      renderer.setRenderTarget(T[i]);
+      renderer.clear();
+      renderer.render(S, cam);
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(col, al);
+      m[i].dispose();
+      await gate();
+    }
+  });
+  return { a: T[0].texture, b: T[1].texture };
 })();
 
 // ---------------------------------------------------------------- blossom on the tree
@@ -208,15 +221,15 @@ export const blossom = new THREE.ShaderMaterial({
     ...blowing,
     A: { value: atlas.a },
     B: { value: atlas.b },
-    fc: { value: scene.fog.color },
-    fr: { value: new THREE.Vector2(scene.fog.near, scene.fog.far) },
+    uGI: shared.uGI,
+    uVeil: shared.uVeil,
   },
-  vertexShader: `attribute vec4 a,b;attribute vec3 n;varying vec2 u,cs;varying vec3 N;varying float ao,dz,sd,vs;${WIND}
-    void main(){vec4 w=modelMatrix*vec4(a.xyz,1.);vs=b.w;
+  vertexShader: `attribute vec4 a,b;attribute vec3 n;varying vec2 u,cs;varying vec3 N;varying float ao,dz,sd,vs;varying vec3 gU,gD;${WIND}${glsl.bounce}${VEIL}
+    void main(){vec4 w=modelMatrix*vec4(a.xyz,1.);vs=b.w*veil(w.xz);around(w.xyz);gU=falls(vec3(0.,1.,0.));gD=falls(vec3(0.,-1.,0.));
       w.xyz+=wind(w.xyz,.055);vec4 v=viewMatrix*w;float r=b.x+.10*sin(t*1.6+a.x*3.),s=sin(r),c=cos(r),k=a.w*length(modelMatrix[0].xyz);cs=vec2(c,s);
       vec2 q=mat2(c,s,-s,c)*position.xy;v.xy+=q*k;v.z+=k*.62*(1.-dot(q,q)*1.6);
       u=(uv+vec2(mod(b.y,${COLS}.),floor(b.y/${COLS}.)))/vec2(${COLS}.,${ROWS}.);N=normalize(mat3(modelMatrix)*n+vec3(q,0.)*.9);ao=b.z;sd=fract(a.x*7.13+a.z*3.71);dz=-v.z;gl_Position=projectionMatrix*v;}`,
-  fragmentShader: `varying vec2 u,cs;varying vec3 N;varying float ao,dz,sd,vs;uniform sampler2D A,B;uniform vec3 fc;uniform vec2 fr;${CUT}
+  fragmentShader: `varying vec2 u,cs;varying vec3 N;varying float ao,dz,sd,vs;varying vec3 gU,gD;uniform sampler2D A,B;${AIR}${CUT}
     const vec3 S=vec3(${SUN.toArray()
       .map((v) => v.toFixed(4))
       .join()});
@@ -224,11 +237,11 @@ export const blossom = new THREE.ShaderMaterial({
       vec2 q=b.xy*2.-1.;q=mat2(cs.x,cs.y,-cs.y,cs.x)*q;vec3 n=normalize(N*1.15+vec3(q,sqrt(max(0.,1.-dot(q,q))))*.85);
       float l=dot(n,S),in_=mix(.66,1.,b.z)*mix(.50,1.,ao);vec3 k=c.rgb*(.95+.10*sd);
       vec3 o=k*vec3(1.30,1.16,1.05)*smoothstep(-.25,.95,l)*vs*mix(.82,1.,b.z)
-        // the sky fills the shade with violet, the sunny ground a little warmth from below
-        +k*vec3(.50,.455,.72)*(.66+.34*n.y)*in_+k*vec3(.30,.22,.20)*max(0.,-n.y)*in_
+        // the sky fills the shade from above, the sunny ground from below
+        +k*mix(gD,gU,.5+.5*n.y)*vec3(1.02,.86,.94)*in_
         // petals let light through, and it comes out pinker
         +k*vec3(.50,.22,.33)*(.25+.75*vs)*(1.-smoothstep(-.7,.6,l))*in_;
-      gl_FragColor=vec4(mix(o,fc,smoothstep(fr.x,fr.y,dz)),al);}`,
+      gl_FragColor=vec4(air(o,dz),al);}`,
 });
 export const quads = (list, mat) => {
   const g = new THREE.InstancedBufferGeometry(),
@@ -250,6 +263,7 @@ export const quads = (list, mat) => {
   g.setAttribute('n', new THREE.InstancedBufferAttribute(N, 3));
   const q = new THREE.Mesh(g, mat);
   q.frustumCulled = false;
+  q.userData.reach = (i) => [0, A[i * 4 + 3] * 0.72 + 0.2];
   return q;
 };
 

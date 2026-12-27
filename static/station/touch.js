@@ -202,9 +202,9 @@ tick.push((t) => {
   for (const h of hot) {
     if (h.leaf?.sheen > 0) h.leaf.sheen = h.leaf.sheen + dt / 0.75 < 1 ? h.leaf.sheen + dt / 0.75 : 0;
     const on = h === over || (named != null && h.key === 'show' && h.show === named);
-    h.lift += ((on ? 1 : 0) - h.lift) * 0.16;
-    h.pick += ((h.picked ? 1 : 0) - h.pick) * 0.1;
-    h.push *= 0.86;
+    h.lift += ((on ? 1 : 0) - h.lift) * M.ease(0.16);
+    h.pick += ((h.picked ? 1 : 0) - h.pick) * M.ease(0.1);
+    h.push *= 1 - M.ease(0.14);
     if (h.caps) {
       for (const c of h.caps) {
         const own = !c.side || c.side === half,
