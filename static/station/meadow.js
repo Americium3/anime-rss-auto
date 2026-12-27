@@ -632,7 +632,7 @@ const long = (x, z) => ss(0.35, 0.75, lump(x, z, 0.75, 1)) * 0.6 + ss(0.3, 0.8, 
       z = -D,
       c = turf(x, z);
     if (!seen(x, z) || c < 0.5 || rnd() > 0.35 + 0.65 * lump(x, z, 0.32, 5)) continue;
-    list.push([x, ground(x, z) - 0.03, z, rr(1.9, 3) * (0.7 + D / 90), rr(0.7, 1.1), rnd() * 0.75, 0.85]);
+    list.push([x, ground(x, z) - 0.03, z, rr(1.7, 2.6) * (0.7 + D / 110), rr(0.42, 0.72), rnd() * 0.75, 0.85]);
   }
   put(tuft(8, 0.11, [0.13, 0.31], { bend: [0.4, 1.5], w: [0.004, 0.008], n: 2 }).geo(), list, 0);
 }
