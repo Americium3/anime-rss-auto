@@ -1,0 +1,64 @@
+html.embedded,html.embedded body{background:transparent}
+#views{max-width:100%;flex-wrap:wrap}
+#views .brand{font-size:1.26rem}
+#views .brand img{height:2rem}
+#detail{min-height:12rem}
+#cardsheet.vacant .leaf{overflow:auto}
+#detail h3{font-size:2.1rem}
+#detail p{margin:.7rem 0;line-height:1.45}
+#detail .foot{flex-wrap:wrap}
+#detail .foot span{font-size:.97rem;max-width:100%;text-align:left}
+#detail .field{display:block;margin:.8rem 0}
+#detail input,#detail select,#detail textarea{font:1rem var(--hand);border:1px solid #7c9dbc;padding:.38rem .45rem;border-radius:.28rem;background:#fff;color:var(--navy);max-width:100%;accent-color:var(--sky-lo)}
+#detail input[type=checkbox]{width:1.1rem;height:1.1rem;vertical-align:middle}
+#detail textarea{width:100%;resize:vertical;margin-top:.5rem}
+#detail input[type=number]{width:4.3rem}
+#detail .match{flex-wrap:wrap;gap:.45rem}
+#detail .match .ref{text-align:left;overflow-wrap:anywhere}
+#detail .match label{display:grid;gap:.2rem}
+#detail .match select{max-width:11rem}
+#detail .band{margin:1.6rem 0}
+#detail .grid{grid-template-columns:9rem repeat(var(--cols),minmax(0,1fr));grid-template-rows:1.75rem;grid-auto-rows:3.25rem;gap:.19rem}
+#detail .grid .pointer{min-width:0}
+#detail .grid .pointer .ref{margin:0;font-size:.94rem}
+#detail .grid .pointer strong{overflow:hidden;text-overflow:ellipsis;max-width:5.5rem}
+#detail .watch{width:100%;font-size:1.02rem}
+#detail .watch i{flex:none}
+#detail .watch small{font-size:.84rem}
+#detail .grid .col:before{height:100vh}
+#detail .flap{position:relative;min-width:0;font-size:1.04rem}
+#detail .flap.selected{outline:.13rem solid var(--deep);outline-offset:.05rem}
+#detail .flap.selected:after{display:none}
+#detail button:disabled{cursor:default;opacity:.6}
+#detail .matrix{display:block;min-height:0;margin-top:.35rem}
+#detail .trace{min-height:1.8rem}
+#detail .mh{flex-wrap:wrap;gap:.2rem .56rem}
+#detail .ref{text-decoration:underline;text-underline-offset:.16rem}
+#detail .issue{color:#ad3153}
+#note{white-space:normal;width:max-content;max-width:95%;text-align:center;z-index:10}
+#cardsheet .cover:empty{background:url(../station/art/still.webp) center/cover}
+#detail .source-note{margin:.2rem 0;font-size:.93rem}
+@media(max-width:700px){
+ #detail .grid{grid-template-columns:6.3rem repeat(var(--cols),minmax(0,1fr));gap:.1rem}
+ #detail .watch small{display:none}
+ #detail .flap,#detail .grid .col{font-size:.89rem}
+ #detail .grid .pointer .ref{font-size:.82rem}
+ #detail h3{font-size:1.65rem}
+ #detail .matrix{padding:.7rem}
+ #views .brand{display:none}
+ #detail .match select{max-width:8rem}
+ #note{bottom:0;top:auto}
+}
+@media(max-width:360px){#detail .grid{grid-template-columns:5rem repeat(var(--cols),minmax(0,1fr))}}
+
+
+#cardsheet .cover.bare{border-image:none;background:url(../station/art/still.webp) center/cover}
+#cardsheet.vacant .card-body{margin:0;padding:.25rem .75rem .6rem;overflow:visible}
+#cardsheet.vacant .leaf{overflow-x:hidden}
+#detail .match.range{display:grid;grid-template-columns:minmax(0,1fr) 4.3rem minmax(0,1fr) 4.3rem 4.3rem 1.25rem}
+#detail .match.range label{min-width:0}
+#detail .match.range select{max-width:100%;min-width:0}
+@media(max-width:620px){#detail .match.range{grid-template-columns:minmax(0,1fr) 4.4rem 4.4rem}
+#detail .match.range label:nth-child(3){grid-row:2;grid-column:1}
+#detail .match.range label:nth-child(4){grid-row:2;grid-column:2}
+#detail .match.range label:nth-child(5){grid-column:3;grid-row:1}}

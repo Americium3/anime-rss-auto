@@ -37,6 +37,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import anime_rss as core
+import episode_maps as maps
+import map_api
 
 ROOT = Path(__file__).parent
 HOST = str(core.CONFIG.get("webui_host", "127.0.0.1"))
@@ -729,6 +731,9 @@ def api_overview():
     grace = core.load_grace()
     no_mikan = _no_mikan_ids()
     manual_sources = _manual_sources(torrents)
+    catalog = maps.load()
+    routed = maps.progress(core, torrents, catalog)
+    mapped_ids = maps.ids(catalog)[0]
 
     # rule name -> bgm id (mikan page fetches are cached across polls)
     rule_of: dict[int, tuple[str, dict]] = {}
@@ -797,6 +802,9 @@ def api_overview():
             # A movie or season pack taken once: its rule and feed were removed
             # on purpose (retire_one_shot_rules) and the release is in qB.
             entry["status"] = "taken"
+        if s["bgm_id"] in mapped_ids:
+            entry.update(status="subscribed", no_mikan=False, rule=None, mapped=True,
+                         torrents=list(routed.get(s["bgm_id"], {}).values()))
         g = grace.get(str(s["bgm_id"]))
         if g is not None and entry["status"] not in ("subscribed", "taken"):
             entry["status"] = "grace"
@@ -844,7 +852,7 @@ def _no_mikan_ids() -> set[int]:
     the state stayed and the cure disappeared. The cards read this instead.
     """
     try:
-        return {int(e["bgm_id"]) for e in core.load_unresolved() if e.get("bgm_id")}
+        return {int(e["bgm_id"]) for e in core.load_unresolved() if e.get("bgm_id")} - maps.ids()[0]
     except Exception:  # noqa: BLE001
         return set()
 
@@ -1178,6 +1186,9 @@ def api_progress():
             manual_of.setdefault(int(v["bgm_id"]), []).append(t)
 
     shows: dict[str, dict] = {}
+    catalog = maps.load()
+    routed = maps.progress(core, torrents, catalog)
+    mapped_ids = maps.ids(catalog)[0]
     for bid in watching:
         hit = _progress.get(bid)
         only_ep = hit["eps"][0]["ep"] if hit and len(hit["eps"]) == 1 else None
@@ -1199,6 +1210,8 @@ def api_progress():
                 if fep is not None and fep not in have:
                     have[fep] = {"progress": round(float(f.get("progress", 0)), 4),
                                  "seeding": seeding}
+        if bid in mapped_ids:
+            have = routed.get(bid, {})
         if not hit:
             # Nothing known about the episodes yet — still report the download
             # side, which needs no bgm call, so the card has something true to
@@ -1208,7 +1221,8 @@ def api_progress():
                                "watched": 0, "ready": 0, "depth": 0,
                                "missing": 0, "fetching": 0}
             continue
-        have = _renumber_by_sort(have, hit["eps"], today)
+        if bid not in mapped_ids:
+            have = _renumber_by_sort(have, hit["eps"], today)
         eps = []
         aired = watched = downloaded = ready = missing = fetching = 0
         for e in hit["eps"]:
@@ -1907,6 +1921,14 @@ def cover(size: int, path: str):
 # Brand assets (the favicon family + the web manifest) live on disk, so the browser tab, a pinned taskbar tile and an installed PWA all
 # resolve the one canonical mark. Mounted last — a mount shadows every route
 # that would otherwise match beneath its prefix.
+def _invalidate_collections():
+    with _reads_lock:
+        user = str(core.CONFIG.get("bgm_user"))
+        for key in ("collections:", "watching:"):
+            _reads.pop(key + user, None)
+
+
+map_api.install(app, core, mikan_subgroups_named, _invalidate_collections)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 

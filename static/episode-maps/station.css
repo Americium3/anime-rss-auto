@@ -1,0 +1,116 @@
+@font-face { font-family: Mashan; src: url("../fonts/mashan.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: Wenkai; src: url("../fonts/wenkai.woff2") format("woff2"); font-display: block; }
+/* the brush writes a 4 like a 9, so figures in a heading are set in the other hand, as they are on the signs */
+@font-face { font-family: Digits; src: url("../fonts/wenkai.woff2") format("woff2"); font-display: block; unicode-range: U+30-39; }
+/* rare and traditional characters; fetched only when one is on the page */
+@font-face { font-family: WenkaiRest; src: url("../fonts/wenkai-rest.woff2") format("woff2"); font-display: block; }
+
+:root {
+  /* what a phone's notch and home bar take away; the station reads these too */
+  --in-t: env(safe-area-inset-top, 0px); --in-r: env(safe-area-inset-right, 0px); --in-b: env(safe-area-inset-bottom, 0px); --in-l: env(safe-area-inset-left, 0px);
+  --ui: 1;
+  --navy: #17305e; --ink: #24406f; --mute: #566b90;
+  --sky: #2f9fe6; --sky-lo: #1670b0; --sky-pale: #e4f4ff; --sky-line: #c6def2;
+  --pink: #ff7fab; --deep: #d92f6c; --pink-pale: #ffe6ef;
+  --paper: #fdfdfb; --steel: #dfe7f0; --good: #1f8f6a; --bad: #c9303f;
+  --brush: Digits, Mashan, Wenkai, WenkaiRest, cursive;
+  --hand: Wenkai, WenkaiRest, "Microsoft YaHei UI", sans-serif;
+  --glass-blur: 6px;
+  --spring: cubic-bezier(.2, 1.32, .36, 1);
+  --out: cubic-bezier(.2, .8, .2, 1);
+  /* a heavy thing coming to rest: it gives a little, once */
+  --heft: cubic-bezier(.22, 1.12, .42, 1);
+  /* one five-petalled blossom, used as a mask wherever a mark is wanted */
+  --blossom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Cg id='a'%3E%3Cpath id='p' d='M0 0C-30-14-28-40-8-47L0-40L8-47C28-40 30-14 0 0Z'/%3E%3Cuse href='%23p' transform='rotate(72)'/%3E%3Cuse href='%23p' transform='rotate(144)'/%3E%3Cuse href='%23p' transform='rotate(216)'/%3E%3Cuse href='%23p' transform='rotate(288)'/%3E%3C/g%3E%3C/svg%3E");
+}
+html { font-size: max(13.5px, calc(min(100vh / 900, 100vw / 1440) * 16 * var(--ui))); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd0ff; }
+body { font-family: var(--hand); color: var(--ink); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+h2, h3, h4, p, ol { margin: 0; padding: 0; font-weight: inherit; }
+:focus-visible { outline: .19rem solid var(--pink); outline-offset: .16rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.warn { color: var(--bad); }
+::selection { background: #ffc3d8; }
+* { scrollbar-width: thin; scrollbar-color: #9fb2c9 transparent; }
+/* a turned steel bar where the browser lets us draw one */
+@supports selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: .8rem; height: .8rem; } ::-webkit-scrollbar-corner { background: none; }
+  ::-webkit-scrollbar-thumb { border: .14rem solid transparent; border-radius: .4rem; background: linear-gradient(90deg, #9aaabd, #f6f9fc 38%, #cfd9e4 62%, #8697ac) padding-box; box-shadow: inset 0 0 0 .04rem #7788a0; }
+  ::-webkit-scrollbar-thumb:horizontal { background-image: linear-gradient(#9aaabd, #f6f9fc 38%, #cfd9e4 62%, #8697ac); }
+}
+
+:root { --s_12: .12rem; --s_2: .2rem; --s_22: .22rem; --s_25: .25rem; --s_3: .3rem; --s_35: .35rem; --s_39: .39rem; --s_4: .4rem; --s_45: .45rem; --s_55: .55rem; --s_6: .6rem; --s_72: .72rem; --s1: 1rem; --s1_1: 1.1rem; --s1_2: 1.2rem; --s1_3: 1.3rem; --s1_4: 1.4rem; --s1_5: 1.5rem; --s1_6: 1.6rem; --s1_7: 1.7rem; --s1_8: 1.8rem; --s1_9: 1.9rem; --s2: 2rem; --s2_2: 2.2rem; --s2_4: 2.4rem; --s2_6: 2.6rem; }
+@supports (width: round(1rem, 1px)) { :root { --s_12: round(.12rem, 1px); --s_2: round(.2rem, 1px); --s_22: round(.22rem, 1px); --s_25: round(.25rem, 1px); --s_3: round(.3rem, 1px); --s_35: round(.35rem, 1px); --s_39: round(.39rem, 1px); --s_4: round(.4rem, 1px); --s_45: round(.45rem, 1px); --s_55: round(.55rem, 1px); --s_6: round(.6rem, 1px); --s_72: round(.72rem, 1px); --s1: round(1rem, 1px); --s1_1: round(1.1rem, 1px); --s1_2: round(1.2rem, 1px); --s1_3: round(1.3rem, 1px); --s1_4: round(1.4rem, 1px); --s1_5: round(1.5rem, 1px); --s1_6: round(1.6rem, 1px); --s1_7: round(1.7rem, 1px); --s1_8: round(1.8rem, 1px); --s1_9: round(1.9rem, 1px); --s2: round(2rem, 1px); --s2_2: round(2.2rem, 1px); --s2_4: round(2.4rem, 1px); --s2_6: round(2.6rem, 1px); } #cardsheet .card { --rim: round(calc(3.4rem * var(--k)), 1px); } }
+/* What lies on a whole board, frame and all: the light of the place, and the shadow of a branch in blossom that the
+   wind moves. Only that shadow moves, as a layer of its own, so nothing has to be drawn again for it. */
+.air { position: absolute; inset: 0; z-index: 4; overflow: hidden; border-radius: .8rem; pointer-events: none; }
+.air > b { position: absolute; left: -6rem; top: -7rem; width: 84rem; height: 60rem; opacity: .13; background: url("../station/art/ui/bough.webp") 0 0 / 100% 100% no-repeat; transform-origin: 0 0; will-change: transform; animation: bough 9s ease-in-out infinite alternate; }
+@keyframes bough { 0% { transform: translate(0, 0) rotate(-.6deg); } 22% { transform: translate(.7rem, .5rem) rotate(.5deg); } 41% { transform: translate(.3rem, .1rem) rotate(-.1deg); } 68% { transform: translate(1.5rem, 1rem) rotate(1.1deg); } 82% { transform: translate(1.1rem, .8rem) rotate(.7deg); } 100% { transform: translate(1.9rem, 1.2rem) rotate(1.5deg); } }
+/* enamel: the sky lies in the glaze from above, the sun side is lighter, the frame keeps a little light off the edge */
+.glaze { position: absolute; z-index: -1; pointer-events: none; inset: 1.05rem; border-radius: .3rem; background: url("../station/art/ui/peel.webp") 0 0 / 7rem, radial-gradient(58% 70% at 26% 20%, rgb(255 255 255 / .8), rgb(255 255 255 / 0)), linear-gradient(176deg, rgb(112 172 230 / .17), rgb(160 196 228 / .09) 34%, rgb(176 192 206 / .06) 70%, rgb(140 152 158 / .11)); box-shadow: inset .1rem .3rem .9rem rgb(30 58 104 / .17), inset 0 0 .16rem rgb(30 58 104 / .20); }
+/* the poster case: a pane that gives back the sky and the trees across the line */
+.card > .air { border-radius: calc(1.15rem * var(--k)); }
+.card > .air::before { content: ""; position: absolute; inset: calc(1.56rem * var(--k)); background: url("../station/art/ui/glass.webp") 0 0 / 100% 100%; box-shadow: inset 0 0 0 .05rem rgb(255 255 255 / .5), inset .1rem .3rem 1.4rem rgb(30 58 104 / .12); }
+.panel { position: fixed; z-index: 30; visibility: hidden; transition: visibility 0s .45s; }
+.panel[data-open="1"] { visibility: visible; transition: none; }
+/* the pink push button that puts a panel away */
+.shut { position: absolute; z-index: 5; top: -1.1rem; right: -1.1rem; width: 3.2rem; height: 3.2rem; border-radius: 50%; color: transparent; font-size: 0; }
+.shut::before { content: ""; position: absolute; inset: -.4rem; background: url("../station/art/ui/shut.webp") center / contain no-repeat; transition: filter .15s; }
+.shut:hover::before { filter: brightness(1.08) saturate(1.1); } .shut:active::before { background-image: url("../station/art/ui/shut-down.webp"); }
+
+/* a strip of blue enamel with the pink plate at its middle */
+.band { position: relative; height: .8rem; border-image: url("../station/art/ui/track-done.webp") 18 0 fill / var(--s_72) 0 / var(--s_72) 0; }
+.band > * { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; font: normal 1.05rem/1.9rem var(--hand); min-width: 4rem; height: 1.9rem; padding: 0 .9rem; text-align: center; white-space: nowrap; border-image: url("../station/art/ui/plate-tag.webp") 44 fill / var(--s1_1) / var(--s_4); }
+.band > button { transition: filter .15s; } .band > button:hover { filter: brightness(1.1); } .band > button:active { transform: translate(-50%, -46%); }
+
+/* keys: enamel in a steel surround; pressed, they go down into it */
+.btn { display: inline-block; font: 1.14rem/1 var(--hand); color: #fff; padding: .74rem 1.25rem; white-space: nowrap; border-image: url("../station/art/ui/key-blue.webp") 68 fill / var(--s1_7) / var(--s_55); transition: filter .15s; }
+.btn:hover { filter: brightness(1.07); }
+.btn:active { border-image-source: url("../station/art/ui/key-blue-down.webp"); padding-top: .8rem; padding-bottom: .68rem; filter: brightness(.95); }
+.btn:disabled { filter: grayscale(.7) opacity(.6); pointer-events: none; }
+.btn.ghost { color: var(--navy); border-image-source: url("../station/art/ui/key-white.webp"); } .btn.ghost:active { border-image-source: url("../station/art/ui/key-white-down.webp"); }
+.btn.danger { border-image-source: url("../station/art/ui/key-red.webp"); } .btn.danger:active { border-image-source: url("../station/art/ui/key-red-down.webp"); }
+.btn.rate { border-image-source: url("../station/art/ui/key-pink.webp"); } .btn.rate:active { border-image-source: url("../station/art/ui/key-pink-down.webp"); }
+.btn.small { font-size: 1.04rem; padding: .66rem 1.05rem; } .btn.small:active { padding-top: .72rem; padding-bottom: .6rem; }
+.seg { display: inline-flex; gap: .1rem; padding: .42rem; border-image: url("../station/art/ui/trough.webp") 60 fill / var(--s1_5) / var(--s_25); }
+.seg button, .fchip { font: 1.08rem/1 var(--hand); padding: .62rem .95rem; color: var(--navy); border-image: url("../station/art/ui/tab-off.webp") 52 fill / var(--s1_3) / var(--s_22); transition: filter .15s; }
+.seg button:hover, .fchip:hover { filter: brightness(1.05); }
+.seg button[aria-pressed="true"], .fchip.active { color: #fff; border-image-source: url("../station/art/ui/tab-on.webp"); } .seg button:active, .fchip:active { filter: brightness(.93); }
+.ticket { position: relative; display: grid; place-items: center; padding: .55rem 1.5rem; min-width: 7.6rem; font: 1.55rem/1.15 var(--brush); color: var(--navy); background: url("../station/art/ui/fibre.webp") 0 0 / 14rem, repeating-radial-gradient(circle at 50% -60%, #9ad4f680 0 .06rem, #0000 .06rem .42rem), linear-gradient(170deg, #e8f6ff, #d3ecfb); -webkit-mask: radial-gradient(circle .5rem at 0 50%, #0000 98%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle .5rem at 100% 50%, #0000 98%, #000) 100% 0 / 51% 100% no-repeat; mask: radial-gradient(circle .5rem at 0 50%, #0000 98%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle .5rem at 100% 50%, #0000 98%, #000) 100% 0 / 51% 100% no-repeat; transition: transform .3s var(--spring); }
+.ticket::after { content: ""; position: absolute; inset: .34rem .8rem; border: .11rem solid currentColor; opacity: .75; }
+.ticket:hover { transform: translateY(-.25rem) rotate(-2deg); }
+.ticket.mikan { color: #7d420e; background: url("../station/art/ui/fibre.webp") 0 0 / 14rem, repeating-radial-gradient(circle at 50% -60%, #ffd98a90 0 .06rem, #0000 .06rem .42rem), linear-gradient(170deg, #fff6df, #fbe9c2); }
+.ticket.mikan:hover { transform: translateY(-.25rem) rotate(2deg); }
+.links, .show-links { filter: drop-shadow(.1rem .16rem .1rem rgb(28 44 82 / .34)); }
+#cardsheet { --room: 9rem; left: 50%; top: 50%; width: min(73rem, 100vw - 3rem); transform: translate(-50%, max(2.5rem - 50dvh, min(var(--tall, 100%) / -2, 50dvh - 2.5rem - max(100%, var(--tall, 0px) + var(--room))))); }
+#cardsheet .rise { position: relative; transform: translateY(120vh) rotate(1.2deg); transition: transform .42s cubic-bezier(.5, 0, .8, .4); }
+#cardsheet[data-open="1"] .rise { transform: none; transition: transform .78s var(--heft); }
+#cardsheet .rise::before, #cardsheet .rise::after { content: ""; position: absolute; top: -1.9rem; height: 160vh; width: 2.6rem; border: 0 solid transparent; border-image: url("../station/art/ui/post.webp") 64 0 8 0 fill / var(--s1_6) 0 var(--s_2) 0; }
+#cardsheet .rise::before { left: 8%; } #cardsheet .rise::after { right: 8%; }
+#cardsheet .card { --k: 1; z-index: 1; border-radius: calc(1.15rem * var(--k)); box-shadow: 1rem 1.6rem 2.8rem rgb(12 34 74 / .38); display: flex; padding: 3rem 2.9rem 2.6rem 3.1rem; max-height: calc(100vh - 5rem); border-image: url("../station/art/ui/case.webp") 136 fill / var(--rim, calc(3.4rem * var(--k))); }
+#cardsheet .leaf { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: 21rem minmax(0, 1fr); gap: 0 2.4rem; }
+#cardsheet .side { position: relative; align-self: start; }
+/* the poster hangs from two pins */
+#cardsheet .cover { height: 29.6rem; padding: .5rem; border-image: url("../station/art/ui/sheet.webp") 96 fill / var(--s2_4) / var(--s1); }
+#cardsheet .cover img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; display: block; }
+#cardsheet .side::before, #cardsheet .side::after { content: ""; position: absolute; z-index: 1; top: -.75rem; width: 2.4rem; height: 2.4rem; background: url("../station/art/ui/pin-blue.webp") center / contain no-repeat; pointer-events: none; }
+#cardsheet .side::before { left: .1rem; } #cardsheet .side::after { right: -.55rem; background-image: url("../station/art/ui/pin-pink.webp"); }
+#cardsheet .links { display: flex; gap: .8rem; margin-top: 1.2rem; }
+#cardsheet .links .ticket { flex: 1; padding: .8rem 1rem; min-width: 0; }
+.card-body { min-width: 0; overflow: auto; margin: 0 -.6rem -.4rem; padding: 0 1rem .6rem .6rem; }
+.card-body > * { animation: settle .5s var(--out) backwards; animation-delay: calc(.14s + var(--n, 0) * .045s); }
+.steady .card-body > * { animation: none; }
+@keyframes settle { from { opacity: 0; transform: translateY(1.1rem); } }
+.card-body > :nth-child(2) { --n: 1; } .card-body > :nth-child(3) { --n: 2; } .card-body > :nth-child(4) { --n: 3; } .card-body > :nth-child(5) { --n: 4; } .card-body > :nth-child(6) { --n: 5; } .card-body > :nth-child(n+7) { --n: 6; }
+.card h3 { font: 3.3rem/1.12 var(--brush); color: var(--navy); overflow-wrap: anywhere; }
+.card h3.long { font-size: 2.35rem; } .card h3.hand, .stitle.hand, .hand { font-family: var(--hand); }
+.card .jp { font-size: 1.12rem; color: var(--mute); margin-top: .2rem; }
+.card .band { margin: 1.3rem 0 1.4rem; }
+.sched-toggle { display: flex; align-items: center; gap: .6rem; margin-left: auto; } .sched-toggle .track { width: 3.6rem; height: 2rem; position: relative; } .sched-toggle .track::before { content: ""; position: absolute; inset: -.4rem; background: url("../station/art/ui/switch.webp") center / 100% 100%; } .sched-toggle.on .track::before { background-image: url("../station/art/ui/switch-on.webp"); }
+.sched-toggle .knob { position: absolute; left: -.1rem; top: -.1rem; width: 2.4rem; height: 2.4rem; background: url("../station/art/ui/ball.webp") center / contain no-repeat; transition: left .3s var(--spring); } .sched-toggle.on .knob { left: 1.5rem; }
