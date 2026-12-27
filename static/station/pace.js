@@ -28,7 +28,8 @@ export const pace = (R, { quick, sharp, calm }) => {
     hold = 0, // seconds until it may try to be quicker
     patience = 4,
     rich = 0,
-    poor = 0;
+    poor = 0,
+    limp = 0;
   for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchmove']) addEventListener(e, () => (touched = performance.now()), { passive: true, capture: true });
   const floor = (now) => {
     if (!window.__settled) return 1;
@@ -47,7 +48,10 @@ export const pace = (R, { quick, sharp, calm }) => {
     // hardly any turns at all: the browser has put the page to sleep, and that says nothing about the machine
     if (s > 2.5 || few < 4) return;
     hold -= s;
-    if (bad > 0.15) {
+    // one late picture in twenty is nothing once, but second after second it is a limp
+    limp = bad > 0.04 ? limp + 1 : 0;
+    if (bad > 0.15 || limp > 2) {
+      limp = 0;
       rich = 0;
       if (load < most && (quick || load * period < 18)) {
         load++;
