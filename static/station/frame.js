@@ -78,6 +78,11 @@ window.__lens = lens;
 // how far it is, for the line on the display over the door of the train
 const tell = (k) => (window.__load.made = k);
 const practise = async (part) => {
+  // the signs painted by now, one after the other: all of them at once keep the card for a fifth of a second
+  while (sheet.todo.length) {
+    sheet.flush(1);
+    await gate();
+  }
   scene.updateMatrixWorld();
   await rehearse(() => {
     paint(true);
@@ -109,10 +114,6 @@ const Station = {
     while (!printed() && performance.now() - t0 < 2500) await breath(40);
     await made;
     for (const r of RIGS) r.sync();
-    while (sheet.todo.length) {
-      sheet.flush(1);
-      await gate();
-    }
     // the first words may have brought something new
     await practise(() => {});
     // the signs are up: what the train's paint and glass reflect is the finished station
