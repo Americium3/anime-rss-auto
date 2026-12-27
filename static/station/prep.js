@@ -214,9 +214,14 @@ const inside = (v, f) => {
     R.setRenderTarget(was);
   }
 };
+// a piece that kept the card much too long is worth knowing about
+const slow = (what, t) => performance.now() - t > 20 && log.push([what, Math.round(t), Math.round(performance.now() - t)]);
 export const rehearse = async (f, tell = () => {}) => {
   const V = watch(f),
     mats = new Set();
+  let few = 1,
+    sent = 0,
+    busy = performance.now();
   // ---- shaders, all of them on their way before the first is waited for
   for (const v of V) {
     const L = v.list.filter(([o, m]) => {
@@ -224,10 +229,19 @@ export const rehearse = async (f, tell = () => {}) => {
         key = m.uuid + v.scene.uuid + v.cam.layers.mask + (v.fog ? 'f' : '') + (v.t ? v.t.samples : 'x');
       return !k.has(key) && k.add(key);
     });
-    for (let i = 0; i < L.length; i += 12) {
-      const some = L.slice(i, i + 12).map(([o, m]) => (o.material === m ? o : Object.create(o, { material: { value: m } })));
-      inside(v, () => R.compile({ traverse: (g) => some.forEach(g), traverseVisible() {} }, v.cam, v.scene.isScene ? v.scene : undefined)).forEach((m) => mats.add(m));
-      await breath();
+    // One the browser has kept from last time is not translated but unpacked, on the card's own thread, and there the ride
+    // waits for it. So the next few go off when these are through; new ones answer at once and pile up as they should.
+    for (const [o, m] of L) {
+      const g = o.material === m ? o : Object.create(o, { material: { value: m } }),
+        n = R.info.programs.length;
+      inside(v, () => R.compile({ traverse: (f) => f(g), traverseVisible() {} }, v.cam, v.scene.isScene ? v.scene : undefined)).forEach((q) => mats.add(q));
+      sent += R.info.programs.length - n;
+      if (sent >= few) {
+        const ms = performance.now();
+        few = Math.min(6, Math.max(1, Math.round(few * (await more()))));
+        slow('shader ' + (m.name || m.type), ms);
+        sent = 0;
+      } else if (performance.now() - busy > 6) await breath(), (busy = performance.now());
     }
     v.new = L;
   }
@@ -273,7 +287,9 @@ export const rehearse = async (f, tell = () => {}) => {
       }
       if (port) t.viewport.copy(port);
       R.autoClear = auto;
+      const ms = performance.now();
       some = Math.min(400, Math.max(1, Math.round(some * (await more()))));
+      slow('first ' + now.map((o) => o.material.name || o.material.type).join(), ms);
       tell(0.5 + (done / all) * 0.5);
     }
   }

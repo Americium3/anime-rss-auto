@@ -3,6 +3,13 @@
 const NAMES =
   'type kit air light bounce far main lens rig seen wind water quay land line trees bough petals meadow nature stop coach train walk case enamel signs arrive touch frame';
 const names = NAMES.split(' ');
+// After the next picture, or soon anyway: behind a locked screen there are no pictures, and nobody tells the page.
+const turn = () =>
+  new Promise((r) => {
+    if (document.hidden) return setTimeout(r);
+    const t = setTimeout(r, 60);
+    requestAnimationFrame(() => setTimeout(() => (clearTimeout(t), r())));
+  });
 export const begun = (async () => {
   // fetched all at once, run one by one
   for (const n of names) {
@@ -15,6 +22,6 @@ export const begun = (async () => {
   for (const n of names) {
     await import(`./${n}.js`);
     __load.made = (0.2 * ++i) / names.length;
-    await new Promise((r) => (document.hidden ? setTimeout(r) : requestAnimationFrame(() => setTimeout(r))));
+    await turn();
   }
 })();

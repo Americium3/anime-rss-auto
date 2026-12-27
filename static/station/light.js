@@ -91,7 +91,7 @@ export const sunSetup = (renderer, ql) => {
   #define TAPS 6
   #endif
   float soft(highp sampler2DShadow s,vec3 c,float k){
-    float o=0.;for(int i=0;i<TAPS;i++){float r=sqrt((float(i)+.5)/float(TAPS)),t=float(i)*2.3999632+.4;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*k*1.5,c.z));}return o/float(TAPS);}
+    float o=0.;for(int i=0;i<TAPS;i++){float r=sqrt((float(i)+.5)/float(TAPS)),t=float(i)*2.3999632+.4;o+=textureLod(s,vec3(c.xy+vec2(cos(t),sin(t))*r*k*1.5,c.z),0.);}return o/float(TAPS);}
   float bare(vec3 p,vec3 n){if(dot(n,SUND)<-.02)return 0.;${WALK((m, k, t) => `soft(sh${m},c,shK.${k}*shK.${t})`, '.006')}}
   float sunlit(vec3 p,vec3 n){return bare(p,n)*veil(p.xz);}`;
   glsl.sun = `${glsl.look}uniform vec4 uAOk;uniform highp sampler2D uSM;
@@ -114,7 +114,7 @@ export const sunSetup = (renderer, ql) => {
     for(int i=0;i<5;i++){float r=sqrt((float(i)+j)/5.),t=float(i)*2.3999632+a,b=textureLod(z,c.xy+vec2(cos(t),sin(t))*r*R,0.).r;if(b<c.z-.0004){d+=b;n++;}}
     if(n<.5)return 1.;
     float p=clamp((c.z-d/n)*${(FARZ - 5).toFixed(1)}*.040*w,tx*w*1.1,R),o=0.;
-    for(int i=0;i<6;i++){float r=sqrt((float(i)+j)/6.),t=float(i)*2.3999632+a+1.7;o+=texture(s,vec3(c.xy+vec2(cos(t),sin(t))*r*p,c.z));}
+    for(int i=0;i<6;i++){float r=sqrt((float(i)+j)/6.),t=float(i)*2.3999632+a+1.7;o+=textureLod(s,vec3(c.xy+vec2(cos(t),sin(t))*r*p,c.z),0.);}
     return o/6.;}
   float sunlit(vec3 p,vec3 n){${WALK((m, k, t) => `soft(sh${m},sz${m},c,shK.${k},shK.${t})`, '.012')}}`;
 };

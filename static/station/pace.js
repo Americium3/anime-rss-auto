@@ -1,7 +1,7 @@
 // How often the station is drawn. The screen may ask for a picture 174 times a second, but the graphics card also has
-// other people's work to do. Three rules: never hand it a second picture before it has finished the first; if it cannot
-// keep the pace, take every second or third turn, evenly, rather than some turns and not others; and while nobody touches
-// anything or another window has the keyboard, half or a third of the turns are plenty for petals and water.
+// other people's work to do. Three rules: never let pictures pile up in front of it; if it cannot keep the pace, take every
+// second or third turn, evenly, rather than some turns and not others; and while nobody touches anything or another window
+// has the keyboard, half or a third of the turns are plenty for petals and water.
 export const pace = (R, { quick, sharp, calm }) => {
   const gl = R.getContext(),
     DEEPEST = 34, // milliseconds between two pictures; rather fewer pixels than fewer pictures than this
@@ -10,13 +10,20 @@ export const pace = (R, { quick, sharp, calm }) => {
     g = 0,
     last = 0,
     turns = 0, // since the last picture
-    fence = null,
     waited = false,
     touched = performance.now();
   // over the last second or so
   let from = 0,
     drawn = 0,
     late = 0;
+  // The pictures the card still has in hand. On a fast screen the next is due while the last one is still on its way from
+  // here to the card and through it, and that is no sign of trouble. One that takes longer than this is.
+  const LONG = 14, // milliseconds
+    hand = [],
+    behind = () => {
+      while (hand.length && gl.getSyncParameter(hand[0].f, gl.SYNC_STATUS) !== gl.UNSIGNALED) gl.deleteSync(hand.shift().f);
+      return hand.length > 0 && performance.now() - hand[0].t > LONG;
+    };
   let load = 1, // every how many turns the card manages
     hold = 0, // seconds until it may try to be quicker
     patience = 4,
@@ -69,20 +76,19 @@ export const pace = (R, { quick, sharp, calm }) => {
       last = n;
       if (g % gaps.length === 0) period = Math.max(2, Float32Array.from(gaps).sort()[gaps.length >> 2]);
       if (++turns < Math.max(load, floor(n))) return false;
-      if (fence) {
-        if (gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.UNSIGNALED && turns < 60) {
+      if (behind()) {
+        if (turns < 60) {
           if (!waited) late++;
           waited = true;
           return false;
         }
-        gl.deleteSync(fence);
-        fence = null;
+        while (hand.length) gl.deleteSync(hand.shift().f);
       }
       return true;
     },
     drawn(n) {
       if (performance.now() - n > period * load * 0.95 && !waited) late++;
-      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      hand.push({ f: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t: performance.now() });
       gl.flush();
       waited = false;
       turns = 0;

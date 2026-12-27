@@ -5,7 +5,7 @@ import * as M from './main.js';
 import { Bag, rbox, rod, lathe, pipe, plaque, roundRect, geo, dress, shared, glsl, RIG } from './kit.js';
 import { Rig } from './rig.js';
 import { text, HAND } from './type.js';
-import { Round } from './prep.js';
+import { Round, breath } from './prep.js';
 import { AIR } from './air.js';
 const { THREE, scene, renderer, QL, tex, RX, RAIL } = M;
 
@@ -429,6 +429,8 @@ const turnTo = (map, u, v, spin = 0) => {
 const put = (b, mat, g, map, u, v, off = 0, o = {}) => b.add(mat, g, map.at(u, v, off), { ...o, q: turnTo(map, u, v, o.spin) });
 
 // ---------------------------------------------------------------- the shell
+// (it is a lot of metal: between its parts the page may do something else)
+await breath();
 const shell = new Bag(),
   small = new Bag(), // too fine for the mirror in the water
   own = { still: 1 };
@@ -616,6 +618,7 @@ for (const s of [1, -1]) {
 }
 
 // ---------------------------------------------------------------- the front
+await breath();
 const WS = soft([[1.1, 2.2], [0.985, 3.56], [-0.985, 3.56], [-1.1, 2.2]], [0.11, 0.17, 0.17, 0.11], fine ? 10 : 5),
   LAMP = (s) => shift(roundRect(0.46, 0.2, 0.095, fine ? 10 : 5), s * 0.9, 1.9),
   SIGN = frame(-0.6, 0.6, 3.235, 3.475, 0.025);
@@ -725,6 +728,7 @@ const WS = soft([[1.1, 2.2], [0.985, 3.56], [-0.985, 3.56], [-1.1, 2.2]], [0.11,
 }
 
 // ---------------------------------------------------------------- lettering
+await breath();
 // one sheet for all of it: the car's number and the small plates every railcar carries
 const letters = tex(1024, 512, (x, w, h) => {
   x.clearRect(0, 0, w, h);
@@ -818,6 +822,7 @@ plates.polygonOffsetFactor = -2;
 }
 
 // ---------------------------------------------------------------- the cab, and the room behind it
+await breath();
 const inside = new Bag();
 {
   const m = Math.PI / 2;
@@ -888,6 +893,7 @@ const inside = new Bag();
 }
 
 // ---------------------------------------------------------------- the roof
+await breath();
 {
   const grey = '#aab2bb',
     m = Math.PI / 2,
@@ -929,6 +935,7 @@ const inside = new Bag();
 }
 
 // ---------------------------------------------------------------- below the floor
+await breath();
 const below = new Bag();
 {
   const m = Math.PI / 2,
@@ -1064,6 +1071,7 @@ const below = new Bag();
 }
 
 // ---------------------------------------------------------------- doors
+await breath();
 // A leaf as it hangs on the right side, measured from the middle of the doorway; the other one is its mirror image, and
 // turned round they serve the left side.
 const leaf = (k) => {
@@ -1098,6 +1106,7 @@ const leaf = (k) => {
 };
 
 // ---------------------------------------------------------------- bogies and wheels
+await breath();
 const bogie = new Bag(),
   wheels = new Bag();
 {
@@ -1151,6 +1160,7 @@ const bogie = new Bag(),
 }
 
 // ---------------------------------------------------------------- the copies
+await breath();
 // Two cars, sixteen leaves, four bogies, eight axles, all in one rig. The far car comes first, so that it is seen through
 // the glass of the near one.
 const rig = new Rig(),
