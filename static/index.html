@@ -2808,9 +2808,9 @@ function focusSign(s) {
   const p = showProgress(s.bgm_id), r = reading(s);
   const warm = p && !p.cold && p.total;
   let stops = [], from = 1, fetchPart = 0;
-  if (warm) {
+  if (warm || (p?.cold && p.episodes?.length)) {
     // A long run shows its last thirteen episodes and folds the rest away.
-    const n = p.total, end = n <= STOPS ? n : Math.min(n, Math.max(STOPS, p.aired + 2));
+    const n = p.total || p.episodes.length, end = n <= STOPS ? n : Math.min(n, Math.max(STOPS, p.aired + 2));
     const start = Math.max(0, end - (n <= STOPS ? STOPS : STOPS - 1));
     const eps = p.episodes.slice(start, end);
     stops = eps.map(e => e.state);
@@ -3413,7 +3413,8 @@ function lastIndex(eps, ok) {
 
 function gaugeHtml(show) {
   const p = showProgress(show.bgm_id);
-  if (!p || p.cold) {
+  const local = p?.cold && p.episodes?.length;
+  if (!local && (!p || p.cold)) {
     // A gauge reading zero and a gauge that has not loaded look identical, and
     // only one of them is true — so say which this is. And a ledger that is
     // not coming at all (see ledgerStalled) gets a plain terminal line, not a
@@ -3430,7 +3431,7 @@ function gaugeHtml(show) {
       <div class="g-foot"><span class="st">${esc(t("gaugeCold"))}</span></div>
     </div>`;
   }
-  if (!p.total) {
+  if (!local && !p.total) {
     return `<div class="gauge" data-gauge="${show.bgm_id}">
       <div class="gauge-head"><span>${esc(t("gaugeHead"))}</span></div>
       <div class="g-foot"><span class="st">${esc(t("gaugeNoEps"))}</span></div>
@@ -3438,10 +3439,13 @@ function gaugeHtml(show) {
   }
   const eps = p.episodes;
   const watchI = lastIndex(eps, e => e.state === "watched");
-  const trend = gaugeTrend(p, show);
+  const trend = local ? null : gaugeTrend(p, show);
   const readCls = p.depth === 0 ? "level" : p.depth >= 4 ? "deep" : "";
   const readTxt = p.depth === 0 ? t("gaugeLevel") : t("gaugeDepth", p.depth);
 
+  const readout = local
+    ? esc(t("epReady", {done: eps.filter(e => e.progress >= 1).length, total: eps.length}))
+    : `<b title="${esc(t("gaugeReadHint"))}">${p.watched}/${p.aired}</b> ${esc(readTxt)}`;
   const cells = eps.map((e, i) =>
     `<button class="g-cell s-${e.state}" data-i="${i}" data-ep="${e.ep}"
        type="button" tabindex="-1"
@@ -3472,7 +3476,7 @@ function gaugeHtml(show) {
       data-watch="${watchI}">
     <div class="gauge-head">
       <span>${esc(t("gaugeHead"))}</span>
-      <span class="gauge-read ${readCls}"><b title="${esc(t("gaugeReadHint"))}">${p.watched}/${p.aired}</b> ${esc(readTxt)}</span>
+      <span class="gauge-read ${readCls}">${readout}</span>
     </div>
     <div class="g-body">
       <div class="g-track" style="grid-template-columns:${gaugeColumns(eps.length)}"
