@@ -192,6 +192,7 @@ def database():
         db.execute("CREATE TABLE IF NOT EXISTS seen (hash TEXT PRIMARY KEY, completed INTEGER)")
 
 
+        db.create_function("automatic", 1, automatic)
         yield db
 
 def fingerprint(file):
@@ -210,6 +211,47 @@ def folder(core, file):
     if any(x.lower() in {"extras","specials","bonus","sample","scans"} for x in parts[2:-1]):
         return None
     return root / parts[0] / parts[1]
+
+
+_ABEMA = re.compile(r"(?<![a-z0-9])abema(?:tv)?(?![a-z0-9])", re.I)
+_SUB_TAG = re.compile(
+    r"内嵌|內嵌|内封|內封|双语|雙語|字幕版|简[体中日繁]|簡[體中日繁]|繁[体體中日简簡]|"
+    r"(?<![a-z0-9])(?:chs|cht|zh[-_ ]?(?:hans|hant|cn|tw)|big5|hard[-_ ]?sub(?:bed|s)?|"
+    r"soft[-_ ]?subs?|m(?:ulti)?subs?|eng[-_ ]?subs?|subbed)(?![a-z0-9])|"
+    r"[\[【(](?:简|簡|繁|sc|tc|gb|中文|中日)[\]】)]", re.I)
+
+
+def automatic(path):
+    # Check the release name and pack subfolder, never the series title.
+    parts = Path(path).parts
+    release = parts[-1]
+    for i, part in enumerate(parts[:-2]):
+        if re.fullmatch(r"\d{4}\.\d{2}", part):
+            release = "/".join(parts[i+2:])
+            break
+    return bool(_ABEMA.search(release) and not _SUB_TAG.search(release))
+
+
+def show_key(folder):
+    path = Path(folder)
+    return path.parent.name + "/" + path.name
+
+
+def completed(core):
+    library = Path(core.BANGUMI_LIBRARY)
+    root = library.resolve()
+    for item in core.qb_get_json("/api/v2/torrents/info?filter=completed"):
+        save = Path(item["save_path"])
+        if (item.get("progress",0) < 1 or not re.fullmatch("[0-9a-fA-F]{40,64}",item["hash"])
+                or not (save.is_relative_to(library) or save.is_relative_to(root))
+                or item.get("state") in {"missingFiles","error","moving","checkingUP","checkingResumeData"}):
+            continue
+        save = save.resolve()
+        if not save.is_relative_to(root):
+            continue
+        parts = save.relative_to(root).parts
+        if len(parts) >= 2 and re.fullmatch(r"\d{4}\.\d{2}", parts[0]):
+            yield "/".join(parts[:2]), save, item
 
 
 def discover(core, file):
@@ -236,29 +278,24 @@ def discover(core, file):
             (str(file),str(show),stamp,state,error))
 
 
-def scan(core):
+def scan(core, selected=None):
     # A completed torrent may be a pack. Never walk a whole save directory
     # based on a single completion flag.
     mapped = {episode_maps.norm(s["path"]) for m in episode_maps.load() for s in m["sources"]}
-    library = Path(core.BANGUMI_LIBRARY)
-    root = library.resolve()
+    root = Path(core.BANGUMI_LIBRARY).resolve()
+    checked = []
     with database() as db:
         seen = dict(db.execute("SELECT hash,completed FROM seen"))
         since = seen.get("since",int(time.time())-2*86400)
         db.execute("INSERT OR IGNORE INTO seen VALUES ('since',?)",(since,))
-    torrents = core.qb_get_json("/api/v2/torrents/info?filter=completed")
-    for item in torrents:
+    for title, save, item in completed(core):
         key, end = item["hash"], item.get("completion_on",0)
-        save = Path(item["save_path"])
-        if (item.get("progress",0)<1 or not re.fullmatch("[0-9a-fA-F]{40,64}",key)
-                or (end<since and episode_maps.norm(str(save)) not in mapped)
-                or not (save.is_relative_to(library) or save.is_relative_to(root))
-                or not save.resolve().is_relative_to(root)
-                or item.get("state") in {"missingFiles","error","moving","checkingUP","checkingResumeData"}):
+        if selected is not None:
+            if title != selected:
+                continue
+        elif (seen.get(key) == end or
+              (end < since and episode_maps.norm(item["save_path"]) not in mapped)):
             continue
-        if seen.get(key)==end:
-            continue
-        save = save.resolve()
         files = core.qb_get_json("/api/v2/torrents/files?hash="+key)
         complete = bool(files)
         for entry in files:
@@ -272,10 +309,19 @@ def scan(core):
             if not file.is_file() or file.stat().st_size!=entry["size"]:
                 complete = False
                 continue
+            if selected is None and not automatic(file):
+                continue
+            if selected is not None:
+                show = folder(core, file)
+                if not show or show_key(show) != selected:
+                    continue
+                checked.append(str(file))
             discover(core, file)
-        if complete:
+        if complete and selected is None:
             with database() as db:
                 db.execute("INSERT OR REPLACE INTO seen VALUES(?,?)",(key,end))
+    if selected is not None:
+        return checked
     with database() as db:
         waiting = list(db.execute("SELECT id,path FROM jobs WHERE state IN ('missing','failed')"))
     for row in waiting:
@@ -286,7 +332,7 @@ def scan(core):
                     WHERE id=? AND state IN ('missing','failed')""",(row["id"],))
 
 
-def change(job_id, action, lang):
+def change(job_id, action, lang, selected=None, ids=None):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -295,9 +341,21 @@ def change(job_id, action, lang):
         if action in ("generate","all") and lang in LANGUAGES:
             scope = "folder=?" if action=="all" else "id=?"
             key = row["folder"] if action=="all" else job_id
+            params = [lang, lang, key]
+            if selected is None:
+                scope += " AND (automatic(path) OR (state='failed' AND lang IS NOT NULL))"
+            elif show_key(row["folder"]) != selected:
+                raise HTTPException(409)
+            if ids is not None:
+                if not isinstance(ids, list) or not ids or not all(type(n) is int for n in ids):
+                    raise HTTPException(400)
+                scope += " AND id IN (" + ",".join("?" for _ in ids) + ")"
+                params.extend(ids)
+            elif selected is not None and action == "all":
+                raise HTTPException(400)
             result = db.execute(f"""UPDATE jobs SET state='queued', error=NULL,
                 lines=CASE WHEN lang=? THEN lines END, lang=?, progress=0
-                WHERE {scope} AND state IN ('missing','failed')""",(lang,lang,key))
+                WHERE {scope} AND state IN ('missing','failed')""",params)
         elif action in ("skip","restore","cancel"):
             condition, state = {"skip":("('missing','failed')","skipped"),
                                 "restore":("('skipped')","missing"),
@@ -433,12 +491,19 @@ class Queue:
         for fn in [self.monitor,self.worker]:
             threading.Thread(target=fn,daemon=True).start()
 
-    def status(self):
+    def status(self, selected: str | None = None):
         jobs = []
         with database() as db:
             for r in db.execute("""SELECT id,path,folder,state,lang,error,progress FROM jobs
                 WHERE state!='present' ORDER BY folder DESC,path"""):
                 show = Path(r["folder"])
+                suggested = automatic(r["path"])
+                if selected is not None:
+                    if show_key(show) != selected:
+                        continue
+                elif r["state"] in ("missing", "skipped", "failed") and not r["lang"]:
+                    if not suggested or r["state"] == "failed":
+                        continue
                 jobs.append(dict(id=r["id"],show=show.name,cour=show.parent.name,
                                  file=Path(r["path"]).name, state=r["state"],lang=r["lang"],
                                  error=r["error"],progress=r["progress"]))
@@ -449,14 +514,32 @@ def install(app, core):
     queue = Queue(core)
     app.get("/api/subtitles")(queue.status)
 
-    @app.post("/api/subtitles/{job_id}")
-    def action(job_id:int, request:Request, body:dict):
+    @app.get("/api/subtitles/shows")
+    def choices():
+        return sorted({title for title, _, _ in completed(core)}, reverse=True)
+
+    def check_request(request):
         origin = request.headers.get("origin")
         if (request.headers.get("x-subtitles")!="1" or
                 (origin and origin!=f"{request.url.scheme}://{request.url.netloc}")):
             raise HTTPException(403)
+
+    @app.post("/api/subtitles/check")
+    def check(request: Request, body: dict):
+        check_request(request)
+        title = body.get("selected")
+        if not isinstance(title, str) or not title:
+            raise HTTPException(400)
+        checked = set(scan(core, title))
+        with database() as db:
+            return {"ids": [r["id"] for r in db.execute("SELECT id,path FROM jobs")
+                            if r["path"] in checked]}
+
+    @app.post("/api/subtitles/{job_id}")
+    def action(job_id:int, request:Request, body:dict):
+        check_request(request)
         if not isinstance(body.get("lang",""),str):
             raise HTTPException(400)
-        return change(job_id,body.get("action"),body.get("lang"))
+        return change(job_id,body.get("action"),body.get("lang"),body.get("selected"),body.get("ids"))
 
     return queue

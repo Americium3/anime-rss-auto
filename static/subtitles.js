@@ -11,6 +11,14 @@
   const copy = {
     title: ["Subtitles", "字幕"],
     close: ["Close", "关闭"],
+    filter: ["Only ABEMA releases without subtitles appear automatically.", "只自动推荐缺字幕的 ABEMA 片源。"],
+    pick: ["Choose a show", "手动选番"],
+    choose: ["Select a downloaded show", "选择已下载的番剧"],
+    manual: ["Check the picture for burned-in subtitles before you generate an SRT.", "手动选择的片源可能自带压制字幕，生成前请先看一眼画面。"],
+    tracks: ["No separate subtitle track or file", "无独立字幕轨或外挂"],
+    home: ["Back to queue", "返回字幕队列"],
+    checking: ["Checking this show…", "正在检查这部番剧…"],
+    clear: ["No missing subtitles found in this show.", "这部番剧没有需要补字幕的集数。"],
     ask: ["No subtitle track or file found. Generate subtitles?", "没找到字幕轨或外挂字幕。要生成吗？"],
     note: ["Check the picture for burned-in text first. This PC writes an SRT beside the video and leaves the video untouched.",
            "先看一眼画面里有没有压好的字幕。生成时只在本机处理，SRT 放在视频旁边，原片不动。"],
@@ -49,12 +57,14 @@
   const languages = { en: "English", "zh-Hans": "简体中文" };
   let target, snapshot, last, busy = false, fetching = false;
 
+  let choices = null, selected = null, checked = null, revision = 0;
+
   function row(r) {
     const pending = waiting(r);
     const actions = pending ? ["skip", "generate"] :
       r.state === "skipped" ? ["restore"] : r.state === "done" ? [] : ["cancel"];
     return `<li><div><div class="sub-file">${esc(r.file)}</div>
-      <small>${tr(r.state)}${r.lang ? " · " + languages[r.lang] : ""}
+      <small>${tr(selected && r.state === "missing" ? "tracks" : r.state)}${r.lang ? " · " + languages[r.lang] : ""}
       ${r.error ? " · " + tr(r.error) : ""}</small>
       ${actions[0] === "cancel" ? `<progress max="100" value="${r.progress}"></progress>` : ""}</div>
       <div class="sub-actions">${actions.map(a => `<button data-id="${r.id}" data-action="${a}"
@@ -71,13 +81,13 @@
 
   function render() {
     const { jobs, scan, paused } = snapshot;
-    const n = jobs.filter(waiting).length;
+    const n = selected ? 0 : jobs.filter(r => r.state === "missing").length;
     const count = lang === "zh" ? `${n} 集待处理` : `${n} pending`;
     document.getElementById("subtitle-count").textContent = n ? count : "";
     bell.hidden = !n || desk.open;
     bell.textContent = `${tr("title")} · ${count} ›`;
     if (!desk.open) return;
-    const key = JSON.stringify([lang,snapshot]);
+    const key = JSON.stringify([lang,snapshot,choices,selected]);
     if (key === last) return;
     last = key;
     const groups = new Map();
@@ -94,9 +104,18 @@
       <div class="seg" role="group" aria-label="${tr("title")}">${Object.entries(languages).map(([code, name]) =>
         `<button data-lang="${code}" aria-pressed="${target === code}">${name}</button>`).join("")}</div></header>
       <div class="band"></div>
-      ${jobs.some(r => r.state==="missing") ? `<strong>${tr("ask")}</strong>` : ""}
-      <p>${tr("note")}</p>
-      <div role="status">${scan !== "ok" ? tr(scan) : paused ? tr("paused") : !jobs.length ? tr("empty") : ""}</div>
+      <div class="sub-picker">
+        <label for="sub-choice">${tr("pick")}</label>
+        <select id="sub-choice" ${choices ? "" : "disabled"}>
+          <option value="">${tr("choose")}</option>
+          ${(choices || []).map(k => `<option value="${esc(k)}" ${selected === k ? "selected" : ""}>${esc(k.slice(8))} · ${esc(k.slice(0,7))}</option>`).join("")}
+        </select>
+        ${selected ? `<button class="btn ghost small" data-back>${tr("home")}</button>` : ""}
+      </div>
+      ${selected ? "" : `<p>${tr("filter")}</p>`}
+      ${!selected && jobs.some(r => r.state==="missing") ? `<strong>${tr("ask")}</strong>` : ""}
+      <p>${tr(selected ? "manual" : "note")}</p>
+      <div role="status">${scan !== "ok" ? tr(scan) : paused ? tr("paused") : !jobs.length ? tr(selected ? "clear" : "empty") : ""}</div>
       <div class="sub-list">${[...groups.values()].sort((a,b) => +b.some(waiting)-a.some(waiting)).map(section).join("")}</div>
       </div>`;
     desk.querySelector(".sub-list").scrollTop = y;
@@ -107,18 +126,71 @@
 
   async function refresh() {
     if (fetching) return;
+    const rev = revision;
     fetching = true;
     try {
-      const res = await fetch("/api/subtitles", {cache:"no-store"});
+      const query = selected ? "?selected=" + encodeURIComponent(selected) : "";
+      const res = await fetch("/api/subtitles"+query, {cache:"no-store"});
       if (!res.ok) throw Error();
-      snapshot = await res.json();
+      const result = await res.json();
+      if (rev !== revision) return;
+      if (checked) result.jobs = result.jobs.filter(r => checked.has(r.id));
+      snapshot = result;
     } catch {
-      snapshot = {scan:"offline",jobs:[]};
+      if (rev === revision) snapshot = {scan:"offline",jobs:[]};
     } finally {
       fetching = false;
+      if (rev !== revision) refresh();
     }
     render();
   }
+
+  async function loadChoices() {
+    try {
+      const res = await fetch("/api/subtitles/shows", {cache:"no-store"});
+      if (!res.ok) throw Error();
+      choices = await res.json();
+      if (snapshot && desk.open) render();
+    } catch {
+      const status = desk.querySelector("[role=status]");
+      if (status) status.textContent = tr("offline");
+    }
+  }
+
+  function resetSelection() {
+    revision++;
+    selected = checked = snapshot = last = null;
+    refresh();
+  }
+
+  desk.onchange = async e => {
+    if (e.target.id !== "sub-choice" || busy) return;
+    const title = e.target.value;
+    if (!title) return resetSelection();
+    busy = true;
+    e.target.disabled = true;
+    const rev = ++revision;
+    desk.querySelector("[role=status]").textContent = tr("checking");
+    try {
+      const res = await fetch("/api/subtitles/check", {
+        method:"POST", headers:{"Content-Type":"application/json", "X-Subtitles":"1"},
+        body:JSON.stringify({selected:title})
+      });
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      if (rev !== revision) return;
+      selected = title;
+      checked = new Set(data.ids);
+      revision++;
+      await refresh();
+    } catch {
+      e.target.value = selected || "";
+      desk.querySelector("[role=status]").textContent = tr("offline");
+    } finally {
+      busy = false;
+      e.target.disabled = false;
+    }
+  };
 
   window.openSubtitles = bell.onclick = () => {
     target ||= lang === "zh" ? "zh-Hans" : "en";
@@ -126,14 +198,18 @@
     desk.showModal();
     sfx("caseopen");
     if (snapshot) render();
+    loadChoices();
     refresh();
   };
-  desk.onclose = () => { sfx("caseshut"); refresh(); };
+  desk.onclose = () => { sfx("caseshut"); resetSelection(); };
   desk.onclick = async e => {
     const btn = e.target.closest("button");
     if (!btn || busy) return;
     if (btn.hasAttribute("data-close")) return desk.close();
+    if (!snapshot) return;
+    if (btn.hasAttribute("data-back")) return resetSelection();
     const {lang: choice, action, id} = btn.dataset;
+    const ids = action === "all" ? Array.from(btn.closest("section").querySelectorAll('[data-action="generate"]'), b => Number(b.dataset.id)) : [Number(id)];
     if (choice) {
       target = choice;
       desk.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b === btn));
@@ -143,7 +219,7 @@
     try {
       const res = await fetch("/api/subtitles/"+id, {
         method:"POST", headers:{"Content-Type":"application/json", "X-Subtitles":"1"},
-        body:JSON.stringify({action,lang:target})
+        body:JSON.stringify({action,lang:target,selected,ids})
       });
       if (!res.ok) throw Error();
       await refresh();
