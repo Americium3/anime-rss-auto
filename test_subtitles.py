@@ -1,0 +1,164 @@
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+import os
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+import anime_rss as rss
+import subtitles as s
+
+
+@pytest.fixture
+def env(tmp_path,monkeypatch):
+    monkeypatch.setattr(s,"DB",tmp_path/"jobs.sqlite3")
+    monkeypatch.setattr(s.llm_judge,"running_game",lambda:None)
+    core=SimpleNamespace(BANGUMI_LIBRARY=tmp_path/"library", JELLYFIN_MIRROR=tmp_path/"mirror",
+                         CONFIG={}, MIRROR_VIDEO_EXT=(".mkv",".mp4"),
+                         _mirror_show_subs=rss._mirror_show_subs, _jellyfin_refresh=Mock())
+    def episode(i,show="A"):
+        file=core.BANGUMI_LIBRARY/"2026.10"/show/f"Episode {i}.mkv"
+        file.parent.mkdir(exist_ok=True,parents=True)
+        file.write_bytes(b"video")
+        return file
+    core.episode=episode
+    monkeypatch.setattr(s,"probe",lambda file:dict(streams=[
+        dict(index=0,codec_type="audio",tags=dict(language="eng")),
+        dict(index=1,codec_type="audio",tags=dict(language="jpn"))],format=dict(duration="8")))
+    monkeypatch.setattr(s,"transcribe",lambda *args:[[0,2100,"東京"],[2000,8500,"駅"]])
+    monkeypatch.setattr(s,"model_name",lambda config:"local")
+    monkeypatch.setattr(s,"translate",lambda batch,lang,model:["Tokyo","Station"])
+    return core
+
+
+def rows(env):
+    return sorted(s.Queue(env).status()["jobs"],key=lambda r:r["id"])
+
+
+def test_scan_completed_only(env):
+    file=env.episode(1)
+    incomplete=env.episode(2)
+    outside=file.parent.parent.parent.parent/"other.mkv"
+    outside.write_bytes(b"other")
+    torrents=[dict(hash="f"*40,save_path=str(file.parent),progress=1,completion_on=2100000000),
+              dict(hash="a"*40,save_path=str(file.parent),progress=.9,completion_on=2100000001)]
+    env.qb_get_json=Mock(side_effect=[torrents,[
+        dict(name=file.name,progress=1,size=5),dict(name=incomplete.name,progress=.2,size=5),
+        dict(name=str(outside),progress=1,size=5)],torrents])
+    s.scan(env)
+    s.scan(env)
+    assert env.qb_get_json.call_count==3
+    assert [r["file"] for r in rows(env)]==[file.name]
+    file.with_suffix(".zh.ass").write_bytes(b"external")
+    env.qb_get_json=Mock(return_value=[])
+    s.scan(env)
+    assert not rows(env)
+
+
+def test_track_and_sidecar(env,monkeypatch):
+    file=env.episode(1)
+    assert s.inspect(file)==(1,"ja",8000)
+    monkeypatch.setattr(s,"probe",lambda file:dict(streams=[dict(codec_type="subtitle")]))
+    s.discover(env,file)
+    assert not rows(env)
+    other=env.episode(2)
+    other.with_suffix(".en.srt").write_bytes(b"existing")
+    monkeypatch.setattr(s,"probe",Mock(side_effect=AssertionError()))
+    assert s.inspect(other) is None
+
+
+def test_all_only_this_show_and_missing(env):
+    for file in [env.episode(1),env.episode(2),env.episode(3),env.episode(4,"B")]:
+        s.discover(env,file)
+    s.change(2,"skip",None)
+    assert s.change(1,"all","zh-Hans")=={"count":2}
+    assert [r["state"] for r in rows(env)]==["queued","skipped","queued","missing"]
+    with pytest.raises(HTTPException):
+        s.change(1,"generate","en")
+    s.change(1,"cancel",None)
+    s.change(2,"restore",None)
+    assert [r["state"] for r in rows(env)]==["missing","missing","queued","missing"]
+
+
+@pytest.mark.parametrize("lang",["en","zh-Hans"])
+def test_write_and_mirror(env,lang):
+    file=env.episode(1)
+    mirror=env.JELLYFIN_MIRROR/"2026.10"/"A"/rss._mirror_season(())
+    mirror.mkdir(parents=True)
+    os.link(file,mirror/file.name)
+    s.discover(env,file)
+    s.change(1,"generate",lang)
+    assert s.work_once(env) and s.work_once(env) and not s.work_once(env)
+    assert rows(env)[0]["state"]=="done"
+    sub=file.with_suffix(f".{lang}.srt")
+    assert sub.samefile(next(mirror.glob("*.srt")))
+    text=sub.read_text(encoding="utf-8-sig")
+    assert "00:00:00,000 --> 00:00:02,000\nTokyo" in text
+    assert "00:00:02,000 --> 00:00:08,000\nStation" in text
+    assert file.read_bytes()==b"video"
+    env._jellyfin_refresh.assert_called_once()
+
+
+def test_late_sidecar_and_cancellation(env,monkeypatch):
+    file=env.episode(1)
+    s.discover(env,file)
+    s.change(1,"generate","en")
+    s.work_once(env)
+    sub=file.with_suffix(".en.srt")
+    sub.write_text("existing")
+    s.work_once(env)
+    assert sub.read_text()=="existing" and not rows(env)
+    other=env.episode(2)
+    s.discover(env,other)
+    s.change(2,"generate","zh-Hans")
+    s.work_once(env)
+    def cancel(*args):
+        s.change(2,"cancel",None)
+        return ["a","b"]
+    monkeypatch.setattr(s,"translate",cancel)
+    s.work_once(env)
+    assert not s.sidecar(other) and rows(env)[0]["state"]=="missing"
+
+
+def test_model_local_only(monkeypatch):
+    monkeypatch.setattr(s,"local",lambda *args:dict(models=[dict(name="fake",remote_host="example.org")]))
+    for name in ["fake","fake:cloud","missing"]:
+        with pytest.raises(s.Failure):
+            s.model_name(dict(subtitle_model=name))
+
+
+def test_http(env):
+    app=FastAPI()
+    s.install(app,env)
+    api=TestClient(app)
+    s.discover(env,env.episode(1))
+    url="/api/subtitles/1"
+    action=dict(action="generate",lang="en")
+    assert api.post(url,json=action).status_code==403
+    api.headers.update({"X-Subtitles":"1"})
+    assert api.post(url,json=action,headers={"Origin":"https://other.test"}).status_code==403
+    assert api.post(url,json=dict(action="generate",lang="ja")).status_code==400
+    assert api.post(url,json=action).status_code==200
+    out=api.get("/api/subtitles").json()["jobs"][0]
+    assert out["lang"]=="en" and out["state"]=="queued" and "path" not in out
+
+
+
+def test_library_junction(env,monkeypatch):
+    file=env.episode(1)
+    root=env.BANGUMI_LIBRARY
+    alias=root.parent/"junction"
+    env.BANGUMI_LIBRARY=alias
+    resolve=Path.resolve
+    def resolved(self,*args,**kwargs):
+        if self.is_relative_to(alias):
+            return root / self.relative_to(alias)
+        return resolve(self,*args,**kwargs)
+    monkeypatch.setattr(Path,"resolve",resolved)
+    env.qb_get_json=Mock(side_effect=[[
+        dict(hash="f"*40,save_path=str(alias/file.parent.relative_to(root)),
+             progress=1,completion_on=2100000000)], [dict(name=file.name,progress=1,size=5)]])
+    s.scan(env)
+    assert rows(env)[0]["state"]=="missing"

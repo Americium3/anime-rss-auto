@@ -38,6 +38,7 @@ from pydantic import BaseModel
 
 import anime_rss as core
 import episode_maps as maps
+import subtitles
 import map_api
 
 ROOT = Path(__file__).parent
@@ -1805,7 +1806,7 @@ def _mtime(path: Path) -> int:
 def build_stamp() -> int:
     """Version of the served panel: the newest of the shell and the scene's
     modules, which are the only files that carry its code."""
-    return max(map(_mtime, (_INDEX, *_STATION.glob("*.js"))))
+    return max(map(_mtime, (_INDEX, *_STATION.glob("*.js"), *_INDEX.parent.glob("subtitles.*"))))
 
 
 def render_shell() -> str:
@@ -1928,6 +1929,7 @@ def _invalidate_collections():
             _reads.pop(key + user, None)
 
 
+subtitle_queue = subtitles.install(app, core)
 map_api.install(app, core, mikan_subgroups_named, _invalidate_collections)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
@@ -1945,4 +1947,5 @@ if __name__ == "__main__":
             api_collections()
 
     threading.Thread(target=_warm, daemon=True).start()
+    subtitle_queue.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

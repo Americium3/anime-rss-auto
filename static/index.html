@@ -473,6 +473,8 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
 }
 </style>
+<link rel="stylesheet" href="/static/subtitles.css">
+<script defer src="/static/subtitles.js"></script>
 </head>
 <body>
 <div id="stage" aria-hidden="true"></div>
@@ -608,6 +610,10 @@ body:not(.plain) #plain { position: absolute; width: 1px; height: 1px; overflow:
         <button class="btn small" data-i18n="createMap" onclick="openMaps('new')"></button>
       </div>
       <div class="set-row">
+        <button class="btn ghost small" onclick="openSubtitles()" data-i18n="subtitles"></button>
+        <span id="subtitle-count" aria-live="polite"></span>
+      </div>
+      <div class="set-row">
         <span id="lab-sound" data-i18n="sound"></span>
         <div class="seg" id="soundseg" role="group" aria-labelledby="lab-sound">
           <button onclick="setSound('off')" data-v="off" data-i18n="soundOff"></button>
@@ -717,6 +723,7 @@ const I18N = {
   en: {
     settings: "Settings",
     episodeMaps: "Episode maps",
+    subtitles: "Subtitles",
     createMap: "Create new map",
     language: "Language",
     season: "Season", syncNow: "Sync now", syncing: "Syncing…",
@@ -951,6 +958,7 @@ const I18N = {
   zh: {
     settings: "设置",
     episodeMaps: "集数映射",
+    subtitles: "字幕",
     createMap: "新建映射",
     language: "语言",
     season: "季度", syncNow: "立即同步", syncing: "同步中…",
@@ -2368,6 +2376,7 @@ const typingInField = el =>
 const noMikanCount = () => ((collections && collections.counts && collections.counts.no_mikan) || 0);
 
 document.addEventListener("keydown", e => {
+  if (document.getElementById("sub-desk")?.open) return;
   if (e.key === "Escape") {
     // Innermost first: a parked needle, then an open list, then the panel.
     const sg = e.target.closest && e.target.closest(".gauge.scrub");

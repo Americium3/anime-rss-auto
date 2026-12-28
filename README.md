@@ -277,3 +277,13 @@ Open **Settings** and choose **Create new map**. Paste a Mikan show URL or a Ban
 The lamps write directly to Bangumi. Turning a lamp off puts that subject on hold and keeps existing files. The numbered tiles only select episodes. Save a map before adding subjects to the watchlist to avoid starting an ordinary whole-feed rule. If a rule already exists, the editor asks before replacing it.
 
 The watch process reads mapped feeds itself and sends individual releases to qBittorrent. Each Mikan entry keeps one folder. Pause a map in the editor to suspend its downloads without handing the feed back to the ordinary planner. Back up the local episode_maps.sqlite3 database with your configuration.
+
+## Local subtitles
+
+Open **Settings → Subtitles** or [go straight to the queue](http://127.0.0.1:8767/?subtitles). The panel checks completed qBittorrent downloads once a minute. It starts with the last two days and all mapped shows. A subtitle track or a matching sidecar file counts as subtitled. Check for text printed into the picture before you click Generate.
+
+Choose English or 简体中文 for one episode or every missing episode in the same show folder. The queue skips episodes you set aside. It stores work in `subtitles.sqlite3` and resumes after a restart. Cancellation discards pending output when the current recognition or translation call returns.
+
+On Windows with an NVIDIA GPU, run `.\scripts\setup_subtitles.ps1` once. It installs faster-whisper and the large-v3 model in `.subtitles`. Install FFmpeg and FFprobe on PATH or use the copies bundled with Jellyfin Server. Ollama must have a local chat model at `127.0.0.1:11434`. The panel uses `llm.model` unless you set `subtitle_model` to another installed model tag. Audio and dialogue stay on this PC.
+
+The player can load `episode.en.srt` or `episode.zh-Hans.srt` next to the original video. The Jellyfin mirror links the SRT next to its copy of the episode. The torrent files stay untouched.
