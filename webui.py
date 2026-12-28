@@ -667,7 +667,7 @@ def ensure_group_name(mikan_id: int | None, gid: int | None) -> str | None:
 # The last thing qBittorrent said, kept on disk: a panel started while qBittorrent is down
 # still knows which shows are subscribed and what had been downloaded.
 _QB_LAST_PATH = ROOT / "qb_last.json"
-_QB_FIELDS = ("hash", "name", "save_path", "progress", "state", "size")
+_QB_FIELDS = ("hash", "name", "save_path", "content_path", "progress", "state", "size")
 _QB_REST = 20           # seconds to leave qBittorrent alone after it failed to answer
 _qb_last: dict = {}     # {"rules": {...}, "torrents": [...]}, empty when it never answered
 _qb_down_at = 0.0
@@ -732,6 +732,7 @@ def api_overview():
     grace = core.load_grace()
     no_mikan = _no_mikan_ids()
     manual_sources = _manual_sources(torrents)
+    manual_of = _manual_torrents(torrents)
     catalog = maps.load()
     routed = maps.progress(core, torrents, catalog)
     mapped_ids = maps.ids(catalog)[0]
@@ -803,6 +804,8 @@ def api_overview():
             # A movie or season pack taken once: its rule and feed were removed
             # on purpose (retire_one_shot_rules) and the release is in qB.
             entry["status"] = "taken"
+            files = _manual_episodes(manual_of.get(s["bgm_id"], []), qb_ok)
+            entry["torrents"] = [{"progress": files[n]["progress"]} for n in sorted(files)]
         if s["bgm_id"] in mapped_ids:
             entry.update(status="subscribed", no_mikan=False, rule=None, mapped=True,
                          torrents=list(routed.get(s["bgm_id"], {}).values()))
@@ -1060,6 +1063,57 @@ def bgm_episode_ledger(token: str, subject_id: int) -> list[dict]:
     return out
 
 
+def _manual_torrents(torrents: list[dict]) -> dict[int, list[dict]]:
+    by_hash = {(t.get("hash") or "").lower(): t for t in torrents}
+    manual_of: dict[int, list[dict]] = {}
+    for h, v in core.load_manual_imports().items():
+        t = by_hash.get(h.lower())
+        if t and v.get("bgm_id"):
+            manual_of.setdefault(int(v["bgm_id"]), []).append(t)
+    return manual_of
+
+
+def _manual_episodes(torrents: list[dict], qb_ok: bool,
+                     only_ep: int | None = None) -> dict[int, dict]:
+    """Count files, never expand the advertised range of an imported pack."""
+    out: dict[int, dict] = {}
+    for t in torrents:
+        name = t.get("name") or ""
+        content = t.get("content_path") or ""
+        seeding = t.get("state") in core._SEEDING_STATES
+        ep = core.parse_episode(name)
+        if ep is None and re.search(r"(?i)\.S\d{1,2}E\d{1,3}$", name):
+            ep = core.parse_episode(name + ".mkv")
+        # S01E01-E07 parses as 1. The file list takes precedence over that
+        # number, even for an incomplete pack or a selective download.
+        folder = content and os.path.isdir(content)
+        ranged = re.search(r"(?i)E\d+\s*[-~～]\s*(?:S\d+)?E?\d+", name)
+        entries = {}
+        if folder or ranged or ep is None:
+            files = _torrent_files(t.get("hash") or "") if qb_ok else []
+            selected = False
+            for f in files:
+                path = (f.get("name") or "").replace("\\", "/")
+                if not path.lower().endswith(core.MIRROR_VIDEO_EXT) or core._is_pack_extra(path, t):
+                    continue
+                if f.get("priority", 1) == 0:
+                    continue
+                selected = True
+                n = core.parse_episode(Path(path).name)
+                if n is not None:
+                    entries[n] = max(entries.get(n, 0), float(f.get("progress", 0)))
+            if not files and folder and t.get("progress") == 1:
+                entries = dict.fromkeys(core._pack_episodes(t).values(), 1.0)
+            if files and not selected:
+                continue
+        if not entries and not ranged and (ep is not None or only_ep is not None):
+            entries[ep if ep is not None else only_ep] = float(t.get("progress", 0))
+        for n, value in entries.items():
+            if n not in out or value > out[n]["progress"]:
+                out[n] = {"progress": round(value, 4), "seeding": seeding}
+    return out
+
+
 def _torrent_episodes(torrents: list[dict], save_path: str,
                       only_ep: int | None = None) -> dict[int, dict]:
     """Episode number -> {'progress', 'seeding'} for the torrents living under a
@@ -1179,12 +1233,7 @@ def api_progress():
     # Releases bound to a show by hand (a movie pasted as a magnet, a pack from
     # outside mikan) live outside any rule's save path, so the path match above
     # never sees them. Without this a finished movie read as "nothing on disk".
-    by_hash = {(t.get("hash") or "").lower(): t for t in torrents}
-    manual_of: dict[int, list[dict]] = {}
-    for h, v in core.load_manual_imports().items():
-        t = by_hash.get(h.lower())
-        if t and v.get("bgm_id"):
-            manual_of.setdefault(int(v["bgm_id"]), []).append(t)
+    manual_of = _manual_torrents(torrents)
 
     shows: dict[str, dict] = {}
     catalog = maps.load()
@@ -1194,30 +1243,20 @@ def api_progress():
         hit = _progress.get(bid)
         only_ep = hit["eps"][0]["ep"] if hit and len(hit["eps"]) == 1 else None
         have = _torrent_episodes(torrents, path_of.get(bid, ""), only_ep)
-        for t in manual_of.get(bid, []):
-            # A one-episode subject is unambiguous even when the name carries
-            # no number, the same rule resolve_torrent_target uses.
-            ep = core.parse_episode(t.get("name", "")) or only_ep
-            seeding = t.get("state") in core._SEEDING_STATES
-            if ep is not None:
-                if ep not in have:
-                    have[ep] = {"progress": round(float(t.get("progress", 0)), 4),
-                                "seeding": seeding}
-                continue
-            # A season pack ("[NEST] Fool Night S01") names no episode; its
-            # files do, each with its own progress.
-            for f in _torrent_files(t.get("hash") or "") if qb_ok else []:
-                fep = core.parse_episode(Path(f.get("name", "")).name)
-                if fep is not None and fep not in have:
-                    have[fep] = {"progress": round(float(f.get("progress", 0)), 4),
-                                 "seeding": seeding}
+        for ep, info in _manual_episodes(manual_of.get(bid, []), qb_ok, only_ep).items():
+            if ep not in have or info["progress"] > have[ep]["progress"]:
+                have[ep] = info
         if bid in mapped_ids:
             have = routed.get(bid, {})
         if not hit:
             # Nothing known about the episodes yet — still report the download
             # side, which needs no bgm call, so the card has something true to
             # say while the ledger warms.
-            shows[str(bid)] = {"cold": True, "episodes": [], "total": None,
+            local = [{"ep": n, "airdate": None, "name": "", "progress": info["progress"],
+                      "state": ("downloading" if info["progress"] < 1 else
+                                "seeding" if info["seeding"] else "downloaded")}
+                     for n, info in sorted(have.items())] if bid in manual_of else []
+            shows[str(bid)] = {"cold": True, "episodes": local, "total": None,
                                "aired": 0, "downloaded": len(have),
                                "watched": 0, "ready": 0, "depth": 0,
                                "missing": 0, "fetching": 0}
