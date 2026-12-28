@@ -19,7 +19,7 @@ def env(tmp_path,monkeypatch):
                          CONFIG={}, MIRROR_VIDEO_EXT=(".mkv",".mp4"),
                          _mirror_show_subs=rss._mirror_show_subs, _jellyfin_refresh=Mock())
     def episode(i,show="A"):
-        file=core.BANGUMI_LIBRARY/"2026.10"/show/f"Episode {i}.mkv"
+        file=core.BANGUMI_LIBRARY/"2026.10"/show/f"Episode {i} (ABEMA).mkv"
         file.parent.mkdir(exist_ok=True,parents=True)
         file.write_bytes(b"video")
         return file
@@ -162,3 +162,63 @@ def test_library_junction(env,monkeypatch):
              progress=1,completion_on=2100000000)], [dict(name=file.name,progress=1,size=5)]])
     s.scan(env)
     assert rows(env)[0]["state"]=="missing"
+
+
+@pytest.mark.parametrize("name,allowed", [
+    ("[ANi] episode [Baha][CHT].mp4",False),
+    ("[Group] Show - 01 (ABEMA 1920x1080 AVC).mkv",True),
+    ("pack[abematv]/episode.mkv",True),
+    ("notABEMA.mkv",False),
+    ("show [ABEMA][简日内嵌].mkv",False),
+    ("show [ABEMA][CHT].mp4",False),
+    ("show.ABEMA.hardsub.mkv",False),
+    ("show.ABEMA.1080p.CHS.mkv",False),
+    ("show.ABEMA.1080p.mkv",True),
+])
+def test_automatic_releases(name,allowed):
+    assert s.automatic(Path("2027.01/ABEMA") / name) == allowed
+
+
+def test_manual_choice_and_mixed_folder(env, monkeypatch):
+    auto = env.episode(1)
+    other = env.episode(2).rename(auto.parent/"[ANi] episode [Baha][CHT].mp4")
+    external = env.episode(3)
+    external.with_suffix(".srt").write_bytes(b"existing")
+    pack = dict(hash="b"*40, save_path=str(auto.parent), progress=1, completion_on=2100000000)
+    env.qb_get_json = lambda path: ([pack] if "torrents/info" in path else
+        [dict(name=f.name, size=5, progress=1) for f in (auto,other,external)])
+    probe = Mock(wraps=s.probe)
+    monkeypatch.setattr(s,"probe",probe)
+    s.scan(env)
+    probe.assert_called_once_with(auto)
+    app=FastAPI()
+    s.install(app,env)
+    api=TestClient(app)
+    assert api.get("/api/subtitles/shows").json()==["2026.10/A"]
+    query=dict(selected="2026.10/A")
+    assert api.post("/api/subtitles/check",json=query).status_code==403
+    api.headers.update({"X-Subtitles":"1"})
+    assert api.post("/api/subtitles/check",json=dict(selected="../../")).json()=={"ids":[]}
+    api.post("/api/subtitles/check",json=query).raise_for_status()
+    jobs=api.get("/api/subtitles",params=query).json()["jobs"]
+    assert {j["file"] for j in jobs}=={auto.name,other.name}
+    assert [j["file"] for j in rows(env)]==[auto.name]
+    assert s.change(1,"all","en")=={"count":1}
+    manual=next(j for j in jobs if j["file"]==other.name)
+    url="/api/subtitles/"+str(manual["id"])
+    assert api.post(url,json=dict(action="generate",lang="en")).status_code==409
+    assert api.post(url,json=dict(action="generate",lang="en",**query)).json()=={"count":1}
+    assert all(r["state"]=="queued" for r in rows(env))
+
+
+def test_hide_previous_non_abema_and_probe_failures(env,monkeypatch):
+    file=env.episode(1)
+    file=file.rename(file.parent/"[ANi] [Baha] [CHT].mp4")
+    s.discover(env,file)
+    with s.database() as db:
+        db.execute("INSERT INTO seen VALUES ('since',0)")
+    assert not rows(env)
+    monkeypatch.setattr(s,"probe",Mock(side_effect=OSError()))
+    s.discover(env,env.episode(2))
+    assert not rows(env)
+    assert len(s.Queue(env).status("2026.10/A")["jobs"])==2
