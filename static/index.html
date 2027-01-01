@@ -2100,7 +2100,7 @@ const needsHand = s => !!window.Lettering && !window.Lettering.brush(s);
 // Subtitles are made from the files on disk, so the key is there once one has landed.
 const subtitleKey = show => show.folder && window.subtitleWords && show.torrents.some(tr => tr.progress >= 1)
   ? `<button class="btn ghost small map-key" onclick="openSubtitles(this.dataset.folder)" data-folder="${esc(show.folder)}">${t("subtitles")}</button>
-     <small class="sub-words" data-folder="${esc(show.folder)}">${esc(subtitleWords(show.folder))}</small>` : "";
+     <small class="sub-words" data-folder="${esc(show.folder)}" data-show="${show.bgm_id}">${esc(subtitleWords(show.folder, show.bgm_id))}</small>` : "";
 
 function groupRow(show) {
   if (show.rule && show.rule.mikan_id) {

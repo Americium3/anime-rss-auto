@@ -236,6 +236,19 @@ def test_desk_folder_of_a_show():
     assert episode_maps.folders([item]) == {11: "X:/Lib/2027.01/Acts", 12: "X:/Lib/2027.01/Acts"}
 
 
+def test_acts_in_one_folder_count_their_own_episodes(env, monkeypatch):
+    env.parse_episode = rss.parse_episode
+    files = [env.episode(f"- {n:02}", "Acts") for n in (1, 2, 3, 4)]
+    episodes = lambda *ids: [[n, "", i] for n, i in enumerate(ids, 1)]
+    item = dict(enabled=True, sources=[dict(mid=7, path=str(files[0].parent), seen={})],
+                subjects=[dict(bid=11, episodes=episodes(1, 2)), dict(bid=12, episodes=episodes(3, 4))],
+                rows=[[7, 1, 11, 1, 2], [7, 3, 12, 1, 2]])
+    monkeypatch.setattr(s.episode_maps, "load", lambda: [item])
+    for file in [*files, env.episode(1)]:
+        s.discover(env, file)
+    assert [r["bgm_id"] for r in rows(env)] == [11, 11, 12, 12, None]
+
+
 def test_subtitles_stay_in_sight():
     """The only entry used to hide itself once every episode had subtitles."""
     static = Path(s.__file__).parent / "static"

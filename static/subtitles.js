@@ -90,11 +90,12 @@
   };
   // the number on the station's sign: episodes that wait for a press or are being worked on
   window.subtitleSign = () => String(queue.filter(open).length || "");
-  window.subtitleWords = folder => say(queue.filter(r => r.cour + "/" + r.show === folder));
+  // A folder can hold the episodes of several shows (one release, several acts); each card counts its own.
+  window.subtitleWords = (folder, id) => say(queue.filter(r => r.cour + "/" + r.show === folder && (!r.bgm_id || r.bgm_id === Number(id))));
   let told = "";
   function tell() {
     document.getElementById("subtitle-count").textContent = say(queue);
-    for (const el of document.querySelectorAll(".sub-words")) el.textContent = subtitleWords(el.dataset.folder);
+    for (const el of document.querySelectorAll(".sub-words")) el.textContent = subtitleWords(el.dataset.folder, el.dataset.show);
     const sign = lang + subtitleSign();
     if (sign !== told) { told = sign; renderCards(); }
   }
