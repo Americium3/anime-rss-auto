@@ -20,7 +20,6 @@ def env(tmp_path,monkeypatch):
     monkeypatch.setattr(s,"taken",lambda needs=None:None)
     monkeypatch.setattr(text,"loaded",lambda model:True)
     monkeypatch.setattr(text,"unload",Mock())
-    monkeypatch.setattr(s,"check",lambda rows,lang,model,names:{})
     monkeypatch.setattr(s.llm_judge,"running_game",lambda:None)
     core=SimpleNamespace(BANGUMI_LIBRARY=tmp_path/"library", JELLYFIN_MIRROR=tmp_path/"mirror",
                          CONFIG={}, MIRROR_VIDEO_EXT=(".mkv",".mp4"),
@@ -174,7 +173,7 @@ def test_the_card_goes_to_whoever_else_needs_it(env, monkeypatch):
     text.unload.assert_called_once_with("local")
     with s.database() as db:
         row = db.execute("SELECT state,lines FROM jobs").fetchone()
-    assert row["state"] == "ready" and s.json.loads(row["lines"]) == {"draft": ["line"]}
+    assert row["state"] == "ready" and s.json.loads(row["lines"]) == ["line"]
     monkeypatch.setattr(s, "taken", lambda needs=None: None)
     s.work_once(env)
     assert rows(env)[0]["state"] == "done"

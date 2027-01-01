@@ -290,12 +290,11 @@ How an episode is made:
 
 1. Its sound is compared with up to three neighbouring episodes. What repeats for 40 seconds or more is an opening or ending and gets no subtitles.
 2. Mel-Band RoFormer separates the voices from music and effects.
-3. Whisper large-v3 and Qwen3-ASR each write down the dialogue. Where only one of them heard something, the line is kept if there is a voice under it. Where neither did, both listen again.
-4. Qwen3-ForcedAligner finds when each word was said. Lines end at sentences and pauses, and none stays up over silence or a song.
-5. Your Ollama model translates, with the lines around each batch and the official names of characters, schools and groups. The names come from Bangumi, once per show, and are kept in `.subtitles/names`. Without them it carries on.
-6. The same model reads the whole episode again with both transcripts and corrects what is wrong.
+3. Whisper large-v3 writes down the dialogue. It is told the names of the leads, schools and groups beforehand, and listens again where there is a voice but it wrote nothing. Words with no voice under them are dropped.
+4. Qwen3-ASR writes the dialogue down a second time on its own, and Qwen3-ForcedAligner finds when each word was said. Lines end at sentences and pauses, and none stays up over silence or a song.
+5. Your Ollama model translates. It sees the lines around each batch, the second transcript wherever the two differ, and the official names of characters, schools and groups. The names come from Bangumi, once per show, and are kept in `.subtitles/names`. Without them it carries on.
 
-Both transcripts and both versions of the translation stay in `.subtitles/kept`, so a wrong line can be traced.
+Both transcripts and the translation stay in `.subtitles/kept`, so a wrong line can be traced.
 
 The queue gives way. It waits while a game runs, while another Python program or Blender works on the graphics card, and while there is too little free graphics memory. A program that stays open without working, such as an idle ComfyUI, stops counting after 10 minutes of low load and counts again as soon as it works. To see games and renders the panel needs `pip install psutil`; without it the queue stays put and the desk says so. It starts once the card has been free for 40 seconds, looks again before each model and each request, and the desk says what it is waiting for.
 

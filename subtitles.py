@@ -24,7 +24,7 @@ import episode_maps
 import llm_judge
 import subtitle_lines
 import subtitle_text
-from subtitle_text import LANGUAGES, Failure, check, model_name, translate
+from subtitle_text import LANGUAGES, Failure, model_name, translate
 
 ROOT = Path(__file__).resolve().parent
 DIR = ROOT / ".subtitles"
@@ -32,7 +32,7 @@ DB = ROOT / "subtitles.sqlite3"
 _EXE = "Scripts/python.exe" if os.name == "nt" else "bin/python"
 PYTHON, TORCH = DIR/"venv"/_EXE, DIR/"torch"/_EXE
 # step, the Python it runs in, the graphics memory it needs (GiB), progress when it starts
-STEPS = (("songs",PYTHON,0,1), ("voices",TORCH,6,4), ("first",PYTHON,6,12), ("second",TORCH,9,24))
+STEPS = (("songs",PYTHON,0,1), ("voices",TORCH,6,4), ("first",PYTHON,6,12), ("second",TORCH,13,24))
 TRANSLATOR = 22
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WAKE = threading.Event()
@@ -206,31 +206,29 @@ def listen(work, step, python, stop):
         raise Failure("speech")
 
 
-def transcribe(file, track, work, names=(), skip=(), told=lambda step,at: None, stop=lambda: None):
+def transcribe(file, track, work, prompt="", told=lambda step,at: None, stop=lambda: None):
     """[[start ms, end ms, text, what the second recogniser wrote or ""]]. Finished steps in `work` are kept."""
     if not all(p.exists() for p in (PYTHON,TORCH,DIR/"large-v3/model.bin",DIR/"voices/MelBandRoformer.ckpt",
                                     DIR/"second/config.json",DIR/"aligner/config.json")):
         raise Failure("setup")
     index, language, duration = track
     near = neighbours(file)
-    job = json.dumps(dict(file=str(file),track=index,language=language,ffmpeg=tool("ffmpeg"),models=str(DIR),neighbours=near,
-                          names=list(names),without=sorted(skip)),ensure_ascii=False)
+    job = json.dumps(dict(file=str(file),track=index,language=language,ffmpeg=tool("ffmpeg"),models=str(DIR),
+                          neighbours=near,prompt=prompt),ensure_ascii=False)
     if not (work/"job.json").exists() or (work/"job.json").read_text("utf-8")!=job:
         shutil.rmtree(work,ignore_errors=True)
         work.mkdir(parents=True)
         (work/"job.json").write_text(job,"utf-8")
     for step,python,needs,at in STEPS:
-        if step in skip and not (step=="second" and "align" not in skip) or (work/(step+".json")).exists():
+        if (work/(step+".json")).exists():
             continue
         told(step,at)
         why = needs and taken(needs)
         if why:
             raise Waiting(why)
         listen(work,step,python,stop)
-    read = lambda step: json.loads((work/(step+".json")).read_text("utf-8")) if (work/(step+".json")).exists() else None
-    first, second = read("first"), read("second") or {}
-    words = [second["words"],first["words"]] if second.get("words") else [second.get("first") or first["words"],[]]
-    found = subtitle_lines.compose(*words,first["speech"],read("songs") or [],duration/1000)
+    songs, first, second = (json.loads((work/(step+".json")).read_text("utf-8")) for step in ("songs","first","second"))
+    found = subtitle_lines.compose(second["first"],second["words"],first["speech"],songs,duration/1000)
     if not found:
         raise Failure("silent")
     return found
@@ -247,6 +245,8 @@ def srt(segments, lines, duration):
     entries=[]
     last=0
     for i,((start,end,*_),text) in enumerate(zip(segments,lines,strict=True)):
+        if not text.strip():
+            continue
         start=max(last,int(start))
         limit=segments[i+1][0] if i+1<len(segments) else duration
         end=min(duration,limit,max(start+700,int(end)))
@@ -254,7 +254,7 @@ def srt(segments, lines, duration):
             raise Failure("timing")
         last=end
         text=" ".join(text.split()).replace("-->", "→")
-        entries.append(f"{i+1}\n{timestamp(start)} --> {timestamp(end)}\n{text}\n\n")
+        entries.append(f"{len(entries)+1}\n{timestamp(start)} --> {timestamp(end)}\n{text}\n\n")
     if not entries:
         raise Failure("silent")
     return "".join(entries)
@@ -537,7 +537,7 @@ def publish(core, row, file, body, found):
         dest = rewrite(file,row["lang"],body,row["wrote"]) if row["redo"] else write_sub(file,row["lang"],body)
         db.execute("""UPDATE jobs SET state='done',progress=100,stage=NULL,redo=0,transcript=NULL,lines=NULL,wrote=?
             WHERE id=?""",(mark(dest.read_bytes()),row["id"]))
-    # both readings of the dialogue and both versions of the translation, to trace a wrong line with
+    # both readings of the dialogue and what is shown, to trace a wrong line with
     with contextlib.suppress(OSError):
         kept = DIR/"kept"/show.parent.name/show.name/(dest.stem+".json")
         kept.parent.mkdir(parents=True,exist_ok=True)
@@ -568,8 +568,7 @@ def process(core, row):
     file = Path(row["path"])
     if not folder(core,file) or not file.is_file() or fingerprint(file)!=row["stamp"]:
         raise Failure("changed")
-    skip = set(core.CONFIG.get("subtitle_without",[]))
-    names = subtitle_text.cast(core,subject(core,file)) if "names" not in skip else []
+    names = subtitle_text.cast(core,subject(core,file))
     if row["state"]=="listening":
         track = audio(probe(file)) if row["redo"] else inspect(file)
         if track is None:
@@ -580,7 +579,7 @@ def process(core, row):
                     raise Cancelled()
             if llm_judge.running_game():
                 raise Waiting("game")
-        segments = transcribe(file,track,DIR/"work"/str(row["id"]),[n["ja"] for n in names],skip,
+        segments = transcribe(file,track,DIR/"work"/str(row["id"]),subtitle_text.hint(names),
                               lambda step,at: update(row,stage=step,progress=at),stop)
         update(row, transcript=json.dumps(segments), duration=track[2], progress=35, stage=None, state="ready")
         return
@@ -588,9 +587,7 @@ def process(core, row):
         raise Failure("exists")
     segments = [[*seg,""][:4] for seg in json.loads(row["transcript"])]
     lang, said = row["lang"], [seg[2] for seg in segments]
-    done = json.loads(row["lines"] or "{}")
-    # a list is a translation that was under way before there was a second look
-    draft, final = (done.get("draft",[]),done.get("final",[])) if isinstance(done,dict) else (done,[])
+    shown = json.loads(row["lines"] or "[]")
     model = model_name(core.CONFIG)
     def room():
         """Before every request: is the card still ours?"""
@@ -600,22 +597,18 @@ def process(core, row):
             if mine:
                 subtitle_text.unload(model)
             raise Waiting(why)
-    size, look, total = subtitle_text.BATCH, subtitle_text.LOOK, len(segments)
-    while len(draft)<total:
+    size, total = subtitle_text.BATCH, len(segments)
+    while len(shown)<total:
         room()
-        at = len(draft)
-        draft += translate(said[at:at+size],lang,model,names,list(zip(said,draft))[-6:],said[at+size:at+size+4])
-        update(row, lines=json.dumps(dict(draft=draft)), stage=None, progress=35+int(50*len(draft)/total))
-    while len(final)<total and "check" not in skip:
-        room()
-        at = range(len(final),min(len(final)+look,total))
-        new = check([(i+1,said[i],segments[i][3],draft[i]) for i in at],lang,model,names)
-        final += [new.get(i+1,draft[i]) for i in at]
-        update(row, lines=json.dumps(dict(draft=draft,final=final)), stage="checking",
-               progress=85+int(14*len(final)/total))
-    final = final or draft
-    publish(core,row,file,srt(segments,final,row["duration"]),
-            [dict(start=a,end=b,said=c,heard=d,draft=e,shown=f) for (a,b,c,d),e,f in zip(segments,draft,final)])
+        at = len(shown)
+        new = translate(said[at:at+size],lang,model,names,list(zip(said,shown))[-6:],said[at+size:at+size+4],
+                        [seg[3] for seg in segments[at:at+size]])
+        if new.count("")>max(1,len(new)//4):    # one groan may stay out, but this is a model that does not answer
+            raise Failure("translation")
+        shown += new
+        update(row, lines=json.dumps(shown), progress=35+int(64*len(shown)/total))
+    publish(core,row,file,srt(segments,shown,row["duration"]),
+            [dict(start=a,end=b,said=c,heard=d,shown=e) for (a,b,c,d),e in zip(segments,shown)])
 
 
 def work_once(core):

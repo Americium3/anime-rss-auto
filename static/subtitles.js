@@ -47,7 +47,6 @@
     voices: ["Separating voices from music", "正在分离人声"],
     first: ["Listening", "正在听写"],
     second: ["Listening again and timing each line", "正在复听并对时间轴"],
-    checking: ["Checking the translation", "正在检查译文"],
     again: ["Redo", "重新生成"],
     kept: ["Redo failed, the old SRT is still there", "重新生成没成功，原来的字幕还在"],
     edited: ["The SRT was edited by hand.", "这份字幕被手动改过。"],

@@ -6,7 +6,7 @@ FOLDER/job.json names the sound, and every step leaves its result there as STEP.
     songs   openings and endings: what an episode shares with its neighbours. No model.
     voices  voices apart from music and effects (Mel-Band RoFormer)
     first   the first hearing, with the time of every word (Whisper large-v3)
-    second  another hearing, and when each of its words was said (Qwen3-ASR and its aligner)
+    second  another hearing, and when each word of both was said (Qwen3-ASR and its aligner)
 """
 import json
 import math
@@ -129,21 +129,10 @@ def voices(folder, job):
     pcm = (out.numpy()*32767).astype(np.int16).tobytes()
     subprocess.run([job["ffmpeg"], "-nostdin", "-v", "error", "-y", "-f", "s16le", "-ar", "44100", "-ac", "1", "-i",
                     "pipe:0", "-ar", str(RATE), "-f", "s16le", str(folder/"voices.raw")], input=pcm, check=True)
-    return {"peak": torch.cuda.max_memory_allocated()/2**30}
+    return {}
 
 
 # -- hearing ------------------------------------------------------------------
-
-def both(folder, job):
-    """What to listen to, and the other version for a second look where that had nothing."""
-    if "voices" in job["without"]:
-        if not (folder/"mix.raw").exists():
-            (decode(job, job["file"], job["track"], RATE)*32767).astype(np.int16).tofile(folder/"mix.raw")
-        x = sound(folder, "mix")
-        return x, x
-    pair = sound(folder, "voices"), sound(folder, "mix")
-    return pair[::-1] if job.get("hear") == "mix" else pair
-
 
 def breathe(x, spans, longest=18.0):
     """Cut a stretch without a pause at its quietest moment."""
@@ -160,6 +149,21 @@ def breathe(x, spans, longest=18.0):
     return out
 
 
+def loud(x, speech):
+    """Where the separated voices are about as loud as speech is in this episode: the detector passes over
+    whispers and shouts that are plainly there once the music is gone."""
+    size = RATE//20
+    level = 10*np.log10((x[:len(x)//size*size].reshape(-1, size)**2).mean(1) + 1e-10)
+    heard = np.zeros(len(level), bool)
+    for a, b in speech:
+        heard[int(a*20):int(b*20)] = True
+    if not heard.any():
+        return []
+    on = np.flatnonzero(np.diff(np.r_[False, level > max(np.median(level[heard])-14, -52), False]))
+    spans = lines.join([(a/20, b/20) for a, b in on.reshape(-1, 2)], .25)
+    return [(a, b) for a, b in spans if b-a >= .3]
+
+
 def missed(speech, words, least=.8):
     """Voices without a word."""
     gaps = lines.without(speech, [(w[0]-.2, w[1]+.2) for w in words])
@@ -169,28 +173,26 @@ def missed(speech, words, least=.8):
 def first(folder, job):
     from faster_whisper import WhisperModel
     from faster_whisper.vad import VadOptions, get_speech_timestamps
-    x, other = both(folder, job)
+    x, mix = sound(folder, "voices"), sound(folder, "mix")
     def active(x, level):
         options = VadOptions(threshold=level, min_speech_duration_ms=150, min_silence_duration_ms=250, speech_pad_ms=120)
         return [(s["start"]/RATE, s["end"]/RATE) for s in get_speech_timestamps(x, options)]
-    spans = active(sound(folder, "mix"), .5)
-    if "voices" not in job["without"]:
-        spans += active(sound(folder, "voices"), .35)
-    speech = lines.without(lines.join(spans, .1), result(folder, "songs") or [])
+    spans = active(mix, .5) + active(x, .35)
+    speech = lines.without(lines.join(spans + loud(x, spans), .1), result(folder, "songs") or [])
     speech = [s for s in speech if s[1]-s[0] >= .15]
     model = WhisperModel(str(Path(job["models"])/"large-v3"), device="cuda", compute_type="float16",
                          local_files_only=True, cpu_threads=4)
-    parts = lines.pieces(breathe(x, speech))
+    parts = lines.widen(lines.pieces(breathe(x, speech)), len(x)/RATE)
     language = job["language"]
     if language == "auto" and parts:
         sample = np.concatenate([x[int(a*RATE):int(b*RATE)] for a, b in parts[len(parts)//4:][:6]])
         language = model.detect_language(sample, language_detection_segments=4)[0]
-    def hear(x, spans, **loose):
+    def hear(x, spans, prompt=None, **loose):
         words = []
         for a, b in spans:
-            a = max(0, a-.1)
-            found, _ = model.transcribe(x[int(a*RATE):int((b+.1)*RATE)], language=language, beam_size=5,
-                                        word_timestamps=True, condition_on_previous_text=False, **loose)
+            found, _ = model.transcribe(x[int(a*RATE):int(b*RATE)], language=language, beam_size=5,
+                                        word_timestamps=True, condition_on_previous_text=False,
+                                        initial_prompt=prompt, **loose)
             for seg in found:
                 if seg.compression_ratio > 2.6 or seg.avg_logprob < (-1 if loose else -1.2):
                     continue
@@ -198,49 +200,41 @@ def first(folder, job):
                     continue
                 words.extend([a+w.start, a+w.end, w.word, w.probability] for w in seg.words or [])
         return words
-    words = hear(x, parts)
-    if "again" not in job["without"]:
-        words += hear(other, missed(speech, words), no_speech_threshold=None, log_prob_threshold=None, temperature=0)
-    return dict(language=language, speech=speech, pieces=parts, words=sorted(words))
+    # the names it may hear, and an example of punctuation, which it then writes too
+    words = hear(x, parts, job["prompt"] if language == "ja" else None)
+    # voices it had nothing to say about: once more with the music in, and less picky
+    words = lines.fill(words, hear(mix, lines.widen(missed(speech, words), len(x)/RATE),
+                                   no_speech_threshold=None, log_prob_threshold=None, temperature=0))
+    return dict(language=language, speech=speech, pieces=parts, words=words)
 
 
 def second(folder, job):
     import torch
-    from qwen_asr import Qwen3ASRModel, Qwen3ForcedAligner
-    x, other = both(folder, job)
-    before = result(folder, "first")
+    from qwen_asr import Qwen3ASRModel
+    x, before = sound(folder, "voices"), result(folder, "first")
     language = SPOKEN.get(before["language"])
     if not language or not before["pieces"]:
-        return dict(words=[])
+        return dict(words=[], first=before["words"])
     place = dict(dtype=torch.bfloat16, device_map="cuda:0")
-    align = "align" not in job["without"]
-    clip = lambda x, a, b: (x[int(max(0, a-.1)*RATE):int((b+.1)*RATE)], RATE)
-    within = lambda a, b: [w for w in before["words"] if a <= (w[0]+w[1])/2 <= b]
-    def timed(text, found, a, b):
-        items = [(max(0, a-.1)+t.start_time, max(0, a-.1)+t.end_time, t.text) for t in found or []]
-        return lines.attach(text, items) if align else lines.borrow(text, within(a, b))
-    words, first_words = [], None
-    if "second" in job["without"]:
-        aligner = Qwen3ForcedAligner.from_pretrained(str(Path(job["models"])/"aligner"), **place)
-        first_words = []
-        for a, b in before["pieces"]:
-            text = "".join(w[2] for w in within(a, b)).strip()
-            if text:
-                first_words += timed(text, aligner.align(clip(x, a, b), text, language)[0], a, b)
-    else:
-        extra = dict(forced_aligner=str(Path(job["models"])/"aligner"), forced_aligner_kwargs=place) if align else {}
-        model = Qwen3ASRModel.from_pretrained(str(Path(job["models"])/"second"), max_inference_batch_size=12, max_new_tokens=400,
-                                              **place, **extra)
-        def hear(x, spans):
-            if not spans:
-                return []
-            heard = model.transcribe(audio=[clip(x, a, b) for a, b in spans], language=language,
-                                     context=" ".join(job.get("names", [])), return_time_stamps=align)
-            return [u for (a, b), h in zip(spans, heard) if h.text for u in timed(h.text, h.time_stamps, a, b)]
-        words = hear(x, before["pieces"])
-        if "again" not in job["without"]:
-            words += hear(other, [s for s in missed(before["speech"], words) if s[1]-s[0] < 25])
-    return dict(words=sorted(words), first=first_words, peak=torch.cuda.max_memory_allocated()/2**30)
+    model = Qwen3ASRModel.from_pretrained(str(Path(job["models"])/"second"), max_inference_batch_size=12, max_new_tokens=400,
+                                          forced_aligner=str(Path(job["models"])/"aligner"), forced_aligner_kwargs=place, **place)
+    clip = lambda a, b: (x[int(a*RATE):int(b*RATE)], RATE)
+    timed = lambda text, found, a: lines.attach(text, [(a+t.start_time, a+t.end_time, t.text) for t in found or []])
+    # no list of names as context: over music and shouting it writes the list down
+    spans = before["pieces"]
+    heard = model.transcribe(audio=[clip(*s) for s in spans], language=language, return_time_stamps=True)
+    words = [u for (a, _), h in zip(spans, heard) if h.text for u in timed(h.text, h.time_stamps, a)]
+    # what Whisper wrote, with better times than its own
+    told = [(a, b, [w for w in before["words"] if a <= (w[0]+w[1])/2 <= b]) for a, b in spans]
+    told = [(a, b, own, "".join(w[2] for w in own).strip()) for a, b, own in told]
+    told = [t for t in told if lines.plain(t[3])]
+    first_words = []
+    for i in range(0, len(told), 12):
+        part = told[i:i+12]
+        found = model.forced_aligner.align([clip(a, b) for a, b, *_ in part], [t for *_, t in part], [language]*len(part))
+        for (a, _, own, text), times in zip(part, found):
+            first_words += lines.trust(timed(text, times, a), own)
+    return dict(words=words, first=first_words)
 
 
 def main():

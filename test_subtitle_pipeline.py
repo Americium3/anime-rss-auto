@@ -60,24 +60,39 @@ def test_punctuation_returns_to_the_words():
     assert lines.attach("Well, go on.", [(0, 1, "Well"), (1, 2, "go"), (2, 3, "on")])[1] == [1, 2, "go "]
 
 
-def test_times_are_borrowed_from_the_other_hearing():
-    got = lines.borrow("朝が来た。", [[0, 1, "あさ"], [1, 2, "が"], [2, 3, "来"], [3, 4, "た"]])
-    assert lines.said(got) == "朝が来た。" and [g[:2] for g in got[1:]] == [[1, 2], [2, 3], [3, 4]]
-    assert lines.borrow("違う", [[0, 1, "花"]]) == []
-
-
 def test_a_word_does_not_hold_a_silence():
     assert lines.settle([[0, 6, "え"], [6, 6.5, "行こう"]])[0][0] > 5
     assert lines.settle([[0, .5, "行こう"], [.5, 9, "ね"]])[1][1] < 2
 
 
-def test_what_one_of_them_missed():
-    heard = [(0, 10)]
-    first, second = words(0, "おはよう"), [[*w, .9] for w in words(0, "お早う") + words(4, "まだ", "眠い")]
-    assert lines.said(lines.merge(first, second, heard)) == "おはようまだ眠い"
-    unsure = [[*w[:3], .2] for w in second]
-    assert lines.said(lines.merge(first, unsure, heard)) == "おはよう"
-    assert lines.said(lines.merge(first, second, [(0, 1)])) == "おはよう"      # no voice there
+def test_a_phrase_needs_a_voice_under_it():
+    first = words(0, "おはよう") + words(5, "また", "明日")
+    assert lines.said(lines.heard(first, [(0, 1)])) == "おはよう"
+    assert lines.said(lines.heard(first, [(0, 1), (5, 5.4)])) == "おはようまた明日"
+
+
+def test_a_breath_inside_a_sentence():
+    got = lines.lines([*words(0, "朝", "の"), *words(2, "が", "遅い"), *words(4, "行く")])
+    assert [g[2] for g in got] == ["朝のが遅い", "行く"]
+
+
+def test_an_aligner_that_got_lost():
+    own = words(10, "雨", "が", "降っ", "て", "きた", "ね")
+    lost = [[10.1, 10.3, "雨"], [10.3, 10.5, "が"], [14, 14, "降っ"], [14, 14, "て"], [14, 14, "きた"], [14, 14, "ね。"]]
+    got = lines.trust(lost, own)
+    assert got[1][:2] == [10.3, 10.5] and [round(g[0], 1) for g in got[2:]] == [10.6, 10.9, 11.2, 11.5]
+    assert lines.said(got) == "雨が降ってきたね。" and all(a[1] <= b[0] for a, b in zip(got, got[1:]))
+    assert lines.trust(lost, own[:3]) == lost
+
+
+def test_marks_come_from_the_one_that_writes_them():
+    got = lines.punctuate(words(0, "行く", "よ", "早く"), words(0.05, "いく", "よ。", "はやく！"))
+    assert lines.said(got) == "行くよ。早く！"
+
+
+def test_what_the_recogniser_is_told():
+    names = [dict(ja="北野", lead=True), dict(ja="星ヶ丘/星が丘", lead=False, group=True), dict(ja="長い"*60, lead=True)]
+    assert text.hint(names).startswith("星ヶ丘、北野。はい") and text.hint([]).startswith("はい")
 
 
 @pytest.mark.parametrize("line,invented", [
@@ -85,7 +100,7 @@ def test_what_one_of_them_missed():
     ("ありがとうございました", False), ("字", False), ("今日の試合、見てくれた?", False)])
 def test_invented_lines(line, invented):
     assert lines.phantom(line) == invented
-    kept = lines.merge([[0, 2, line]], [], [(0, 2)])
+    kept = lines.heard([[0, 2, line]], [(0, 2)])
     assert bool(kept) != invented
 
 
@@ -111,6 +126,7 @@ def test_numbers_keep_every_digit(number):
 
 
 def test_both_readings_are_kept():
+    assert lines.compose([[*w, .9] for w in words(0, "橋。")], [], [(0, 1)], [], 5)[0][2:] == ["橋。", ""]
     got = lines.compose(words(0, "橋を", "渡る。"), [[*w, .9] for w in words(0, "箸を", "渡る。")], [(0, 1)], [], 5)
     assert got == [[0, got[0][1], "橋を渡る。", "箸を渡る。"]]
 
@@ -170,18 +186,9 @@ def test_a_page_with_a_line_from_before_is_asked_again_in_halves(monkeypatch):
         return {"1": "新的"}
     monkeypatch.setattr(text, "ask", ask)
     assert text.translate(["一つ", "二つ"], "zh-Hans", "m", (), [("前の", "这是上一句的字幕")]) == ["新的", "新的"]
-    monkeypatch.setattr(text, "ask", lambda *a, **k: {"1": ""})
-    with pytest.raises(text.Failure):
-        text.translate(["一つ"], "zh-Hans", "m")
 
 
-def test_only_sensible_corrections_are_taken(monkeypatch):
-    rows = [(n, "橋を渡る", "箸を渡る", "用筷子渡过去") for n in range(1, 11)]
-    answer = lambda *changes: monkeypatch.setattr(text, "ask", lambda *a, **k: dict(
-        changes=[dict(line=n, text=t) for n, t in changes]))
-    answer((1, "过桥"), (2, ""), (3, "橋を渡る"), (4, "过"*60), (99, "过桥"), (5, "用筷子渡过去"))
-    assert text.check(rows, "zh-Hans", "m") == {1: "过桥"}
-    answer(*((n, "走过那座桥") for n in range(1, 10)))
-    assert text.check(rows, "zh-Hans", "m") == {}
-    monkeypatch.setattr(text, "ask", lambda *a, **k: [])
-    assert text.check(rows, "zh-Hans", "m") == {}
+def test_a_groan_does_not_stop_the_episode(monkeypatch):
+    monkeypatch.setattr(text, "ask", lambda model, system, body, *a, **k: {
+        n: "" if line["said"] == "うっ" else "译" for n, line in body["lines"].items()})
+    assert text.translate(["行こう", "うっ", "はい"], "zh-Hans", "m") == ["译", "", "译"]
