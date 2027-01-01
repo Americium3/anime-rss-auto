@@ -101,11 +101,11 @@
   const open = r => r.state !== "done" && r.state !== "skipped";
   const say = rows => {
     const of = f => rows.filter(f).length;
-    const working = of(r => ["queued", "ready", "listening", "translating"].includes(r.state)), left = of(waiting), done = of(r => r.state === "done");
+    const queued = of(r => ["queued", "ready"].includes(r.state) || working(r)), left = of(waiting), done = of(r => r.state === "done");
     const now = rows.find(working);
     return (lang === "zh"
-      ? [working && `正在生成 ${working} 集${now ? `，当前 ${now.progress}%` : ""}`, left && `${left} 集待处理`, done && `${done} 集已生成`]
-      : [working && `generating ${working}${now ? `, now ${now.progress}%` : ""}`, left && `${left} pending`, done && `${done} done`]
+      ? [queued && `正在生成 ${queued} 集${now ? `，当前 ${now.progress}%` : ""}`, left && `${left} 集待处理`, done && `${done} 集已生成`]
+      : [queued && `generating ${queued}${now ? `, now ${now.progress}%` : ""}`, left && `${left} pending`, done && `${done} done`]
     ).filter(Boolean).join(lang === "zh" ? "，" : ", ");
   };
   // the number on the station's sign: episodes that wait for a press or are being worked on
