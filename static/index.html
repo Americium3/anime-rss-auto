@@ -1362,6 +1362,35 @@ function fixtureData() {
       "done")),
     onhold: [], dropped: [],
   };
+  // The subtitle desk (?subtitles opens it): a show whose transcripts are kept, with a full word list; one that is being
+  // listened to for the first time, with an empty list; and one whose list can't be read.
+  const sub = (id, show, n, state, o) => Object.assign({
+    id, show, cour: "2026.07", bgm_id: null, file: `[ABEMA] Fixture ${show} - ${String(n).padStart(2, "0")} [1080p].mkv`,
+    state, lang: "zh-Hans", error: null, progress: 0, stage: null, redo: false, reuse: false,
+  }, o);
+  const subs = [
+    sub(1, "海边的观测所", 1, "translating", { stage: "names", progress: 35, redo: true, reuse: true }),
+    sub(2, "海边的观测所", 2, "queued", { redo: true, reuse: true }),
+    sub(3, "海边的观测所", 3, "done", { reuse: true }),
+    sub(4, "海边的观测所", 4, "done", { reuse: true }),
+    sub(5, "落后三集的番", 1, "translating", { stage: "names", progress: 35 }),
+    sub(6, "落后三集的番", 2, "listening", { stage: "second", progress: 24 }),
+    sub(7, "落后三集的番", 3, "done"),
+    sub(8, "落后三集的番", 4, "done", { reuse: true }),
+    sub(9, "元气长跑番", 1, "missing", { lang: null }),
+    sub(10, "元气长跑番", 2, "failed", { error: "model" }),
+  ];
+  const words = [
+    { ja: "見本 花子", zh: "样本花子", read: "みほん はなこ", lines: 41 },
+    { ja: "架空丸", zh: "架空号", read: "", lines: 1 },
+    { ja: "とても長い名前の観測用気球二号機", zh: "名字特别长的二号观测气球", read: "とてもながいなまえのかんそくようききゅうにごうき", lines: 0 },
+  ];
+  const names = [
+    ["仮名山高校", "假名山高中", "group", 58], ["見本 太郎", "样本太郎", "person", 44], ["例文 ひらがな", "", "person", 37],
+    ["海辺観測所", "海边观测所", "group", 23], ["仮置 つくえ", "假置 桌子", "person", 19], ["ダミー・ヘッド", "假人·海德", "person", 12],
+    ["観測艇かもめ", "观测艇海鸥", "thing", 7], ["とても長い名前の気象観測同好会", "名字特别长的气象观测同好会", "group", 3],
+    ["空欄 うめる", "空栏 填", "person", 1],
+  ].map(([ja, zh, kind, lines]) => ({ ja, zh, kind, lines }));
   const counts = Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length]));
   // Counted the way the backend counts it: across every collection type, since
   // that is the one thing the no-mikan tab does that the others cannot.
@@ -1383,6 +1412,11 @@ function fixtureData() {
     "/api/subgroups/": { subgroups: [
       { id: 583, name: "ANi" }, { id: 370, name: "LoliHouse" },
       { id: 615, name: "Sakurato" }, { id: 202, name: null }] },
+    "/api/subtitles": { scan: "ok", paused: false, jobs: subs },
+    "/api/subtitles/shows": ["2026.07/海边的观测所", "2026.07/落后三集的番", "2026.07/元气长跑番"],
+    "/api/subtitles/words?show=2026.07/海边的观测所": { words, names },
+    "/api/subtitles/words?show=2026.07/落后三集的番": { words: [], names: [] },
+    "/api/subtitles/words?show=2026.07/元气长跑番": 500,
   };
 }
 
@@ -1398,8 +1432,9 @@ if (FIXTURE) {
       console.error(msg);
       return Promise.reject(new Error(msg));
     }
-    const hit = data[path] || (path.startsWith("/api/subgroups/") ? data["/api/subgroups/"] : null);
+    const hit = data[path] || data[decodeURIComponent(url)] || (path.startsWith("/api/subgroups/") ? data["/api/subgroups/"] : null);
     if (!hit) return real(url, opts);
+    if (typeof hit === "number") return Promise.resolve({ ok: false, status: hit, json: () => Promise.resolve({}) });
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(hit) });
   };
 }
@@ -1437,7 +1472,7 @@ const TOUCH = [
   [".seg button, .fchip, .sched-day, .gpick-list button", "check"],
   [".sched-toggle", "toggle"],
   [".ticket", "card"],
-  [".unfiled-head, .unfiled-all, .unit, .sound, .sched-item", "paper"],
+  [".unfiled-head, .unfiled-all, .unit, .sound, .sched-item, .sub-plate", "paper"],
   [".premiere .btn, .unfiled .btn", "stamp"],
   [".btn, .gpick-btn", "press"],
 ];

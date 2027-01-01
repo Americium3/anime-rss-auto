@@ -13,6 +13,8 @@ LATER = re.compile("[はがをにのともたてだへねよわな]|です|で�
                    "ちゃん|さん|くん|君|様|殿|先輩|たち|達|者|語|的|人")
 LONGEST = 7.0       # seconds one line may stay up
 WIDE = 34           # and how much it may hold; letters of an alphabet count half
+# Raise it by hand when listening changes so that transcripts come out differently. Redo then listens again.
+LISTEN = 1
 
 # What recognisers write over music, laughter and silence because their training videos end that way.
 _PHANTOM = re.compile(

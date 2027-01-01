@@ -46,9 +46,116 @@
   box-shadow: inset 0 .12rem .25rem #29466522;
 }
 #sub-desk .sub-list { min-height: 0; }
+/* or the key that Tab goes to next ends up under the tray, which lies below one's own pairs and above the others */
+#sub-desk { --tray: 9.5rem; }
+#sub-desk [data-part="own"] button { scroll-margin-bottom: var(--tray); }
+#sub-desk [data-part="found"] button { scroll-margin-top: var(--tray); }
 @media (max-width: 640px) {
   #sub-desk .sub-picker label { position: absolute; clip-path: inset(50%); }
   #sub-desk .sub-picker { flex-wrap: wrap; }
   #sub-desk .sub-picker select { font-size: 1rem; }
   #sub-desk .sub-picker .btn { padding-inline: .7rem; }
+}
+#sub-desk section header .sub-actions { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+#sub-desk .sub-aside { padding: 0 .65rem; margin: .5rem 0 .2rem; }
+
+/* The word list of a show. A pair of one's own is a station sign, the Japanese and the Chinese at the two ends of its
+   line; a name from Bangumi is a small plate. Between them lies the tray in which a pair is written, and it stays in
+   sight wherever the list is scrolled to. */
+#sub-desk h2 small { font-size: 1.15rem; margin-left: .4rem; }
+#sub-desk .sub-sign, #sub-desk .sub-plate, #sub-desk .sub-entry {
+  --c: #f5f6f8; border: 0 solid transparent;
+  background: linear-gradient(var(--c) 0 0) 50% / calc(100% - .3rem) calc(100% - .3rem) no-repeat;
+}
+#sub-desk [data-part="own"] li { border: 0; padding: .4rem .3rem; gap: .9rem; }
+#sub-desk .sub-sign {
+  display: grid; grid-template-columns: minmax(0,1fr) 4.4rem minmax(0,1fr) auto; align-items: center; gap: .1rem .9rem;
+  flex: 1; min-width: 0; padding: .8rem 1.35rem; overflow-wrap: anywhere; line-height: 1.3;
+  border-image: url("/static/station/art/ui/plate-note.webp") 72 fill / var(--s1_8) / var(--s_6);
+}
+#sub-desk .sub-sign span { font-size: 1.16rem; text-align: right; }
+#sub-desk .sub-sign rt { font-size: max(12px, .82rem); color: var(--mute); }
+#sub-desk .sub-sign b { font-size: 1.34rem; font-weight: inherit; color: var(--navy); }
+#sub-desk .sub-sign small { margin: 0; white-space: nowrap; }
+/* the line from one name to the other, with its stop */
+#sub-desk .sub-sign i {
+  height: 1.7rem;
+  background: url("/static/station/art/ui/stud-here.webp") center / 1.7rem no-repeat,
+    url("/static/station/art/ui/track-done.webp") center / 100% 1.4rem no-repeat;
+}
+/* nothing written yet: a sign without names, its stop still white */
+#sub-desk .sub-unnamed { grid-template-columns: 4.4rem 1fr; margin: .7rem .3rem .4rem; }
+#sub-desk .sub-unnamed span { text-align: left; color: var(--mute); font-size: 1.08rem; }
+#sub-desk .sub-unnamed i {
+  background: url("/static/station/art/ui/stud.webp") center / 1.5rem no-repeat,
+    url("/static/station/art/ui/track.webp") center / 100% 1.4rem no-repeat;
+}
+
+#sub-desk .sub-entry {
+  --c: #b2c3d6; position: sticky; top: .3rem; bottom: .6rem; z-index: 2;
+  margin: .9rem -.12rem; padding: .85rem 1.15rem 1.05rem;
+  border-image: url("/static/station/art/ui/trough.webp") 60 fill / var(--s1_5) / var(--s_25);
+}
+#sub-desk .sub-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; margin-bottom: .45rem; }
+#sub-desk .sub-said strong { font-size: 1.14rem; font-weight: inherit; color: var(--navy); overflow-wrap: anywhere; }
+#sub-desk .sub-said [role=status]:not(:empty) { margin: 0; color: var(--navy); }
+#sub-desk .sub-said [role=status].bad {
+  padding: .22rem .7rem; border-radius: .1rem; color: #821a26; box-shadow: .1rem .16rem .22rem rgb(28 44 82 / .32);
+  background: url("/static/station/art/ui/fibre.webp") 0 0 / 18rem, #ffdfe2;
+}
+#sub-desk .sub-entry fieldset {
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)) auto; align-items: end; gap: .5rem .9rem;
+  min-width: 0; margin: 0; padding: 0; border: 0;
+}
+#sub-desk .sub-entry label { display: grid; gap: .2rem; color: var(--navy); font-size: 1.02rem; }
+#sub-desk .sub-entry input { width: 100%; }
+#sub-desk .sub-entry .sub-actions { flex-wrap: wrap; justify-content: flex-start; padding-bottom: .25rem; }
+#sub-desk .sub-entry input:disabled { opacity: .65; }
+#sub-desk .sub-entry input[aria-invalid="true"] { filter: drop-shadow(0 0 .12rem var(--bad)) drop-shadow(0 0 .3rem #c9303faa); }
+
+#sub-desk .sub-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(14.5rem,1fr)); gap: .75rem .8rem; padding: .5rem .3rem .9rem; }
+#sub-desk .sub-names li { display: block; padding: 0; border: 0; }
+#sub-desk .sub-plate {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-content: space-between; align-items: baseline; gap: .12rem .7rem;
+  width: 100%; height: 100%; padding: .7rem .9rem .75rem; text-align: left; line-height: 1.3; overflow-wrap: anywhere;
+  border-image: url("/static/station/art/ui/plate-white.webp") 56 fill / var(--s1_4) / var(--s_45);
+  transition: transform .25s var(--spring), filter .2s;
+}
+#sub-desk .sub-plate b { font-size: 1.2rem; font-weight: inherit; color: var(--navy); }
+#sub-desk .sub-plate .sub-none { font-size: 1.05rem; color: #b91f58; }
+#sub-desk .sub-plate small { margin: 0; white-space: nowrap; }
+#sub-desk .sub-plate span { font-size: 1.02rem; }
+#sub-desk .sub-plate em { justify-self: end; font-style: normal; font-size: .94rem; line-height: 1; padding: .24rem .42rem; border-radius: .16rem; background: #dcf2e2; color: #17724f; }
+/* the band of a station sign, with the place you are at */
+#sub-desk .sub-plate::after {
+  content: ""; grid-column: 1 / -1; height: .24rem; margin-top: .3rem;
+  background: linear-gradient(90deg, var(--sky) calc(50% - .7rem), #ee5e90 0 calc(50% + .7rem), var(--sky) 0);
+}
+#sub-desk .sub-plate:hover { transform: translateY(-.16rem); filter: brightness(1.02) drop-shadow(0 .3rem .25rem rgb(28 44 82 / .25)); }
+#sub-desk .sub-plate:active { transform: none; filter: brightness(.95); }
+
+#sub-desk .skel-row { padding: 0 .65rem; }
+#sub-desk .faultbar { justify-items: start; margin: .7rem .3rem .4rem; }
+@media (max-width: 800px) {
+  #sub-desk section header .btn, #sub-desk [data-part="own"] .btn { padding-inline: .8rem; }
+  #sub-desk [data-part="own"] li { gap: .3rem; }
+  #sub-desk .sub-sign { grid-template-columns: minmax(0,1fr) 2.6rem minmax(0,1fr); padding: .7rem 1.1rem; gap: .1rem .5rem; }
+  #sub-desk .sub-sign small { grid-column: 1 / -1; text-align: center; }
+  #sub-desk .sub-unnamed { grid-template-columns: 2.6rem 1fr; }
+  #sub-desk { --tray: 15.5rem; }
+  #sub-desk .sub-entry { padding: .7rem .9rem .9rem; }
+  #sub-desk .sub-entry fieldset { grid-template-columns: repeat(2, minmax(0,1fr)); gap: .4rem .7rem; }
+  #sub-desk .sub-entry input { padding-inline: .8rem; }
+  #sub-desk .sub-entry .btn { padding-inline: .7rem; }
+}
+/* upright it is too narrow for a sign with its keys beside it */
+@media (max-width: 560px) {
+  #sub-desk section header .btn { white-space: normal; }
+  #sub-desk [data-part="own"] li { flex-direction: column; align-items: stretch; gap: .45rem; padding-bottom: .7rem; }
+  #sub-desk [data-part="own"] .sub-actions { justify-content: flex-end; }
+}
+/* a phone on its side has no room for a tray that stays */
+@media (max-height: 500px) {
+  #sub-desk .sub-entry { position: static; }
+  #sub-desk { --tray: 0; }
 }

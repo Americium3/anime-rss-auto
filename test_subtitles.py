@@ -1,7 +1,9 @@
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
+import json
 import os
+import sqlite3
 import sys
 
 import pytest
@@ -11,6 +13,8 @@ from fastapi.testclient import TestClient
 import anime_rss as rss
 import subtitle_text as text
 import subtitles as s
+
+LISTEN = s.transcribe       # the fixture puts a stand-in in its place
 
 
 @pytest.fixture
@@ -35,8 +39,18 @@ def env(tmp_path,monkeypatch):
         dict(index=1,codec_type="audio",tags=dict(language="jpn"))],format=dict(duration="8")))
     monkeypatch.setattr(s,"transcribe",lambda *args:[[0,2100,"東京",""],[2000,8500,"駅","液"]])
     monkeypatch.setattr(s,"model_name",lambda config:"local")
-    monkeypatch.setattr(s,"translate",lambda batch,lang,model,*context:["Tokyo","Station"])
+    monkeypatch.setattr(s.subtitle_names,"cast",lambda core,subject,show=None:[])
+    monkeypatch.setattr(s.subtitle_names,"correct",lambda lines,names:[
+        dict(said=said,heard=heard,fixed=[],maybe=[],names=[]) for said,heard in lines])
+    says(monkeypatch,"Tokyo","Station")
     return core
+
+
+def says(monkeypatch, *lines):
+    """What the model makes of the two lines of every episode here."""
+    def translate(show, a, b):
+        show.shown[a:] = lines[a:b]
+    monkeypatch.setattr(text,"translate",translate)
 
 
 def rows(env):
@@ -107,6 +121,10 @@ def test_write_and_mirror(env,lang):
     env._jellyfin_refresh.assert_called_once()
 
 
+def record(sub):
+    return s.DIR/"kept"/"2026.10"/"A"/(sub.stem+".json")
+
+
 def finished(env, i=1, lang="zh-Hans"):
     file = env.episode(i)
     s.discover(env, file)
@@ -120,7 +138,7 @@ def test_redo_writes_into_the_same_file_and_keeps_a_copy(env, monkeypatch):
     link = sub.with_name("in the mirror.srt")
     os.link(sub, link)
     old = sub.read_bytes()
-    monkeypatch.setattr(s, "translate", lambda *args: ["Edo", "Station"])
+    says(monkeypatch, "Edo", "Station")
     assert s.change(1, "again", None) == {"count": 1}
     assert rows(env)[0]["redo"] and sub.read_bytes() == old
     s.work_once(env)
@@ -132,13 +150,16 @@ def test_redo_writes_into_the_same_file_and_keeps_a_copy(env, monkeypatch):
     copies = list((s.DIR/"backup"/"2026.10"/"A").iterdir())
     assert [c.read_bytes() for c in copies] == [old]
     assert {p.name for p in file.parent.iterdir()} == {file.name, sub.name, link.name}
-    trace = (s.DIR/"kept"/"2026.10"/"A"/(sub.stem+".json")).read_text("utf-8")
-    assert "東京" in trace and "液" in trace
+    trace = json.loads(record(sub).read_text("utf-8"))
+    assert trace == dict(version=2, stamp=s.fingerprint(file), listen=1, bangumi=None, lines=[
+        dict(start=0, end=2100, said="東京", heard="", shown="Edo", names=[], fixed=[]),
+        dict(start=2000, end=8500, said="駅", heard="液", shown="Station", names=[], fixed=[])])
 
 
 def test_redo_that_fails_or_is_cancelled_leaves_the_old_one(env, monkeypatch):
     _, sub = finished(env)
     old = sub.read_bytes()
+    record(sub).unlink()
     s.change(1, "again", None)
     s.change(1, "cancel", None)
     assert rows(env)[0]["state"] == "done" and not s.work_once(env)
@@ -161,6 +182,189 @@ def test_redo_is_not_for_an_edited_subtitle(env):
         s.change(2, "again", None)
 
 
+def test_redo_does_not_listen_again_to_the_same_sound(env, monkeypatch):
+    file, sub = finished(env)
+    assert rows(env)[0]["reuse"]
+    listening = Mock(side_effect=AssertionError())
+    monkeypatch.setattr(s, "transcribe", listening)
+    says(monkeypatch, "Edo", "Station")
+    s.change(1, "again", None)
+    assert rows(env)[0]["reuse"] and rows(env)[0]["state"] == "queued"
+    s.work_once(env)
+    with s.database() as db:
+        row = db.execute("SELECT * FROM jobs").fetchone()
+    assert (row["state"], row["duration"], row["progress"]) == ("ready", 8000, 35)
+    assert json.loads(row["transcript"]) == [[0, 2100, "東京", ""], [2000, 8500, "駅", "液"]]
+    s.work_once(env)
+    assert "Edo" in sub.read_text("utf-8-sig") and not listening.called and rows(env)[0]["reuse"]
+
+
+def rewritten(path, change):
+    data = json.loads(path.read_text("utf-8"))
+    path.write_text(json.dumps(change(data)), "utf-8")
+
+
+@pytest.mark.parametrize("change,reuse", [
+    (lambda kept: kept, True),
+    (lambda kept: kept | dict(stamp="5:1"), False),
+    (lambda kept: kept | dict(listen=0), False),
+    (lambda kept: kept | dict(lines=[]), False),
+    (lambda kept: kept["lines"], True),         # as the first version wrote it
+    (lambda kept: [], False),
+])
+def test_when_a_redo_listens_again(env, monkeypatch, change, reuse):
+    _, sub = finished(env)
+    rewritten(record(sub), change)
+    os.utime(record(sub), (4e9, 4e9))
+    assert rows(env)[0]["reuse"] == reuse
+    listening = Mock(return_value=[[0, 2100, "京都", ""], [2100, 8000, "駅", ""]])
+    monkeypatch.setattr(s, "transcribe", listening)
+    s.change(1, "again", None)
+    assert rows(env)[0]["reuse"] == reuse
+    s.work_once(env), s.work_once(env)
+    assert listening.called != reuse
+    kept = s.kept(record(sub))
+    assert kept["version"] == 2 and kept["lines"][0]["said"] == ("東京" if reuse else "京都")
+    assert rows(env)[0]["reuse"]
+
+
+def test_an_old_transcript_has_to_be_newer_than_the_video(env):
+    _, sub = finished(env)
+    rewritten(record(sub), lambda kept: kept["lines"])
+    os.utime(record(sub), (1, 1))
+    assert not rows(env)[0]["reuse"]
+    record(sub).write_text("[{", "utf-8")
+    assert not rows(env)[0]["reuse"] and s.kept(record(sub)) is None
+
+
+def test_a_new_way_of_listening_counts_for_what_was_heard_before_it(env, monkeypatch):
+    s.discover(env, env.episode(1))
+    s.change(1, "generate", "en")
+    s.work_once(env)
+    monkeypatch.setattr(s.subtitle_lines, "LISTEN", 2)
+    s.work_once(env)
+    assert rows(env)[0]["state"] == "done" and not rows(env)[0]["reuse"]
+
+
+def test_what_is_heard_the_new_way_is_kept_as_that(env, monkeypatch):
+    monkeypatch.setattr(s.subtitle_lines, "LISTEN", 2)
+    _, sub = finished(env)
+    assert rows(env)[0]["reuse"] and s.kept(record(sub))["listen"] == 2
+
+
+def test_both_steps_get_the_names_of_the_show(env, monkeypatch):
+    names = [dict(ja="見本", kind="person", user=True, lead=False)]
+    monkeypatch.setattr(s.subtitle_names, "cast", Mock(return_value=names))
+    monkeypatch.setattr(s, "subject", lambda core, file: 7)
+    monkeypatch.setattr(s, "transcribe", Mock(return_value=[[0, 2100, "東京", ""], [2100, 8000, "駅", ""]]))
+    _, sub = finished(env)
+    assert [c.args for c in s.subtitle_names.cast.call_args_list] == [(env, 7, "2026.10/A")]*2
+    assert s.transcribe.call_args.args[3] == s.subtitle_names.hint(names) and "見本" in s.subtitle_names.hint(names)
+    assert s.kept(record(sub))["bangumi"] == 7
+
+
+def test_a_translation_goes_on_where_it_stopped(env, monkeypatch):
+    done = []
+    def translate(show, a, b):
+        if a == 1 and len(done) == 1:
+            done.append("stopped")
+            raise s.Waiting("game")
+        done.append((a, b))
+        show.shown[a:] = ["Tokyo", "Station"][a:b]
+    monkeypatch.setattr(text, "BATCH", 1)
+    monkeypatch.setattr(text, "translate", translate)
+    s.discover(env, env.episode(1))
+    s.change(1, "generate", "en")
+    s.work_once(env)
+    with pytest.raises(s.Waiting):
+        s.work_once(env)
+    s.work_once(env)
+    assert done == [(0, 1), "stopped", (1, 2)] and rows(env)[0]["state"] == "done"
+
+
+def test_a_kept_file_that_cannot_be_written_leaves_the_old_one(env, monkeypatch):
+    _, sub = finished(env)
+    old = record(sub).read_bytes()
+    replace = os.replace
+    def full(a, b):
+        if str(b).endswith(".json"):
+            raise OSError("disk full")
+        replace(a, b)
+    monkeypatch.setattr(s.os, "replace", full)
+    says(monkeypatch, "Edo", "Station")
+    s.change(1, "again", None)
+    s.work_once(env), s.work_once(env)
+    assert "Edo" in sub.read_text("utf-8-sig") and rows(env)[0]["state"] == "done"
+    assert record(sub).read_bytes() == old and [p.name for p in record(sub).parent.iterdir()] == [record(sub).name]
+
+
+def test_listening_goes_on_where_it_stopped(env, monkeypatch, tmp_path):
+    there = tmp_path/"there"
+    there.touch()
+    for name in ("PYTHON", "TORCH"):
+        monkeypatch.setattr(s, name, there)
+    for name in ("large-v3/model.bin", "voices/MelBandRoformer.ckpt", "second/config.json", "aligner/config.json"):
+        (s.DIR/name).parent.mkdir(parents=True, exist_ok=True)
+        (s.DIR/name).touch()
+    monkeypatch.setattr(s, "neighbours", lambda file: [])
+    monkeypatch.setattr(s, "tool", lambda name: name)
+    monkeypatch.setattr(s.subtitle_lines, "compose", lambda *args: [[0, 1, "東京", ""]])
+    ran, work = [], tmp_path/"work"
+    def listen(work, step, python, stop):
+        ran.append(step)
+        (work/(step+".json")).write_text('{"first": 0, "words": 0, "speech": 0}', "utf-8")
+    monkeypatch.setattr(s, "listen", listen)
+    def heard(prompt, index=1):
+        ran.clear()
+        LISTEN("a.mkv", (index, "ja", 8000), work, prompt)
+        return ran, json.loads((work/"job.json").read_text("utf-8"))
+    steps, job = heard("見本。")
+    assert steps == ["songs", "voices", "first", "second"] and (job["prompt"], job["listen"]) == ("見本。", s.subtitle_lines.LISTEN)
+    (work/"second.json").unlink()
+    steps, job = heard("見本、空欄。")
+    assert steps == ["second"] and job["prompt"] == "見本。", "a new name does not undo what is done"
+    assert heard("見本。", index=2)[0] == ["songs", "voices", "first", "second"]
+    monkeypatch.setattr(s.subtitle_lines, "LISTEN", 9)
+    assert len(heard("見本。", index=2)[0]) == 4
+
+
+def test_looking_at_the_queue_reads_a_kept_file_once(env, monkeypatch):
+    _, sub = finished(env)
+    reading = Mock(wraps=s.kept)
+    monkeypatch.setattr(s, "kept", reading)
+    assert [rows(env)[0]["reuse"] for _ in range(3)] == [True]*3 and reading.call_count == 1
+
+
+def test_a_job_says_when_it_collects_the_names(env, monkeypatch):
+    stages = []
+    def stopped(show, a, b):
+        stages.append(rows(env)[0]["stage"])
+        raise s.Waiting("game")
+    s.discover(env, env.episode(1))
+    s.change(1, "generate", "en")
+    s.work_once(env)
+    monkeypatch.setattr(s.subtitle_names, "cast", lambda *args: stages.append(rows(env)[0]["stage"]) or [])
+    monkeypatch.setattr(text, "translate", stopped)
+    with pytest.raises(s.Waiting):
+        s.work_once(env)
+    assert stages == ["names", None]
+
+
+def test_a_database_from_before(env):
+    file = env.episode(1)
+    with sqlite3.connect(s.DB) as db:
+        db.execute("""CREATE TABLE jobs (id INTEGER PRIMARY KEY, path TEXT UNIQUE COLLATE NOCASE, folder TEXT, stamp TEXT,
+            state TEXT, lang TEXT, error TEXT, progress INTEGER DEFAULT 0, transcript TEXT, lines TEXT, duration INTEGER,
+            stage TEXT, redo INTEGER DEFAULT 0, wrote TEXT)""")
+        db.execute("INSERT INTO jobs(path,folder,stamp,state,lang,transcript,lines,duration) VALUES(?,?,?,?,?,?,?,?)",
+                   (str(file), str(s.folder(env, file)), s.fingerprint(file), "ready", "en",
+                    json.dumps([[0, 2100, "東京", ""], [2000, 8500, "駅", ""]]), '["Tokyo"]', 8000))
+    db.close()
+    s.work_once(env)
+    assert rows(env)[0]["state"] == "done" and rows(env)[0]["reuse"]
+    assert s.kept(record(file.with_suffix(".en.srt")))["listen"] == 1
+
+
 def test_the_card_is_free_again_after_an_episode(env):
     finished(env)
     text.unload.assert_called_once_with("local")
@@ -171,7 +375,7 @@ def test_the_card_goes_to_whoever_else_needs_it(env, monkeypatch):
     s.change(1, "generate", "en")
     s.work_once(env)
     monkeypatch.setattr(text, "BATCH", 1)
-    monkeypatch.setattr(s, "translate", lambda batch, *rest: ["line"])
+    monkeypatch.setattr(text, "translate", lambda show, a, b: show.room() or show.shown.append("line"))
     monkeypatch.setattr(s, "taken", Mock(side_effect=[None, "render"]))
     with pytest.raises(s.Waiting, match="render"):
         s.work_once(env)
@@ -270,10 +474,10 @@ def test_late_sidecar_and_cancellation(env,monkeypatch):
     s.discover(env,other)
     s.change(2,"generate","zh-Hans")
     s.work_once(env)
-    def cancel(*args):
+    def cancel(show,a,b):
         s.change(2,"cancel",None)
-        return ["a","b"]
-    monkeypatch.setattr(s,"translate",cancel)
+        show.shown += ["a","b"]
+    monkeypatch.setattr(text,"translate",cancel)
     s.work_once(env)
     assert not s.sidecar(other) and rows(env)[0]["state"]=="missing"
 
@@ -298,8 +502,9 @@ def test_http(env):
     assert api.post(url,json=dict(action="generate",lang="ja")).status_code==400
     assert api.post(url,json=action).status_code==200
     out=api.get("/api/subtitles").json()["jobs"][0]
-    assert out["lang"]=="en" and out["state"]=="queued" and "path" not in out
-
+    assert out["lang"]=="en" and out["state"]=="queued" and out["reuse"] is False and "path" not in out
+    # the word list has addresses of its own, no job number
+    assert api.post("/api/subtitles/words",json={}).status_code==400
 
 
 def test_library_junction(env,monkeypatch):

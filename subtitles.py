@@ -23,8 +23,10 @@ from fastapi import HTTPException, Request
 import episode_maps
 import llm_judge
 import subtitle_lines
+import subtitle_names
 import subtitle_text
-from subtitle_text import LANGUAGES, Failure, model_name, translate
+import subtitle_words
+from subtitle_text import LANGUAGES, Failure, model_name
 
 ROOT = Path(__file__).resolve().parent
 DIR = ROOT / ".subtitles"
@@ -33,7 +35,7 @@ _EXE = "Scripts/python.exe" if os.name == "nt" else "bin/python"
 PYTHON, TORCH = DIR/"venv"/_EXE, DIR/"torch"/_EXE
 # step, the Python it runs in, the graphics memory it needs (GiB), progress when it starts
 STEPS = (("songs",PYTHON,0,1), ("voices",TORCH,6,4), ("first",PYTHON,6,12), ("second",TORCH,13,24))
-TRANSLATOR = 22
+TRANSLATOR = 23
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WAKE = threading.Event()
 
@@ -213,12 +215,16 @@ def transcribe(file, track, work, prompt="", told=lambda step,at: None, stop=lam
         raise Failure("setup")
     index, language, duration = track
     near = neighbours(file)
-    job = json.dumps(dict(file=str(file),track=index,language=language,ffmpeg=tool("ffmpeg"),models=str(DIR),
-                          neighbours=near,prompt=prompt),ensure_ascii=False)
-    if not (work/"job.json").exists() or (work/"job.json").read_text("utf-8")!=job:
+    job = dict(file=str(file),track=index,language=language,ffmpeg=tool("ffmpeg"),models=str(DIR),
+               neighbours=near,prompt=prompt,listen=subtitle_lines.LISTEN)
+    have = {}
+    with contextlib.suppress(OSError,ValueError):
+        have = json.loads((work/"job.json").read_text("utf-8"))
+    # a name more to listen for, added while the job waited, is no reason to begin anew
+    if have!=job | dict(prompt=have.get("prompt")):
         shutil.rmtree(work,ignore_errors=True)
         work.mkdir(parents=True)
-        (work/"job.json").write_text(job,"utf-8")
+        (work/"job.json").write_text(json.dumps(job,ensure_ascii=False),"utf-8")
     for step,python,needs,at in STEPS:
         if (work/(step+".json")).exists():
             continue
@@ -312,8 +318,10 @@ def database():
             stamp TEXT, state TEXT, lang TEXT, error TEXT, progress INTEGER DEFAULT 0,
             transcript TEXT, lines TEXT, duration INTEGER)""")
         have = {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}
-        # redo: a finished subtitle that is being made again; wrote: what the file held when we left it
-        for name,kind in (("stage","TEXT"),("redo","INTEGER DEFAULT 0"),("wrote","TEXT")):
+        # redo: a finished subtitle that is being made again; wrote: what the file held when we left it;
+        # listen: the subtitle_lines.LISTEN its transcript was made with
+        for name,kind in (("stage","TEXT"),("redo","INTEGER DEFAULT 0"),("wrote","TEXT"),
+                          ("listen","INTEGER DEFAULT 1")):
             if name not in have:
                 with contextlib.suppress(sqlite3.OperationalError):     # another thread was first
                     db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
@@ -525,7 +533,42 @@ def update(row, **values):
             raise Cancelled()
 
 
-def publish(core, row, file, body, found):
+# -- what is kept of a finished one --------------------------------------------
+
+_seen = {}      # of the kept files: {path: (when it was written, stamp, listen)}
+
+
+def record(row):
+    """Where both readings of the dialogue and what is shown are written down."""
+    show = Path(row["folder"])
+    return DIR/"kept"/show.parent.name/show.name/f"{Path(row['path']).stem}.{row['lang']}.json"
+
+
+def kept(path):
+    """What `publish` wrote down, or None. The first files were only the list of lines."""
+    try:
+        found = json.loads(Path(path).read_text("utf-8"))
+    except (OSError,ValueError):
+        return None
+    return found if isinstance(found,dict) else dict(version=1,stamp=None,listen=1,lines=found)
+
+
+def reusable(row):
+    """Is the transcript from last time still good: the same sound, and listened to the way we would now?"""
+    path = record(row)
+    try:
+        at = path.stat().st_mtime_ns
+    except OSError:
+        return False
+    if path not in _seen or _seen[path][0]!=at:
+        found = kept(path) or {}
+        _seen[path] = at, found.get("stamp"), found.get("lines") and found.get("listen")
+    _, stamp, listen = _seen[path]
+    # a file without a stamp is from the first days: then it has to be newer than the video
+    return listen==subtitle_lines.LISTEN and (stamp==row["stamp"] if stamp else at>int(row["stamp"].split(":")[1]))
+
+
+def publish(core, row, file, body, found, bangumi=None):
     show = folder(core,file)
     if not show or fingerprint(file)!=row["stamp"]:
         raise Failure("changed")
@@ -537,11 +580,17 @@ def publish(core, row, file, body, found):
         dest = rewrite(file,row["lang"],body,row["wrote"]) if row["redo"] else write_sub(file,row["lang"],body)
         db.execute("""UPDATE jobs SET state='done',progress=100,stage=NULL,redo=0,transcript=NULL,lines=NULL,wrote=?
             WHERE id=?""",(mark(dest.read_bytes()),row["id"]))
-    # both readings of the dialogue and what is shown, to trace a wrong line with
+    # to trace a wrong line with, and to translate again without listening again
     with contextlib.suppress(OSError):
-        kept = DIR/"kept"/show.parent.name/show.name/(dest.stem+".json")
-        kept.parent.mkdir(parents=True,exist_ok=True)
-        kept.write_text(json.dumps(found,ensure_ascii=False,indent=0),"utf-8")
+        path = record(row)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        temp = path.with_name(uuid.uuid4().hex+".tmp")
+        try:
+            temp.write_text(json.dumps(dict(version=2,stamp=row["stamp"],listen=row["listen"],bangumi=bangumi,lines=found),
+                                       ensure_ascii=False,indent=0),"utf-8")
+            os.replace(temp,path)
+        finally:
+            temp.unlink(missing_ok=True)
     # The regular mirror pass retries if Jellyfin or the video link isn't ready.
     mirror = Path(core.JELLYFIN_MIRROR) / show.parent.name / show.name
     if mirror.is_dir() and (core._mirror_show_subs(show,mirror) or row["redo"]):
@@ -568,7 +617,8 @@ def process(core, row):
     file = Path(row["path"])
     if not folder(core,file) or not file.is_file() or fingerprint(file)!=row["stamp"]:
         raise Failure("changed")
-    names = subtitle_text.cast(core,subject(core,file))
+    def cast(bangumi):
+        return subtitle_names.cast(core,bangumi,show_key(row["folder"]))
     if row["state"]=="listening":
         track = audio(probe(file)) if row["redo"] else inspect(file)
         if track is None:
@@ -579,15 +629,20 @@ def process(core, row):
                     raise Cancelled()
             if llm_judge.running_game():
                 raise Waiting("game")
-        segments = transcribe(file,track,DIR/"work"/str(row["id"]),subtitle_text.hint(names),
-                              lambda step,at: update(row,stage=step,progress=at),stop)
-        update(row, transcript=json.dumps(segments), duration=track[2], progress=35, stage=None, state="ready")
+        if row["redo"] and reusable(row):
+            segments = [[x["start"],x["end"],x["said"],x["heard"]] for x in kept(record(row))["lines"]]
+        else:
+            segments = transcribe(file,track,DIR/"work"/str(row["id"]),subtitle_names.hint(cast(subject(core,file))),
+                                  lambda step,at: update(row,stage=step,progress=at),stop)
+        update(row, transcript=json.dumps(segments), listen=subtitle_lines.LISTEN, duration=track[2], progress=35,
+               stage=None, state="ready")
         return
     if not row["redo"] and sidecar(file):
         raise Failure("exists")
+    update(row, stage="names")
     segments = [[*seg,""][:4] for seg in json.loads(row["transcript"])]
-    lang, said = row["lang"], [seg[2] for seg in segments]
-    shown = json.loads(row["lines"] or "[]")
+    bangumi = subject(core,file)
+    names = cast(bangumi)
     model = model_name(core.CONFIG)
     def room():
         """Before every request: is the card still ours?"""
@@ -597,20 +652,12 @@ def process(core, row):
             if mine:
                 subtitle_text.unload(model)
             raise Waiting(why)
-    size, total = subtitle_text.BATCH, len(segments)
-    while len(shown)<total:
-        room()
-        at = len(shown)
-        new = translate(said[at:at+size],lang,model,names,list(zip(said,shown))[-6:],said[at+size:at+size+4],
-                        [seg[3] for seg in segments[at:at+size]])
-        if new.count("")>max(1,len(new)//4):    # one groan may stay out, but this is a model that does not answer
-            raise Failure("translation")
-        shown += new
-        update(row, lines=json.dumps(shown), progress=35+int(64*len(shown)/total))
+    def told(shown):
+        update(row, stage=None, lines=json.dumps(shown), progress=35+int(64*len(shown)/len(segments)))
+    found = subtitle_text.render(segments,names,row["lang"],model,json.loads(row["lines"] or "[]"),room,told)
     with contextlib.suppress(Exception):     # or the next episode waits for the memory this one still holds
         subtitle_text.unload(model)
-    publish(core,row,file,srt(segments,shown,row["duration"]),
-            [dict(start=a,end=b,said=c,heard=d,shown=e) for (a,b,c,d),e in zip(segments,shown)])
+    publish(core,row,file,srt(segments,[x["shown"] for x in found],row["duration"]),found,bangumi)
 
 
 def work_once(core):
@@ -712,7 +759,7 @@ class Queue:
     def status(self, selected: str | None = None):
         jobs, catalog = [], episode_maps.load()
         with database() as db:
-            for r in db.execute("""SELECT id,path,folder,state,lang,error,progress,stage,redo FROM jobs
+            for r in db.execute("""SELECT id,path,folder,stamp,state,lang,error,progress,stage,redo FROM jobs
                 WHERE state!='present' ORDER BY folder DESC,path"""):
                 show = Path(r["folder"])
                 suggested = automatic(r["path"])
@@ -727,7 +774,8 @@ class Queue:
                 hit = episode_maps.target(self.core, dict(save_path=str(where), name=Path(r["path"]).name), catalog)
                 jobs.append(dict(id=r["id"],show=show.name,cour=show.parent.name,bgm_id=hit[0] if hit else None,
                                  file=Path(r["path"]).name, state=r["state"],lang=r["lang"],
-                                 error=r["error"],progress=r["progress"],stage=r["stage"],redo=bool(r["redo"])))
+                                 error=r["error"],progress=r["progress"],stage=r["stage"],redo=bool(r["redo"]),
+                                 reuse=(r["state"]=="done" or bool(r["redo"])) and reusable(r)))
         return dict(scan=self.scan_status,paused=self.paused,jobs=jobs)
 
 
@@ -744,6 +792,8 @@ def install(app, core):
         if (request.headers.get("x-subtitles")!="1" or
                 (origin and origin!=f"{request.url.scheme}://{request.url.netloc}")):
             raise HTTPException(403)
+
+    subtitle_words.install(app,core,check_request)      # before /{job_id}, which would take its addresses
 
     @app.post("/api/subtitles/check")
     def check(request: Request, body: dict):
