@@ -492,7 +492,7 @@ class Queue:
             threading.Thread(target=fn,daemon=True).start()
 
     def status(self, selected: str | None = None):
-        jobs = []
+        jobs, catalog = [], episode_maps.load()
         with database() as db:
             for r in db.execute("""SELECT id,path,folder,state,lang,error,progress FROM jobs
                 WHERE state!='present' ORDER BY folder DESC,path"""):
@@ -504,7 +504,9 @@ class Queue:
                 elif r["state"] in ("missing", "skipped", "failed") and not r["lang"]:
                     if not suggested or r["state"] == "failed":
                         continue
-                jobs.append(dict(id=r["id"],show=show.name,cour=show.parent.name,
+                # several shows can share one release folder: whose episode is this?
+                hit = episode_maps.target(self.core, dict(save_path=r["folder"], name=Path(r["path"]).name), catalog)
+                jobs.append(dict(id=r["id"],show=show.name,cour=show.parent.name,bgm_id=hit[0] if hit else None,
                                  file=Path(r["path"]).name, state=r["state"],lang=r["lang"],
                                  error=r["error"],progress=r["progress"]))
         return dict(scan=self.scan_status,paused=self.paused,jobs=jobs)
