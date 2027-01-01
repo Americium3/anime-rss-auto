@@ -246,6 +246,9 @@ def test_acts_in_one_folder_count_their_own_episodes(env, monkeypatch):
     monkeypatch.setattr(s.episode_maps, "load", lambda: [item])
     for file in [*files, env.episode(1)]:
         s.discover(env, file)
+    # a library behind a link: the map keeps the path in config, the queue the real one
+    with s.database() as db:
+        db.execute("UPDATE jobs SET folder=replace(folder, ?, ?)", (str(env.BANGUMI_LIBRARY.resolve()), str(Path("/disk"))))
     assert [r["bgm_id"] for r in rows(env)] == [11, 11, 12, 12, None]
 
 

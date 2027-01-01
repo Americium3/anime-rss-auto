@@ -505,7 +505,8 @@ class Queue:
                     if not suggested or r["state"] == "failed":
                         continue
                 # several shows can share one release folder: whose episode is this?
-                hit = episode_maps.target(self.core, dict(save_path=r["folder"], name=Path(r["path"]).name), catalog)
+                where = Path(self.core.BANGUMI_LIBRARY) / show.parent.name / show.name  # as configured: jobs keep the resolved path
+                hit = episode_maps.target(self.core, dict(save_path=str(where), name=Path(r["path"]).name), catalog)
                 jobs.append(dict(id=r["id"],show=show.name,cour=show.parent.name,bgm_id=hit[0] if hit else None,
                                  file=Path(r["path"]).name, state=r["state"],lang=r["lang"],
                                  error=r["error"],progress=r["progress"]))
