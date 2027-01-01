@@ -29,8 +29,10 @@ def width(text):
 
 
 def squeeze(text):
-    """A recogniser caught in a loop repeats itself to the end of the sound. Three times is enough."""
-    return re.sub(r"(.{1,12}?)\1{3,}", r"\1\1\1", text)
+    """A recogniser caught in a loop repeats itself to the end of the sound. Three times is enough.
+
+    Except in numbers, where every repeat counts."""
+    return re.sub(r"(.{1,12}?)\1{3,}", lambda m: m[0] if re.fullmatch(r"[\d〇,.，．]*[\d〇][\d〇,.，．]*", m[1]) else m[1]*3, text)
 
 
 def phantom(text):

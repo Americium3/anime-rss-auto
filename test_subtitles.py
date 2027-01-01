@@ -2,6 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 import os
+import sys
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -179,28 +180,68 @@ def test_the_card_goes_to_whoever_else_needs_it(env, monkeypatch):
     assert rows(env)[0]["state"] == "done"
 
 
-@pytest.mark.parametrize("now,needs,why", [
-    ((20, 5, []), 9, None),
-    ((20, 60, []), 9, "render"),
-    ((20, 60, []), None, None),      # the load is our own model
-    ((20, 5, [77]), None, "render"),
-    ((8, 5, []), 9, "memory"),
-    ((.5, 90, []), None, "memory"),
-    (None, 9, "memory"),
-])
-def test_taken(monkeypatch, now, needs, why):
+@pytest.fixture
+def clock(monkeypatch):
+    now = SimpleNamespace(at=1000.)
+    monkeypatch.setattr(s, "_quiet", {})
+    monkeypatch.setattr(s.time, "time", lambda: now.at)
+    monkeypatch.setattr(s.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(s.llm_judge, "running_game", lambda: None)
+    return now
+
+
+@pytest.mark.parametrize("now,needs,why", [
+    ((20, 5, {}), 9, None),
+    ((20, 60, {}), 9, "busy"),
+    ((20, 60, {}), None, None),      # the load is our own model
+    ((20, 5, {77: 1.}), None, "render"),
+    ((8, 5, {}), 9, "memory"),
+    ((.5, 90, {}), None, "memory"),
+    ("psutil", 9, "psutil"),
+    ("reading", None, "reading"),
+])
+def test_taken(monkeypatch, clock, now, needs, why):
     monkeypatch.setattr(s, "card", lambda: now)
     assert s.taken(needs) == why
     monkeypatch.setattr(s.llm_judge, "running_game", lambda: "game.exe")
-    assert s.taken(needs) == "game"
+    assert s.taken(needs) == (now if isinstance(now, str) else "game")
+
+
+def test_an_open_program_that_does_nothing_stops_counting(monkeypatch, clock):
+    used, load = [50.], [5]
+    monkeypatch.setattr(s, "card", lambda: (20, load[0], {77: used[0]}))
+    def after(seconds, needs=9, cpu=0., gpu=5):
+        clock.at += seconds
+        used[0] += cpu
+        load[0] = gpu
+        return s.taken(needs)
+    assert after(0) == after(300) == after(299) == "render"
+    assert after(2) is None
+    assert after(30, needs=None, gpu=95) is None                 # that is our model
+    assert after(20, needs=None, cpu=15., gpu=95) == "render"    # back at work beside it
+    assert after(590) == "render" and after(20) is None
+    assert after(20, gpu=40) == "render" and after(601) is None
+    monkeypatch.setattr(s, "card", lambda: (20, 5, {}))
+    assert s.taken(9) is None and not s._quiet
+    monkeypatch.setattr(s, "card", lambda: (20, 5, {78: 0.}))    # a new one, perhaps a render warming up
+    assert s.taken(9) == "render"
 
 
 def test_programs_that_count_as_a_render(monkeypatch):
+    psutil = pytest.importorskip("psutil")
     listed = "1, C:\\Windows\\explorer.exe\n2, X:\\AI\\python.exe\n3, C:\\Blender\\blender.exe\n4, [N/A]\n"
     answer = lambda args, **kw: SimpleNamespace(stdout=(listed if "compute" in args[1] else "20480, 7\n").encode())
     monkeypatch.setattr(s.subprocess, "run", answer)
-    assert s.card() == (20, 7, [2, 3])
+    process = lambda pid=0: SimpleNamespace(pid=pid, children=lambda recursive: [], cpu_times=lambda: (pid, 1., 9., 9.))
+    monkeypatch.setattr(psutil, "Process", process)
+    assert s.card() == (20, 7, {2: 3., 3: 4.})
+    monkeypatch.setattr(s.subprocess, "run", Mock(side_effect=OSError))
+    assert s.card() == "reading"
+
+
+def test_without_psutil_it_says_so(monkeypatch):
+    monkeypatch.setitem(sys.modules, "psutil", None)
+    assert s.card() == "psutil"
 
 
 def test_one_free_look_is_not_enough(env, monkeypatch):

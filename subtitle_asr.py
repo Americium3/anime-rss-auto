@@ -19,7 +19,6 @@ import numpy as np
 
 import subtitle_lines as lines
 
-MODELS = Path(__file__).resolve().parent / ".subtitles"
 RATE = 16000
 # what the second recogniser calls them; for these it also has an aligner
 SPOKEN = {"ja":"Japanese", "zh":"Chinese", "en":"English", "ko":"Korean", "fr":"French", "de":"German",
@@ -111,7 +110,7 @@ def voices(folder, job):
                             freq_transformer_depth=1, num_bands=60, dim_head=64, heads=8, attn_dropout=0.,
                             ff_dropout=0., flash_attn=True, dim_freqs_in=1025, sample_rate=44100,
                             stft_n_fft=2048, stft_hop_length=441, stft_win_length=2048, mask_estimator_depth=2)
-    model.load_state_dict(torch.load(MODELS/"voices"/"MelBandRoformer.ckpt", map_location="cpu", weights_only=True))
+    model.load_state_dict(torch.load(Path(job["models"])/"voices"/"MelBandRoformer.ckpt", map_location="cpu", weights_only=True))
     model = model.cuda().eval()
     size, hop = 352800, 176400
     fade = torch.hann_window(size, periodic=True)
@@ -179,7 +178,7 @@ def first(folder, job):
         spans += active(sound(folder, "voices"), .35)
     speech = lines.without(lines.join(spans, .1), result(folder, "songs") or [])
     speech = [s for s in speech if s[1]-s[0] >= .15]
-    model = WhisperModel(str(MODELS/"large-v3"), device="cuda", compute_type="float16",
+    model = WhisperModel(str(Path(job["models"])/"large-v3"), device="cuda", compute_type="float16",
                          local_files_only=True, cpu_threads=4)
     parts = lines.pieces(breathe(x, speech))
     language = job["language"]
@@ -222,15 +221,15 @@ def second(folder, job):
         return lines.attach(text, items) if align else lines.borrow(text, within(a, b))
     words, first_words = [], None
     if "second" in job["without"]:
-        aligner = Qwen3ForcedAligner.from_pretrained(str(MODELS/"aligner"), **place)
+        aligner = Qwen3ForcedAligner.from_pretrained(str(Path(job["models"])/"aligner"), **place)
         first_words = []
         for a, b in before["pieces"]:
             text = "".join(w[2] for w in within(a, b)).strip()
             if text:
                 first_words += timed(text, aligner.align(clip(x, a, b), text, language)[0], a, b)
     else:
-        extra = dict(forced_aligner=str(MODELS/"aligner"), forced_aligner_kwargs=place) if align else {}
-        model = Qwen3ASRModel.from_pretrained(str(MODELS/"second"), max_inference_batch_size=12, max_new_tokens=400,
+        extra = dict(forced_aligner=str(Path(job["models"])/"aligner"), forced_aligner_kwargs=place) if align else {}
+        model = Qwen3ASRModel.from_pretrained(str(Path(job["models"])/"second"), max_inference_batch_size=12, max_new_tokens=400,
                                               **place, **extra)
         def hear(x, spans):
             if not spans:

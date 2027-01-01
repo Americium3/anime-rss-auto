@@ -105,6 +105,11 @@ def test_a_line_leaves_with_the_voice():
     assert lines.squeeze("あははははははははは") == "あははは"
 
 
+@pytest.mark.parametrize("number", ["10000円", "10000000円", "1,000,000,000,000", "１００００人", "一〇〇〇〇", "12121212番"])
+def test_numbers_keep_every_digit(number):
+    assert lines.squeeze(number) == number
+
+
 def test_both_readings_are_kept():
     got = lines.compose(words(0, "橋を", "渡る。"), [[*w, .9] for w in words(0, "箸を", "渡る。")], [(0, 1)], [], 5)
     assert got == [[0, got[0][1], "橋を渡る。", "箸を渡る。"]]

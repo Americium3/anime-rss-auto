@@ -91,39 +91,78 @@ def inspect(file):
 
 # -- the card -----------------------------------------------------------------
 
+# A program that only keeps its models on the card (a ComfyUI left open) must not hold the queue for days. A film
+# render has pauses too: in a week of its log the longest with the process alive and the load under 20% was 6.5 minutes.
+IDLE, LOW = 600, 20
+_quiet = {}     # other programs on the card: {pid: (last look, its processor seconds then, quiet since)}
+
+
 def card():
-    """(free GiB, load in percent, other programs computing on it), or None without a reading to trust."""
+    """(free GiB, load in percent, {pid: processor seconds} of other programs computing on it).
+
+    Or a word for what keeps us from knowing: "psutil" when the package is missing, "reading" for anything else."""
     def smi(query):
         return subprocess.run(["nvidia-smi",query,"--format=csv,noheader,nounits"],capture_output=True,
                               timeout=10,check=True,creationflags=FLAGS).stdout.decode("utf-8","replace").splitlines()
     try:
-        free, load = (float(x) for x in smi("--query-gpu=memory.free,utilization.gpu")[0].split(","))
         import psutil
+    except ImportError:
+        return "psutil"
+    try:
+        free, load = (float(x) for x in smi("--query-gpu=memory.free,utilization.gpu")[0].split(","))
         me = psutil.Process()
         ours = {me.pid, *(p.pid for p in me.children(recursive=True))}
-        apps = [row.split(",")[:2] for row in smi("--query-compute-apps=pid,process_name")]
-        # every window on the desktop is in that list; Python and Blender are there to compute
-        others = [int(pid) for pid,name in apps if re.fullmatch(r"(python\w*|blender)(\.exe)?",re.split(r"[\\/]",name.strip())[-1],re.I)
-                  and int(pid) not in ours]
+        others = {}
+        for row in smi("--query-compute-apps=pid,process_name"):
+            pid, name = row.split(",")[:2]
+            # every window on the desktop is in that list; Python and Blender are there to compute
+            if re.fullmatch(r"(python\w*|blender)(\.exe)?",re.split(r"[\\/]",name.strip())[-1],re.I) and int(pid) not in ours:
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    try:
+                        others[int(pid)] = sum(psutil.Process(int(pid)).cpu_times()[:2])
+                    except psutil.AccessDenied:
+                        others[int(pid)] = None
     except Exception:  # noqa: BLE001
-        return None
+        return "reading"
     return free/1024, load, others
 
 
+def working(others, load, now):
+    """Is one of the other programs at work, or was it within the last ten minutes?
+
+    `load` is the card's when nothing of ours is on it, else None. Then a program's own processor time tells:
+    whoever drives a graphics card keeps a core busy with it."""
+    for pid in [p for p in _quiet if p not in others]:
+        del _quiet[pid]
+    for pid, used in others.items():
+        at, before, since = _quiet.get(pid,(now,used,now))
+        if (load or 0)>=LOW or used is None or used-before > .1*(now-at):
+            since = now
+        _quiet[pid] = (now,used,since)
+    return any(now-since<IDLE for _,_,since in _quiet.values())
+
+
 def taken(needs=None):
-    """Why the card is not ours: "game", "render", "memory", or None.
+    """Why the card is not ours: "game", "render", "busy", "memory", what we cannot see it without, or None.
 
     `needs` is the room for something about to be loaded. Without it our own model is on the card already, so
-    the load says nothing; what counts then is whether anyone else has come, or is running out of memory.
+    the load says nothing; what counts then is whether anyone else is at work, or is running out of memory.
     """
+    now = card()
+    if isinstance(now,str):
+        return now
     if llm_judge.running_game():
         return "game"
-    now = card()
-    if now is None:
-        return "memory"
+    if needs and now[1]>=LOW:       # the step of ours that has just ended can still be in the reading
+        time.sleep(3)
+        now = card()
+        if isinstance(now,str):
+            return now
     free, load, others = now
-    if others or (needs and load >= 50):
+    if working(others,load if needs else None,time.time()):
         return "render"
+    if needs and load>=50:
+        return "busy"
     return "memory" if free < (needs or 1) else None
 
 
@@ -174,7 +213,7 @@ def transcribe(file, track, work, names=(), skip=(), told=lambda step,at: None, 
         raise Failure("setup")
     index, language, duration = track
     near = neighbours(file)
-    job = json.dumps(dict(file=str(file),track=index,language=language,ffmpeg=tool("ffmpeg"),neighbours=near,
+    job = json.dumps(dict(file=str(file),track=index,language=language,ffmpeg=tool("ffmpeg"),models=str(DIR),neighbours=near,
                           names=list(names),without=sorted(skip)),ensure_ascii=False)
     if not (work/"job.json").exists() or (work/"job.json").read_text("utf-8")!=job:
         shutil.rmtree(work,ignore_errors=True)
@@ -618,7 +657,7 @@ class Queue:
     def __init__(self, core):
         self.core = core
         self.scan_status = "scanning"
-        self.paused = False     # or why: "game", "render", "memory"
+        self.paused = False     # or why, see taken()
         self.free = None        # since when the card has been nobody's
 
     def monitor(self):
@@ -660,6 +699,7 @@ class Queue:
                     pending = db.execute("SELECT 1 FROM jobs WHERE state IN ('ready','queued') LIMIT 1").fetchone()
                 if not pending:
                     self.free = None
+                    _quiet.clear()      # nobody looks while nothing waits, so nobody knows who was idle
                 self.paused = self.held(time.time()) if pending else False
                 if pending and not self.paused and work_once(self.core):
                     continue

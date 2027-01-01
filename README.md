@@ -297,7 +297,7 @@ How an episode is made:
 
 Both transcripts and both versions of the translation stay in `.subtitles/kept`, so a wrong line can be traced.
 
-The queue gives way. It waits while a game runs, while another Python program or Blender computes on the graphics card (a render, or a ComfyUI that is open), and while there is too little free graphics memory. It starts once the card has been free for 40 seconds, looks again before each model and each request, and the desk says what it is waiting for.
+The queue gives way. It waits while a game runs, while another Python program or Blender works on the graphics card, and while there is too little free graphics memory. A program that stays open without working, such as an idle ComfyUI, stops counting after 10 minutes of low load and counts again as soon as it works. To see games and renders the panel needs `pip install psutil`; without it the queue stays put and the desk says so. It starts once the card has been free for 40 seconds, looks again before each model and each request, and the desk says what it is waiting for.
 
 On Windows with an NVIDIA GPU, run `.\scripts\setup_subtitles.ps1` once. It installs the three speech models and the voice separator in `.subtitles`, about 17 GB with their two Python environments. Install FFmpeg and FFprobe on PATH or use the copies bundled with Jellyfin Server. Ollama must have a local chat model at `127.0.0.1:11434`. The panel uses `llm.model` unless you set `subtitle_model` to another installed model tag. `subtitle_model_gib` is the graphics memory that model needs (22 by default). Audio and dialogue stay on this PC.
 

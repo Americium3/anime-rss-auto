@@ -238,7 +238,7 @@ bgm token：用 365 天个人令牌（`bgm_access_token`），或用可自动续
 
 两份听写和前后两版译文都存在 `.subtitles/kept`，哪句不对可以查来源。
 
-队列会让路。有游戏在跑、有别的 Python 程序或 Blender 在用显卡计算（渲染，或者开着的 ComfyUI）、剩余显存不够时，它都会等。显卡连续空闲 40 秒才开始，每次载入模型和每次请求之前再看一次。等什么，字幕窗口里会写明。
+队列会让路。有游戏在跑、有别的 Python 程序或 Blender 在用显卡干活、剩余显存不够时，它都会等。只是开着没干活的程序，比如闲着的 ComfyUI，负载低满 10 分钟就不再算数，一干活又算。看得见游戏和渲染要靠 `pip install psutil`，没装的话队列不会动，字幕窗口里会写明。显卡连续空闲 40 秒才开始，每次载入模型和每次请求之前再看一次。等什么，字幕窗口里会写明。
 
 在配有 NVIDIA 显卡的 Windows 电脑上运行一次 `.\scripts\setup_subtitles.ps1`，把三个语音模型和人声分离模型装进 `.subtitles`，连同两套 Python 环境约 17 GB。FFmpeg 和 FFprobe 可用 Jellyfin Server 自带的版本，也可以放在 PATH 里。本机 Ollama 监听 `127.0.0.1:11434`，默认用 `llm.model`。要换模型，把 `subtitle_model` 设为本机已安装的完整模型名，`subtitle_model_gib` 是它需要的显存（默认 22）。音频和对白都留在本机。
 
