@@ -269,6 +269,13 @@ def timed(rows, end, songs=()):
         start = max(out[-1][1] if out else 0, a-.05)
         stop = min(room, max(b+.45, start+1))
         out.append([start, max(stop, start+.3), *rest])
+    # words crowded into the last moment would run past the end: the lines before them make room
+    last = end
+    for row in reversed(out):
+        if row[1] <= last:
+            break
+        row[1] = last
+        row[0] = last = min(row[0], max(0, last-.3))
     return out
 
 

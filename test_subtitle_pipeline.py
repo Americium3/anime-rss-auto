@@ -192,3 +192,9 @@ def test_a_groan_does_not_stop_the_episode(monkeypatch):
     monkeypatch.setattr(text, "ask", lambda model, system, body, *a, **k: {
         n: "" if line["said"] == "うっ" else "译" for n, line in body["lines"].items()})
     assert text.translate(["行こう", "うっ", "はい"], "zh-Hans", "m") == ["译", "", "译"]
+
+
+def test_lines_crowded_into_the_last_second_all_fit():
+    shown = lines.timed([[7, 8, "a"], [9.7, 9.8, "b"], [9.9, 9.95, "c"], [9.99, 10.4, "d"]], 10)
+    assert [r[2] for r in shown] == ["a", "b", "c", "d"] and shown[-1][1] <= 10 and shown[0][:2] == [6.95, 8.45]
+    assert all(b-a > .29 for a, b, _ in shown) and all(x[1] <= y[0]+1e-9 for x, y in zip(shown, shown[1:]))
