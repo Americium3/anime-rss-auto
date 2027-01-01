@@ -1,7 +1,4 @@
 """The parts of subtitle making that need no model. All dialogue here is made up."""
-import json
-from types import SimpleNamespace
-
 import numpy as np
 import pytest
 
@@ -90,11 +87,6 @@ def test_marks_come_from_the_one_that_writes_them():
     assert lines.said(got) == "行くよ。早く！"
 
 
-def test_what_the_recogniser_is_told():
-    names = [dict(ja="北野", lead=True), dict(ja="星ヶ丘/星が丘", lead=False, group=True), dict(ja="長い"*60, lead=True)]
-    assert text.hint(names).startswith("星ヶ丘、北野。はい") and text.hint([]).startswith("はい")
-
-
 @pytest.mark.parametrize("line,invented", [
     ("ご視聴ありがとうございました", True), ("Thanks for watching!", True), ("チャンネル登録お願いします", True),
     ("ありがとうございました", False), ("字", False), ("今日の試合、見てくれた?", False)])
@@ -133,50 +125,23 @@ def test_both_readings_are_kept():
 
 # -- what is shown ------------------------------------------------------------
 
-NAMES = [dict(ja="山田リン", forms=["やまだ", "りん", "山田"], lead=False, zh="山田凛", en="Yamada Rin"),
-         dict(ja="星ヶ丘", forms=["星ヶ丘"], lead=False, zh="星丘高中", en=""),
-         dict(ja="北野", forms=["北野"], lead=True, zh="北野", en="Kitano")]
-
-
-def test_names_in_any_script():
-    assert text.about(NAMES, "リンさん!", "zh-Hans") == {"山田リン": "山田凛", "北野": "北野"}
-    assert text.about(NAMES, "星ヶ丘へ", "en") == {"北野": "Kitano"}
-    person = dict(name="山田リン", infobox=[dict(key="简体中文名", value="山田凛"), dict(key="别名", value=[
-        dict(k="日文名", v="山田 リン"), dict(k="罗马字", v="Yamada Rin"), dict(k="昵称", v="星")])])
-    entry = text._entry(person, True)
-    assert entry["zh"] == "山田凛" and {"山田", "りん", "山田りん"} <= set(entry["forms"]) and "星" not in entry["forms"]
-
-
-def test_the_cast_comes_from_the_series_too(tmp_path, monkeypatch):
-    monkeypatch.setattr(text, "NAMES", tmp_path)
-    monkeypatch.setattr(text.time, "sleep", lambda s: None)
-    person = lambda i, kind=1: dict(id=i, type=kind, relation="配角")
-    site = {"subjects/5/characters": [person(1)], "subjects/5/subjects": [dict(id=4, type=2, relation="前传"),
-                                                                          dict(id=9, type=1, relation="书籍")],
-            "subjects/4/characters": [person(1), person(2, 4), person(3, 2)], "subjects/4/subjects": [],
-            "characters/1": dict(name="甲"), "characters/2": dict(name="乙校")}
-    asked = []
-    def get(url):
-        asked.append(url)
-        return json.dumps(site[url.split("/v0/")[1]]).encode()
-    core = SimpleNamespace(BGM_API="https://bgm.test", http_get=get)
-    assert [n["ja"] for n in text.cast(core, 5)] == ["甲", "乙校"]
-    before = len(asked)
-    assert len(text.cast(core, 5)) == 2 and len(asked) == before
-    core.http_get = lambda url: (_ for _ in ()).throw(OSError())
-    assert text.cast(core, 6) == [] and text.cast(core, None) == []
+def translate(said, before=(), after=()):
+    """`said` in Chinese, between lines that have their subtitle already, [(said, shown)], and lines that have none."""
+    lines = [dict(said=x, heard="", maybe=[], fixed=[], names=[]) for x in (*(b[0] for b in before), *said, *after)]
+    show = text.Episode(lines, [], "zh-Hans", "m", [b[1] for b in before], lambda: None)
+    text.translate(show, len(before), len(before)+len(said))
+    return show.shown[len(before):]
 
 
 def test_translation_sees_what_surrounds_it(monkeypatch):
     sent = []
-    def ask(model, system, body, schema, room=0):
+    def ask(model, system, body, schema):
         sent.append(body)
         return {k: "译"+k for k in body["lines"]}
     monkeypatch.setattr(text, "ask", ask)
-    got = text.translate(["北野、来て", "はい"], "zh-Hans", "m", NAMES, [("誰?", "谁？")], ["行こう"])
-    assert got == ["译1", "译2"]
-    assert sent[0]["before"] == [dict(said="誰?", shown="谁？")] and sent[0]["after"] == ["行こう"]
-    assert sent[0]["names"] == {"北野": "北野"}
+    assert translate(["来て", "はい"], [("誰?", "谁？")], ["行こう"]) == ["译1", "译2"]
+    assert sent == [dict(before=[dict(said="誰?", shown="谁？")], after=["行こう"],
+                         lines={"1": dict(said="来て"), "2": dict(said="はい")})]
 
 
 def test_marks_are_those_of_the_language():
@@ -186,18 +151,21 @@ def test_marks_are_those_of_the_language():
 
 
 def test_a_page_with_a_line_from_before_is_asked_again_in_halves(monkeypatch):
-    def ask(model, system, body, schema, room=0):
+    def ask(model, system, body, schema):
+        sent.append([x["shown"] for x in body["before"]])
         if len(body["lines"]) > 1:
             return {k: "这是上一句的字幕" for k in body["lines"]}
-        return {"1": "新的"}
+        return {"1": f"新的{len(sent)}"}
+    sent = []
     monkeypatch.setattr(text, "ask", ask)
-    assert text.translate(["一つ", "二つ"], "zh-Hans", "m", (), [("前の", "这是上一句的字幕")]) == ["新的", "新的"]
+    assert translate(["一つ", "二つ"], [("前の", "这是上一句的字幕")]) == ["新的2", "新的3"]
+    assert sent[2] == ["这是上一句的字幕", "新的2"], "the second half sees the first"
 
 
 def test_a_groan_does_not_stop_the_episode(monkeypatch):
     monkeypatch.setattr(text, "ask", lambda model, system, body, *a, **k: {
         n: "" if line["said"] == "うっ" else "译" for n, line in body["lines"].items()})
-    assert text.translate(["行こう", "うっ", "はい"], "zh-Hans", "m") == ["译", "", "译"]
+    assert translate(["行こう", "うっ", "はい"]) == ["译", "", "译"]
 
 
 def test_a_stray_english_word_gets_one_more_try(monkeypatch):
@@ -208,7 +176,7 @@ def test_a_stray_english_word_gets_one_more_try(monkeypatch):
         known = {"変だな": "他们 seem 有点怪", "UFOだ": "是UFO", "うん": "嗯"}
         return {n: "他们有点怪" if limited else known[line["said"]] for n, line in body["lines"].items()}
     monkeypatch.setattr(text, "ask", ask)
-    assert text.translate(["うん", "変だな", "UFOだ"], "zh-Hans", "m") == ["嗯", "他们有点怪", "是UFO"]
+    assert translate(["うん", "変だな", "UFOだ"]) == ["嗯", "他们有点怪", "是UFO"]
     assert asked[1:] == [([{"said": "変だな"}], [{"said": "うん", "shown": "嗯"}], ["UFOだ"])]
 
 
@@ -224,7 +192,7 @@ def test_what_counts_as_stray():
 def test_a_second_try_that_fails_changes_nothing(monkeypatch):
     monkeypatch.setattr(text, "ask", lambda model, system, body, schema, *a, **k: {
         n: "" if "pattern" in schema["properties"][n] else "他们 seem 怪" for n in body["lines"]})
-    assert text.translate(["変だな", "変だね"], "zh-Hans", "m", before=[("前", "这是上一句的字幕")]) == ["他们 seem 怪"]*2
+    assert translate(["変だな", "変だね"], [("前", "这是上一句的字幕")]) == ["他们 seem 怪"]*2
 
 
 def test_lines_crowded_into_the_last_second_all_fit():

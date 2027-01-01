@@ -47,7 +47,12 @@
     voices: ["Separating voices from music", "正在分离人声"],
     first: ["Listening", "正在听写"],
     second: ["Listening again and timing each line", "正在复听并对时间轴"],
+    names: ["Checking the names", "正在核对名字"],
     again: ["Redo", "重新生成"],
+    anew: ["Translate again", "重新翻译"],
+    spare: ["Where the transcript is kept, translating again skips the listening and takes less time.",
+            "留有听写稿的集数只需重新翻译，不用重听，能省下听写的时间。"],
+    reuse: ["uses the kept transcript", "沿用留下的听写稿"],
     kept: ["Redo failed, the old SRT is still there", "重新生成没成功，原来的字幕还在"],
     edited: ["The SRT was edited by hand.", "这份字幕被手动改过。"],
     done: ["SRT saved", "已保存 SRT"],
@@ -62,7 +67,37 @@
     audio: ["No audio track found.", "没有找到音轨。"],
     timing: ["Couldn't align the dialogue.", "对白时间轴无法对齐。"],
     changed: ["The video moved or changed.", "文件已移动或替换。"],
-    write: ["Can't save the SRT here.", "无法在此处保存 SRT。"]
+    write: ["Can't save the SRT here.", "无法在此处保存 SRT。"],
+    book: ["Names", "词表"],
+    leave: ["Back to episodes", "返回剧集"],
+    applies: ["Changes apply the next time a Chinese subtitle is generated or redone.", "改动从下次生成或重新生成中文字幕起生效。"],
+    own: ["Your own", "自己定的译名"],
+    unnamed: ["No names of your own yet.", "还没有自己定的译名。"],
+    found: ["Found in this show", "这部番里出现的名字"],
+    source: ["from Bangumi", "来自 Bangumi"],
+    take: ["Press a name to correct its Chinese.", "点一个名字，就能改它的中文。"],
+    unheard: ["Bangumi's names are listed here once they turn up in a generated subtitle.", "Bangumi 收录的名字在生成的字幕里出现后，会列在这里。"],
+    unknown: ["No Chinese name", "没有中文名"],
+    group: ["Group", "团体"],
+    unread: ["Couldn't read the list.", "词表没读出来。"],
+    ja: ["Japanese", "日文"],
+    zh: ["Chinese", "中文"],
+    read: ["Reading (optional)", "读音（可不填）"],
+    kana: ["kana", "假名"],
+    add: ["Add a name", "添一条译名"],
+    put: ["Add", "添加"],
+    save: ["Save", "保存"],
+    edit: ["Edit", "修改"],
+    remove: ["Remove", "删除"],
+    saving: ["Saving…", "正在保存…"],
+    saved: ["Saved.", "已保存。"],
+    removed: ["Removed.", "已删除。"],
+    blank: ["Fill in the Japanese and the Chinese.", "日文和中文都要填。"],
+    unkana: ["Write the reading in kana.", "读音要写成假名。"],
+    full: ["A list holds 200 names and this one is full. Remove one first.", "词表最多 200 条，已经满了。先删一条再加。"],
+    refused: ["Not saved. Keep each field to 60 characters, without control characters.", "没存上。每栏最多 60 个字，也不能有控制字符。"],
+    unsaved: ["Couldn't save. What you typed is still here, so try again.", "没存上。填的内容还在，请再试一次。"],
+    unremoved: ["Couldn't remove it. Try again.", "没删掉，请再试一次。"]
   };
   const tr = key => (copy[key] || copy.error)[lang === "zh" ? 1 : 0];
   const working = r => ["listening", "translating"].includes(r.state);
@@ -71,6 +106,7 @@
   let target, snapshot, last, busy = false, fetching = false;
 
   let choices = null, selected = null, checked = null, revision = 0;
+  let book = null;    // the word list that is open: {show, y, was, saving, saves, words, names}
 
   function row(r) {
     const pending = waiting(r);
@@ -78,20 +114,26 @@
       r.state === "skipped" ? ["restore"] : r.state === "done" ? ["again"] : ["cancel"];
     return `<li><div><div class="sub-file">${esc(r.file)}</div>
       <small>${tr(selected && r.state === "missing" ? "tracks" : r.state === "done" && r.error ? "kept" : working(r) && r.stage || r.state)}${r.lang ? " · " + languages[r.lang] : ""}
-      ${r.error ? " · " + tr(r.error) : ""}</small>
+      ${r.error ? " · " + tr(r.error) : ""}${r.reuse && actions[0] === "cancel" ? " · " + tr("reuse") : ""}</small>
       ${actions[0] === "cancel" ? `<progress max="100" value="${r.progress}"></progress>` : ""}</div>
       <div class="sub-actions">${actions.map(a => `<button data-id="${r.id}" data-action="${a}"
-        class="btn small ${a === "generate" ? "" : "ghost"}">${tr(a === "generate" && r.state === "failed" ? "retry" : a)}</button>`).join("")}</div></li>`;
+        class="btn small ${a === "generate" ? "" : "ghost"}">${tr(a === "generate" && r.state === "failed" ? "retry" : a === "again" && r.reuse ? "anew" : a)}</button>`).join("")}</div></li>`;
   }
 
   function section(rows) {
     const pending = rows.filter(waiting);
     const done = rows.filter(r => r.state === "done");
-    const redo = lang === "zh" ? `已完成的 ${done.length} 集都重新生成` : `Redo all ${done.length} finished`;
+    const spared = done.filter(r => r.reuse).length, group = rows[0].cour + "/" + rows[0].show;
+    const redo = spared && spared === done.length
+      ? (lang === "zh" ? `已完成的 ${done.length} 集都重新翻译` : `Translate all ${done.length} finished again`)
+      : lang === "zh" ? `已完成的 ${done.length} 集都重新生成` : `Redo all ${done.length} finished`;
     const all = lang === "zh" ? `本作缺字幕的 ${pending.length} 集都生成` : `Generate all ${pending.length} for this show`;
-    return `<section><header><h3>${esc(rows[0].show)} <small>${esc(rows[0].cour)}</small></h3>
+    return `<section><header><h3>${esc(rows[0].show)} <small>${esc(rows[0].cour)}</small></h3><div class="sub-actions">
       ${pending.length > 1 ? `<button class="btn small" data-action="all" data-id="${pending[0].id}">${all}</button>` :
-        done.length > 1 ? `<button class="btn ghost small" data-action="again_all" data-id="${done[0].id}">${redo}</button>` : ""}</header>
+        done.length > 1 ? `<button class="btn ghost small" data-action="again_all" data-id="${done[0].id}">${redo}</button>` : ""}
+      <button class="btn ghost small" data-action="words" data-id="${rows[0].id}" data-show="${esc(group)}"
+        aria-label="${tr("book")}: ${esc(rows[0].show)}">${tr("book")}</button></div></header>
+      ${spared ? `<p class="sub-aside">${tr("spare")}</p>` : ""}
       <ul>${rows.map(row).join("")}</ul></section>`;
   }
 
@@ -124,7 +166,7 @@
     const { jobs, scan, paused } = snapshot;
     if (!selected && scan !== "offline") queue = jobs;
     tell();
-    if (!desk.open) return;
+    if (!desk.open || book) return;     // nothing that is being typed into the word list is ever drawn over
     const key = JSON.stringify([lang,snapshot,choices,selected]);
     if (key === last) return;
     last = key;
@@ -157,7 +199,7 @@
       <div class="sub-list">${[...groups.values()].sort((a,b) => +b.some(waiting)-a.some(waiting)).map(section).join("")}</div>
       </div>`;
     desk.querySelector(".sub-list").scrollTop = y;
-    const selector = focused.action ? `[data-action="${focused.action}"][data-id="${focused.id}"]` :
+    const selector = focused.action === "words" ? keyOf(focused.show) : focused.action ? `[data-action="${focused.action}"][data-id="${focused.id}"]` :
       focused.lang ? `[data-lang="${focused.lang}"]` : "[data-close]";
     (desk.querySelector(selector) || desk.querySelector("[data-close]")).focus({preventScroll:true});
   }
@@ -191,7 +233,7 @@
       if (snapshot && desk.open) render();
     } catch {
       const status = desk.querySelector("[role=status]");
-      if (status) status.textContent = tr("offline");
+      if (status && !book) status.textContent = tr("offline");
     }
   }
 
@@ -233,6 +275,153 @@
     }
   }
 
+  // -- the word list of one show ------------------------------------------------
+  // It takes the place of the queue. Its frame is drawn once, and after that only the two lists in it.
+  const part = name => desk.querySelector(`[data-part="${name}"]`);
+  const field = name => desk.querySelector(`.sub-entry [name="${name}"]`);
+  const lines = n => !n ? (lang === "zh" ? "还没用到" : "not used yet") : lang === "zh" ? `用在 ${n} 句` : `in ${n} line${n > 1 ? "s" : ""}`;
+
+  // the key of a show, by its name: an episode that arrives meanwhile may take its first row
+  const keyOf = show => `[data-action="words"][data-show="${CSS.escape(show)}"]`;
+
+  function openBook(show) {
+    book = {show, y: desk.querySelector(".sub-list").scrollTop, was: "", words: [], names: []};
+    const input = (name, hint) => `<label>${tr(name)}<input type="text" name="${name}" lang="${name === "zh" ? "zh-Hans" : "ja"}"
+      maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sub-said" placeholder="${hint}"></label>`;
+    desk.innerHTML = `<div class="slate"><i class="glaze"></i>
+      <button class="shut" aria-label="${tr("close")}" data-close>✕</button>
+      <header><h2 id="sub-title">${tr("book")} <small>${esc(show.slice(8))}</small></h2>
+      <button class="btn ghost small" data-leave>${tr("leave")}</button></header>
+      <div class="band"></div>
+      <p>${tr("applies")}</p>
+      <div class="sub-list">
+        <section aria-labelledby="sub-own"><header><h3 id="sub-own">${tr("own")}</h3></header><div data-part="own"></div></section>
+        <form class="sub-entry" novalidate aria-labelledby="sub-mode">
+          <div class="sub-said"><strong id="sub-mode" data-part="mode">${tr("add")}</strong><span id="sub-said" role="status" data-part="said"></span></div>
+          <fieldset data-part="fields">${input("ja", "")}${input("zh", "")}${input("read", tr("kana"))}
+            <div class="sub-actions"><button class="btn small" data-part="put">${tr("put")}</button>
+            <button type="button" class="btn ghost small" data-part="drop" data-drop hidden>${tr("cancel")}</button></div></fieldset>
+        </form>
+        <section aria-labelledby="sub-found"><header><h3 id="sub-found">${tr("found")} <small>${tr("source")}</small></h3></header><div data-part="found"></div></section>
+      </div></div>`;
+    desk.querySelector("[data-leave]").focus({preventScroll:true});
+    readBook();
+  }
+
+  async function readBook() {
+    const at = book, {saves} = at;
+    let list = null;
+    part("own").innerHTML = part("found").innerHTML = `<div class="skel-row"><i class="skel"></i><i class="skel"></i></div>`;
+    try {
+      const res = await fetch("/api/subtitles/words?show=" + encodeURIComponent(at.show), {cache:"no-store"});
+      if (res.ok) list = await res.json();
+    } catch { /* told below */ }
+    if (book !== at || at.saves !== saves) return;      // a save since then has drawn a newer list
+    if (list) return drawBook(list);
+    part("found").innerHTML = "";
+    part("own").innerHTML = `<div class="faultbar" role="alert">${tr("unread")}<button class="btn ghost small" data-reread>${tr("retry")}</button></div>`;
+  }
+
+  function drawBook(list) {
+    const {words, names} = Object.assign(book, list);
+    part("own").innerHTML = words.length ? `<ul>${words.map((w, i) => `<li><div class="sub-sign">
+        <span lang="ja">${w.read ? `<ruby>${esc(w.ja)}<rt>${esc(w.read)}</rt></ruby>` : esc(w.ja)}</span><i></i>
+        <b lang="zh-Hans">${esc(w.zh)}</b><small>${lines(w.lines)}</small></div>
+        <div class="sub-actions">${["edit", "remove"].map(a => `<button class="btn ghost small" data-${a}="${i}"
+          aria-label="${tr(a)}: ${esc(w.ja)}">${tr(a)}</button>`).join("")}</div></li>`).join("")}</ul>`
+      : `<div class="sub-sign sub-unnamed"><i></i><span>${tr("unnamed")}</span></div>`;
+    part("found").innerHTML = names.length ? `<p class="sub-aside">${tr("take")}</p><ul class="sub-names">${names.map((n, i) =>
+        `<li><button class="sub-plate" data-take="${i}"><b lang="zh-Hans" ${n.zh ? "" : `class="sub-none"`}>${n.zh ? esc(n.zh) : tr("unknown")}</b>
+        <small>${lines(n.lines)}</small><span lang="ja">${esc(n.ja)}</span>${n.kind === "group" ? `<em>${tr("group")}</em>` : ""}</button></li>`).join("")}</ul>`
+      : `<p class="sub-aside">${tr("unheard")}</p>`;
+  }
+
+  function report(key, bad = false) {
+    part("said").textContent = key ? tr(key) : "";
+    part("said").classList.toggle("bad", bad);
+  }
+
+  // `was` is the Japanese of the pair being changed, if it is one of the user's own
+  function fill(w, was = "") {
+    book.was = was;
+    for (const name of ["ja", "zh", "read"]) {
+      field(name).value = w?.[name] || "";
+      field(name).removeAttribute("aria-invalid");
+    }
+    part("mode").textContent = !w ? tr("add") : lang === "zh" ? `改「${w.ja}」` : `Edit ${w.ja}`;
+    part("put").textContent = tr(w ? "save" : "put");
+    part("drop").hidden = !w;
+    report();
+  }
+
+  // True when the list is saved and drawn again. A pair without Chinese is taken out.
+  async function save(pair, failed) {
+    const at = book;
+    let list = null;
+    at.saving = part("fields").disabled = true;
+    report("saving");
+    try {
+      const res = await fetch("/api/subtitles/words", {
+        method:"POST", headers:{"Content-Type":"application/json", "X-Subtitles":"1"},
+        body:JSON.stringify({show:at.show, ...pair})
+      });
+      if (res.status === 409) failed = "full";
+      if (res.status === 400) failed = "refused";
+      if (res.ok) list = await res.json();
+    } catch { /* told below */ }
+    if (book !== at) return false;
+    at.saving = part("fields").disabled = false;
+    if (list) { at.saves = (at.saves || 0) + 1; drawBook(list); }
+    else report(failed, true);
+    return Boolean(list);
+  }
+
+  desk.oninput = e => e.target.removeAttribute("aria-invalid");
+  desk.onsubmit = async e => {
+    e.preventDefault();
+    if (!book || book.saving) return;
+    const at = book, held = document.activeElement;
+    const pair = Object.fromEntries(["ja", "zh", "read"].map(name => [name, field(name).value.trim().replace(/\s+/g, " ")]));
+    const wrong = !pair.ja ? "ja" : !pair.zh ? "zh" : /^[ぁ-ゖァ-ヺー・\s]*$/.test(pair.read) ? "" : "read";
+    if (wrong) {
+      report(wrong === "read" ? "unkana" : "blank", true);
+      field(wrong).setAttribute("aria-invalid", "true");
+      return field(wrong).focus();
+    }
+    const done = await save({...pair, was:at.was}, "unsaved");
+    if (book !== at) return;
+    if (done) { fill(); report("saved"); }
+    (done && held.name ? field("ja") : held).focus();     // typed with Enter: on to the next one
+  };
+
+  async function press(btn) {
+    const {edit, take, remove} = btn.dataset, at = book;
+    if (btn.hasAttribute("data-leave")) return leaveBook();
+    if (at.saving) return;
+    if (btn.hasAttribute("data-reread")) { readBook(); return desk.querySelector("[data-leave]").focus(); }
+    if (btn.hasAttribute("data-drop")) { fill(); return field("ja").focus(); }
+    if (edit || take) {
+      const w = edit ? at.words[edit] : at.names[take];
+      fill(w, edit ? w.ja : "");
+      field("zh").focus();
+      return field("zh").select();
+    }
+    if (!remove) return;
+    const {ja} = at.words[remove];
+    if (!await save({ja, zh:""}, "unremoved") || book !== at) return;
+    if (at.was === ja) fill();
+    report("removed");
+    (desk.querySelector(`[data-remove="${Math.min(remove, at.words.length - 1)}"]`) || desk.querySelector("[data-leave]")).focus();
+  }
+
+  function leaveBook() {
+    const {show, y} = book;
+    book = last = null;
+    render();
+    desk.querySelector(".sub-list").scrollTop = y;
+    desk.querySelector(keyOf(show))?.focus({preventScroll:true});
+  }
+
   // With a folder ("2026.10/Show") it opens on that show, otherwise on the queue.
   window.openSubtitles = async folder => {
     target ||= lang === "zh" ? "zh-Hans" : "en";
@@ -245,14 +434,22 @@
     if (folder) await pick(folder);
     else refresh();
   };
-  desk.onclose = () => { sfx("caseshut"); resetSelection(); };
+  desk.onclose = () => { sfx("caseshut"); book = null; resetSelection(); };
+  // Escape, or the back gesture of a phone
+  desk.oncancel = e => {
+    if (!book) return;
+    e.preventDefault();
+    leaveBook();
+  };
   desk.onclick = async e => {
     const btn = e.target.closest("button");
     if (!btn || busy) return;
     if (btn.hasAttribute("data-close")) return desk.close();
+    if (book) return press(btn);
     if (!snapshot) return;
     if (btn.hasAttribute("data-back")) return resetSelection();
-    const {lang: choice, action, id} = btn.dataset;
+    const {lang: choice, action, id, show} = btn.dataset;
+    if (action === "words") return openBook(show);
     const ids = action === "all" ? Array.from(btn.closest("section").querySelectorAll('[data-action="generate"]'), b => Number(b.dataset.id)) : [Number(id)];
     if (choice) {
       target = choice;
