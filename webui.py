@@ -615,20 +615,19 @@ def last_sync_time() -> str | None:
 def mikan_subgroups_named(mikan_id: int) -> list[dict]:
     """[{id, name}] for every subtitle group on a mikan bangumi page."""
     html_txt = core.http_get(f"{core.MIKAN}/Home/Bangumi/{mikan_id}").decode("utf-8", "replace")
-    # Each group renders as <div class="subgroup-text" id="{subgroupid}"> whose
-    # inner text is the display name — either plain text (raw / unnamed groups
-    # like "生肉/不明字幕") or a /Home/PublishGroup/<pubid> link. The PublishGroup
-    # id is NOT the subgroupid, so the name must be keyed by the block's id (the
-    # real subgroupid); the old link-only regex both mismatched those and missed
-    # link-less groups entirely.
-    for gid, inner in re.findall(
-        r'<div class="subgroup-text" id="(\d+)">(.*?)<a[^>]*class="mikan-rss"',
-        html_txt, re.S,
-    ):
-        name = html.unescape(re.sub(r"<[^>]+>", "", inner)).strip()
+    # The page carries its own data as JSON, every group's id and display name
+    # included. A page without it still yields the ids below, just unnamed.
+    data = re.search(r'<script type="application/json" id="mikan-data">(.*?)</script>',
+                     html_txt, re.S)
+    try:
+        groups = json.loads(data.group(1))["subtitleGroups"] if data else []
+    except (ValueError, KeyError):
+        groups = []
+    for g in groups:
+        name = str(g.get("name") or "").strip()
         if name:
-            _page_names[(mikan_id, int(gid))] = name
-            _group_names.setdefault(int(gid), name)
+            _page_names[(mikan_id, int(g["id"]))] = name
+            _group_names.setdefault(int(g["id"]), name)
     _save_page_names()
     ids = sorted({int(x) for x in re.findall(r"subgroupid=(\d+)", html_txt)})
     # name=None for unknown groups: the label language is the frontend's call.
