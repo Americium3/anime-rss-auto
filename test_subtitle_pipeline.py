@@ -179,6 +179,12 @@ def test_translation_sees_what_surrounds_it(monkeypatch):
     assert sent[0]["names"] == {"北野": "北野"}
 
 
+def test_marks_are_those_of_the_language():
+    assert text.tidy("不行,\n绝对不行!", "zh-Hans") == "不行，绝对不行！"
+    assert text.tidy("什么?! 10:30, 1,000!", "zh-Hans") == "什么？！10:30, 1,000！"
+    assert text.tidy("No, never!", "en") == "No, never!"
+
+
 def test_a_page_with_a_line_from_before_is_asked_again_in_halves(monkeypatch):
     def ask(model, system, body, schema, room=0):
         if len(body["lines"]) > 1:

@@ -151,6 +151,16 @@ def foreign(text, lang):
     return bool(re.search("[ぁ-ゖァ-ヺ]" if lang=="zh-Hans" else "[ぁ-ゖァ-ヺ一-鿿가-힣]",text))
 
 
+def tidy(text, lang):
+    """One line, with the marks of its language: the model writes Chinese with , and ! on one page and ， and ！ on the next."""
+    text = " ".join(text.split())
+    if lang=="zh-Hans":
+        # a mark next to a letter or digit belongs to it, as in 10:30, unless Chinese follows or the line ends there
+        text = re.sub(r"(?<![0-9A-Za-z,?!:;])[,?!:;]+ ?|[,?!:;]+(?=[^\x00-\x7f]|$)",
+                      lambda m: m[0].strip().translate(str.maketrans(",?!:;","，？！：；")),text)
+    return text
+
+
 TRANSLATE = (
     "You translate dialogue for anime subtitles into {target}. `lines` holds what to translate. Return one "
     "translation for each of its numbers, and nothing else, as a JSON object. `said` is the line as one speech "
@@ -176,7 +186,7 @@ def translate(lines, lang, model, names=(), before=(), after=(), others=()):
                 lines={k:{"said":a,"or":b} if b else {"said":a} for k,a,b in zip(keys,lines,others)})
     try:
         raw = ask(model,TRANSLATE.format(target=LANGUAGES[lang]),{k:v for k,v in body.items() if v},schema)
-        values = [" ".join(raw[k].split()) for k in keys]
+        values = [tidy(raw[k],lang) for k in keys]
         if not all(values) or set(raw)!=set(keys):
             raise ValueError()
         if len(lines)>1:
