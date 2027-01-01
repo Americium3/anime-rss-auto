@@ -200,6 +200,33 @@ def test_a_groan_does_not_stop_the_episode(monkeypatch):
     assert text.translate(["行こう", "うっ", "はい"], "zh-Hans", "m") == ["译", "", "译"]
 
 
+def test_a_stray_english_word_gets_one_more_try(monkeypatch):
+    asked = []
+    def ask(model, system, body, schema, *a, **k):
+        asked.append((list(body["lines"].values()), body.get("before"), body.get("after")))
+        limited = "pattern" in next(iter(schema["properties"].values()))
+        known = {"変だな": "他们 seem 有点怪", "UFOだ": "是UFO", "うん": "嗯"}
+        return {n: "他们有点怪" if limited else known[line["said"]] for n, line in body["lines"].items()}
+    monkeypatch.setattr(text, "ask", ask)
+    assert text.translate(["うん", "変だな", "UFOだ"], "zh-Hans", "m") == ["嗯", "他们有点怪", "是UFO"]
+    assert asked[1:] == [([{"said": "変だな"}], [{"said": "うん", "shown": "嗯"}], ["UFOだ"])]
+
+
+def test_what_counts_as_stray():
+    assert text.strayed("今天朋友们 seem 有点不对劲", ["様子がおかしいですね"], "zh-Hans") == "word"
+    assert text.strayed("是为了学校啊。话说回来，洗车这种特典呢？", ["学校のためだよ。"], "zh-Hans") == "long"
+    assert not text.strayed("看到UFO了，还有DVD", ["UFOとDVD"], "zh-Hans")
+    assert not text.strayed("他叫Ryan", ["ryanです"], "zh-Hans")
+    assert not text.strayed("They seem off today", ["様子がおかしいですね"], "en")
+    assert not text.strayed("是Oddball军曹", ["軍曹だ"], "zh-Hans", "Oddball 三岛")
+
+
+def test_a_second_try_that_fails_changes_nothing(monkeypatch):
+    monkeypatch.setattr(text, "ask", lambda model, system, body, schema, *a, **k: {
+        n: "" if "pattern" in schema["properties"][n] else "他们 seem 怪" for n in body["lines"]})
+    assert text.translate(["変だな", "変だね"], "zh-Hans", "m", before=[("前", "这是上一句的字幕")]) == ["他们 seem 怪"]*2
+
+
 def test_lines_crowded_into_the_last_second_all_fit():
     shown = lines.timed([[7, 8, "a"], [9.7, 9.8, "b"], [9.9, 9.95, "c"], [9.99, 10.4, "d"]], 10)
     assert [r[2] for r in shown] == ["a", "b", "c", "d"] and shown[-1][1] <= 10 and shown[0][:2] == [6.95, 8.45]
