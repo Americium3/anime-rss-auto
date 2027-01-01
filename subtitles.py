@@ -607,6 +607,8 @@ def process(core, row):
             raise Failure("translation")
         shown += new
         update(row, lines=json.dumps(shown), progress=35+int(64*len(shown)/total))
+    with contextlib.suppress(Exception):     # or the next episode waits for the memory this one still holds
+        subtitle_text.unload(model)
     publish(core,row,file,srt(segments,shown,row["duration"]),
             [dict(start=a,end=b,said=c,heard=d,shown=e) for (a,b,c,d),e in zip(segments,shown)])
 

@@ -161,6 +161,11 @@ def test_redo_is_not_for_an_edited_subtitle(env):
         s.change(2, "again", None)
 
 
+def test_the_card_is_free_again_after_an_episode(env):
+    finished(env)
+    text.unload.assert_called_once_with("local")
+
+
 def test_the_card_goes_to_whoever_else_needs_it(env, monkeypatch):
     s.discover(env, env.episode(1))
     s.change(1, "generate", "en")
