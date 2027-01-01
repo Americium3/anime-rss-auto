@@ -2,18 +2,24 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 import os
+import sys
 
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 import anime_rss as rss
+import subtitle_text as text
 import subtitles as s
 
 
 @pytest.fixture
 def env(tmp_path,monkeypatch):
     monkeypatch.setattr(s,"DB",tmp_path/"jobs.sqlite3")
+    monkeypatch.setattr(s,"DIR",tmp_path/"models")
+    monkeypatch.setattr(s,"taken",lambda needs=None:None)
+    monkeypatch.setattr(text,"loaded",lambda model:True)
+    monkeypatch.setattr(text,"unload",Mock())
     monkeypatch.setattr(s.llm_judge,"running_game",lambda:None)
     core=SimpleNamespace(BANGUMI_LIBRARY=tmp_path/"library", JELLYFIN_MIRROR=tmp_path/"mirror",
                          CONFIG={}, MIRROR_VIDEO_EXT=(".mkv",".mp4"),
@@ -27,9 +33,9 @@ def env(tmp_path,monkeypatch):
     monkeypatch.setattr(s,"probe",lambda file:dict(streams=[
         dict(index=0,codec_type="audio",tags=dict(language="eng")),
         dict(index=1,codec_type="audio",tags=dict(language="jpn"))],format=dict(duration="8")))
-    monkeypatch.setattr(s,"transcribe",lambda *args:[[0,2100,"東京"],[2000,8500,"駅"]])
+    monkeypatch.setattr(s,"transcribe",lambda *args:[[0,2100,"東京",""],[2000,8500,"駅","液"]])
     monkeypatch.setattr(s,"model_name",lambda config:"local")
-    monkeypatch.setattr(s,"translate",lambda batch,lang,model:["Tokyo","Station"])
+    monkeypatch.setattr(s,"translate",lambda batch,lang,model,*context:["Tokyo","Station"])
     return core
 
 
@@ -101,6 +107,151 @@ def test_write_and_mirror(env,lang):
     env._jellyfin_refresh.assert_called_once()
 
 
+def finished(env, i=1, lang="zh-Hans"):
+    file = env.episode(i)
+    s.discover(env, file)
+    s.change(i, "generate", lang)
+    assert s.work_once(env) and s.work_once(env)
+    return file, file.with_suffix(f".{lang}.srt")
+
+
+def test_redo_writes_into_the_same_file_and_keeps_a_copy(env, monkeypatch):
+    file, sub = finished(env)
+    link = sub.with_name("in the mirror.srt")
+    os.link(sub, link)
+    old = sub.read_bytes()
+    monkeypatch.setattr(s, "translate", lambda *args: ["Edo", "Station"])
+    assert s.change(1, "again", None) == {"count": 1}
+    assert rows(env)[0]["redo"] and sub.read_bytes() == old
+    s.work_once(env)
+    assert sub.read_bytes() == old
+    s.work_once(env)
+    assert "Edo" in sub.read_text("utf-8-sig") and sub.samefile(link)
+    row = rows(env)[0]
+    assert (row["state"], row["redo"], row["lang"], row["progress"]) == ("done", False, "zh-Hans", 100)
+    copies = list((s.DIR/"backup"/"2026.10"/"A").iterdir())
+    assert [c.read_bytes() for c in copies] == [old]
+    assert {p.name for p in file.parent.iterdir()} == {file.name, sub.name, link.name}
+    trace = (s.DIR/"kept"/"2026.10"/"A"/(sub.stem+".json")).read_text("utf-8")
+    assert "東京" in trace and "液" in trace
+
+
+def test_redo_that_fails_or_is_cancelled_leaves_the_old_one(env, monkeypatch):
+    _, sub = finished(env)
+    old = sub.read_bytes()
+    s.change(1, "again", None)
+    s.change(1, "cancel", None)
+    assert rows(env)[0]["state"] == "done" and not s.work_once(env)
+    s.change(1, "again_all", None)
+    monkeypatch.setattr(s, "transcribe", Mock(side_effect=s.Failure("speech")))
+    s.work_once(env)
+    row = rows(env)[0]
+    assert (row["state"], row["error"], row["redo"], row["lang"]) == ("done", "speech", False, "zh-Hans")
+    assert sub.read_bytes() == old and not (s.DIR/"backup").exists()
+
+
+def test_redo_is_not_for_an_edited_subtitle(env):
+    _, sub = finished(env)
+    sub.write_text("my own wording", "utf-8")
+    s.change(1, "again", None)
+    s.work_once(env), s.work_once(env)
+    assert rows(env)[0]["error"] == "edited" and sub.read_text("utf-8") == "my own wording"
+    s.discover(env, env.episode(2))
+    with pytest.raises(HTTPException):
+        s.change(2, "again", None)
+
+
+def test_the_card_goes_to_whoever_else_needs_it(env, monkeypatch):
+    s.discover(env, env.episode(1))
+    s.change(1, "generate", "en")
+    s.work_once(env)
+    monkeypatch.setattr(text, "BATCH", 1)
+    monkeypatch.setattr(s, "translate", lambda batch, *rest: ["line"])
+    monkeypatch.setattr(s, "taken", Mock(side_effect=[None, "render"]))
+    with pytest.raises(s.Waiting, match="render"):
+        s.work_once(env)
+    text.unload.assert_called_once_with("local")
+    with s.database() as db:
+        row = db.execute("SELECT state,lines FROM jobs").fetchone()
+    assert row["state"] == "ready" and s.json.loads(row["lines"]) == ["line"]
+    monkeypatch.setattr(s, "taken", lambda needs=None: None)
+    s.work_once(env)
+    assert rows(env)[0]["state"] == "done"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = SimpleNamespace(at=1000.)
+    monkeypatch.setattr(s, "_quiet", {})
+    monkeypatch.setattr(s.time, "time", lambda: now.at)
+    monkeypatch.setattr(s.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(s.llm_judge, "running_game", lambda: None)
+    return now
+
+
+@pytest.mark.parametrize("now,needs,why", [
+    ((20, 5, {}), 9, None),
+    ((20, 60, {}), 9, "busy"),
+    ((20, 60, {}), None, None),      # the load is our own model
+    ((20, 5, {77: 1.}), None, "render"),
+    ((8, 5, {}), 9, "memory"),
+    ((.5, 90, {}), None, "memory"),
+    ("psutil", 9, "psutil"),
+    ("reading", None, "reading"),
+])
+def test_taken(monkeypatch, clock, now, needs, why):
+    monkeypatch.setattr(s, "card", lambda: now)
+    assert s.taken(needs) == why
+    monkeypatch.setattr(s.llm_judge, "running_game", lambda: "game.exe")
+    assert s.taken(needs) == (now if isinstance(now, str) else "game")
+
+
+def test_an_open_program_that_does_nothing_stops_counting(monkeypatch, clock):
+    used, load = [50.], [5]
+    monkeypatch.setattr(s, "card", lambda: (20, load[0], {77: used[0]}))
+    def after(seconds, needs=9, cpu=0., gpu=5):
+        clock.at += seconds
+        used[0] += cpu
+        load[0] = gpu
+        return s.taken(needs)
+    assert after(0) == after(300) == after(299) == "render"
+    assert after(2) is None
+    assert after(30, needs=None, gpu=95) is None                 # that is our model
+    assert after(20, needs=None, cpu=15., gpu=95) == "render"    # back at work beside it
+    assert after(590) == "render" and after(20) is None
+    assert after(20, gpu=40) == "render" and after(601) is None
+    monkeypatch.setattr(s, "card", lambda: (20, 5, {}))
+    assert s.taken(9) is None and not s._quiet
+    monkeypatch.setattr(s, "card", lambda: (20, 5, {78: 0.}))    # a new one, perhaps a render warming up
+    assert s.taken(9) == "render"
+
+
+def test_programs_that_count_as_a_render(monkeypatch):
+    psutil = pytest.importorskip("psutil")
+    listed = "1, C:\\Windows\\explorer.exe\n2, X:\\AI\\python.exe\n3, C:\\Blender\\blender.exe\n4, [N/A]\n"
+    answer = lambda args, **kw: SimpleNamespace(stdout=(listed if "compute" in args[1] else "20480, 7\n").encode())
+    monkeypatch.setattr(s.subprocess, "run", answer)
+    process = lambda pid=0: SimpleNamespace(pid=pid, children=lambda recursive: [], cpu_times=lambda: (pid, 1., 9., 9.))
+    monkeypatch.setattr(psutil, "Process", process)
+    assert s.card() == (20, 7, {2: 3., 3: 4.})
+    monkeypatch.setattr(s.subprocess, "run", Mock(side_effect=OSError))
+    assert s.card() == "reading"
+
+
+def test_without_psutil_it_says_so(monkeypatch):
+    monkeypatch.setitem(sys.modules, "psutil", None)
+    assert s.card() == "psutil"
+
+
+def test_one_free_look_is_not_enough(env, monkeypatch):
+    queue = s.Queue(env)
+    assert queue.held(1000) == "look" and queue.held(1020) == "look" and queue.held(1045) is False
+    monkeypatch.setattr(s, "taken", lambda needs=None: "render")
+    queue.paused = queue.held(1060)
+    monkeypatch.setattr(s, "taken", lambda needs=None: None)
+    assert queue.paused == "render" and queue.held(1070) == "render" and queue.held(1120) is False
+
+
 def test_late_sidecar_and_cancellation(env,monkeypatch):
     file=env.episode(1)
     s.discover(env,file)
@@ -123,7 +274,7 @@ def test_late_sidecar_and_cancellation(env,monkeypatch):
 
 
 def test_model_local_only(monkeypatch):
-    monkeypatch.setattr(s,"local",lambda *args:dict(models=[dict(name="fake",remote_host="example.org")]))
+    monkeypatch.setattr(text,"local",lambda *args:dict(models=[dict(name="fake",remote_host="example.org")]))
     for name in ["fake","fake:cloud","missing"]:
         with pytest.raises(s.Failure):
             s.model_name(dict(subtitle_model=name))

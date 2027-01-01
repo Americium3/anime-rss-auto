@@ -282,8 +282,22 @@ The watch process reads mapped feeds itself and sends individual releases to qBi
 
 Press the **Subtitles** sign on the post at the right of the station, the **Subtitles** key on a show's card (it opens that show), or **Settings → Subtitles**; [this link](http://127.0.0.1:8767/?subtitles) goes straight to the queue. The sign is always up and counts the episodes that wait or are being worked on. The panel checks completed qBittorrent downloads once a minute. Only ABEMA releases without subtitles appear automatically. Use **Choose a show** to check another source once. Picking a show leaves the queue and future recommendations unchanged. It starts with the last two days and all mapped shows. A subtitle track or a matching sidecar file counts as subtitled. Check for text printed into the picture before you click Generate.
 
-Choose English or 简体中文 for one episode or every missing episode in the same show folder. The queue skips episodes you set aside. It stores work in `subtitles.sqlite3` and resumes after a restart. Cancellation discards pending output when the current recognition or translation call returns.
+Choose English or 简体中文 for one episode or every missing episode in the same show folder. The queue skips episodes you set aside. It stores work in `subtitles.sqlite3` and resumes after a restart. Cancel stops the listening at once and drops the translation when the model answers.
 
-On Windows with an NVIDIA GPU, run `.\scripts\setup_subtitles.ps1` once. It installs faster-whisper and the large-v3 model in `.subtitles`. Install FFmpeg and FFprobe on PATH or use the copies bundled with Jellyfin Server. Ollama must have a local chat model at `127.0.0.1:11434`. The panel uses `llm.model` unless you set `subtitle_model` to another installed model tag. Audio and dialogue stay on this PC.
+A finished episode has a **Redo** key, and a show with several has one for all of them. Redo only touches subtitles the panel wrote itself and refuses one you edited since. The old SRT stays in place until the new one is complete, and a copy of it goes to `.subtitles/backup`. If a redo fails or you cancel it, the old SRT is still there.
+
+How an episode is made:
+
+1. Its sound is compared with up to three neighbouring episodes. What repeats for 40 seconds or more is an opening or ending and gets no subtitles.
+2. Mel-Band RoFormer separates the voices from music and effects.
+3. Whisper large-v3 writes down the dialogue. It is told the names of the leads, schools and groups beforehand, and listens again where there is a voice but it wrote nothing. Words with no voice under them are dropped.
+4. Qwen3-ASR writes the dialogue down a second time on its own, and Qwen3-ForcedAligner finds when each word was said. Lines end at sentences and pauses, and none stays up over silence or a song.
+5. Your Ollama model translates. It sees the lines around each batch, the second transcript wherever the two differ, and the official names of characters, schools and groups. The names come from Bangumi, once per show, and are kept in `.subtitles/names`. Without them it carries on.
+
+Both transcripts and the translation stay in `.subtitles/kept`, so a wrong line can be traced.
+
+The queue gives way. It waits while a game runs, while another Python program or Blender works on the graphics card, and while there is too little free graphics memory. A program that stays open without working, such as an idle ComfyUI, stops counting after 10 minutes of low load and counts again as soon as it works. To see games and renders the panel needs `pip install psutil`; without it the queue stays put and the desk says so. It starts once the card has been free for 40 seconds, looks again before each model and each request, and the desk says what it is waiting for.
+
+On Windows with an NVIDIA GPU, run `.\scripts\setup_subtitles.ps1` once. It installs the three speech models and the voice separator in `.subtitles`, about 17 GB with their two Python environments. Install FFmpeg and FFprobe on PATH or use the copies bundled with Jellyfin Server. Ollama must have a local chat model at `127.0.0.1:11434`. The panel uses `llm.model` unless you set `subtitle_model` to another installed model tag. `subtitle_model_gib` is the graphics memory that model needs (22 by default). Audio and dialogue stay on this PC.
 
 The player can load `episode.en.srt` or `episode.zh-Hans.srt` next to the original video. The Jellyfin mirror links the SRT next to its copy of the episode. The torrent files stay untouched.

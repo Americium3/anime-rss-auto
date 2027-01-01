@@ -13,7 +13,7 @@
     manual: ["Check the picture for burned-in subtitles before you generate an SRT.", "手动选择的片源可能自带压制字幕，生成前请先看一眼画面。"],
     tracks: ["No separate subtitle track or file", "无独立字幕轨或外挂"],
     home: ["Back to queue", "返回字幕队列"],
-    checking: ["Checking this show…", "正在检查这部番剧…"],
+    looking: ["Checking this show…", "正在检查这部番剧…"],
     clear: ["No missing subtitles found in this show.", "这部番剧没有需要补字幕的集数。"],
     ask: ["No subtitle track or file found. Generate subtitles?", "没找到字幕轨或外挂字幕。要生成吗？"],
     note: ["Check the picture for burned-in text first. This PC writes an SRT beside the video and leaves the video untouched.",
@@ -21,7 +21,16 @@
     empty: ["No episodes need subtitles right now.", "目前没有需要补字幕的集数。"],
     scanning: ["Checking finished downloads…", "正在检查已下载的剧集…"],
     offline: ["Can't check finished downloads. Check qBittorrent and the library drive.", "暂时读不到下载记录，请检查 qBittorrent 和媒体盘。"],
-    paused: ["Game running. The queue will resume when you quit.", "游戏运行中，退出后继续。"],
+    game: ["Game running. The queue will resume when you quit.", "游戏运行中，退出后继续。"],
+    render: ["Another program is on the graphics card, a render for example. The queue goes on when it closes or has been idle for 10 minutes.",
+             "显卡上有别的程序，比如渲染。等它关掉，或者空闲满 10 分钟，就继续。"],
+    busy: ["The graphics card is busy. The queue goes on when the load drops.", "显卡正忙，等负载降下来后继续。"],
+    memory: ["Not enough free graphics memory. The queue goes on when there is room.", "显存不够，等空出来后继续。"],
+    psutil: ["The Python package psutil is missing, so a running game or render can't be seen. Run: python3.11 -m pip install psutil",
+             "缺少 Python 包 psutil，看不出有没有游戏或渲染在跑。请运行：python3.11 -m pip install psutil"],
+    reading: ["nvidia-smi gives no reading of the graphics card. Run nvidia-smi in a terminal to see why. The queue goes on when it answers.",
+              "nvidia-smi 读不到显卡状态。在终端里运行 nvidia-smi 看原因，恢复后自动继续。"],
+    look: ["Making sure the graphics card stays free…", "正在确认显卡确实空着…"],
     missing: ["No subtitles found", "未找到字幕"],
     failed: ["Needs attention", "未完成"],
     skip: ["Skip", "跳过"],
@@ -34,6 +43,13 @@
     ready: ["Waiting for translation", "等待翻译"],
     listening: ["Listening", "语音识别中"],
     translating: ["Translating", "翻译中"],
+    songs: ["Finding the opening and ending", "正在找片头片尾"],
+    voices: ["Separating voices from music", "正在分离人声"],
+    first: ["Listening", "正在听写"],
+    second: ["Listening again and timing each line", "正在复听并对时间轴"],
+    again: ["Redo", "重新生成"],
+    kept: ["Redo failed, the old SRT is still there", "重新生成没成功，原来的字幕还在"],
+    edited: ["The SRT was edited by hand.", "这份字幕被手动改过。"],
     done: ["SRT saved", "已保存 SRT"],
     error: ["Couldn't update the queue. Try again.", "队列更新失败，请重试。"],
     tools: ["Install FFmpeg and FFprobe.", "请安装 FFmpeg 和 FFprobe。"],
@@ -49,6 +65,7 @@
     write: ["Can't save the SRT here.", "无法在此处保存 SRT。"]
   };
   const tr = key => (copy[key] || copy.error)[lang === "zh" ? 1 : 0];
+  const working = r => ["listening", "translating"].includes(r.state);
   const waiting = r => ["missing", "failed"].includes(r.state);
   const languages = { en: "English", "zh-Hans": "简体中文" };
   let target, snapshot, last, busy = false, fetching = false;
@@ -58,9 +75,9 @@
   function row(r) {
     const pending = waiting(r);
     const actions = pending ? ["skip", "generate"] :
-      r.state === "skipped" ? ["restore"] : r.state === "done" ? [] : ["cancel"];
+      r.state === "skipped" ? ["restore"] : r.state === "done" ? ["again"] : ["cancel"];
     return `<li><div><div class="sub-file">${esc(r.file)}</div>
-      <small>${tr(selected && r.state === "missing" ? "tracks" : r.state)}${r.lang ? " · " + languages[r.lang] : ""}
+      <small>${tr(selected && r.state === "missing" ? "tracks" : r.state === "done" && r.error ? "kept" : working(r) && r.stage || r.state)}${r.lang ? " · " + languages[r.lang] : ""}
       ${r.error ? " · " + tr(r.error) : ""}</small>
       ${actions[0] === "cancel" ? `<progress max="100" value="${r.progress}"></progress>` : ""}</div>
       <div class="sub-actions">${actions.map(a => `<button data-id="${r.id}" data-action="${a}"
@@ -69,9 +86,12 @@
 
   function section(rows) {
     const pending = rows.filter(waiting);
+    const done = rows.filter(r => r.state === "done");
+    const redo = lang === "zh" ? `已完成的 ${done.length} 集都重新生成` : `Redo all ${done.length} finished`;
     const all = lang === "zh" ? `本作缺字幕的 ${pending.length} 集都生成` : `Generate all ${pending.length} for this show`;
     return `<section><header><h3>${esc(rows[0].show)} <small>${esc(rows[0].cour)}</small></h3>
-      ${pending.length > 1 ? `<button class="btn small" data-action="all" data-id="${pending[0].id}">${all}</button>` : ""}</header>
+      ${pending.length > 1 ? `<button class="btn small" data-action="all" data-id="${pending[0].id}">${all}</button>` :
+        done.length > 1 ? `<button class="btn ghost small" data-action="again_all" data-id="${done[0].id}">${redo}</button>` : ""}</header>
       <ul>${rows.map(row).join("")}</ul></section>`;
   }
 
@@ -82,7 +102,7 @@
   const say = rows => {
     const of = f => rows.filter(f).length;
     const working = of(r => ["queued", "ready", "listening", "translating"].includes(r.state)), left = of(waiting), done = of(r => r.state === "done");
-    const now = rows.find(r => ["listening", "translating"].includes(r.state));
+    const now = rows.find(working);
     return (lang === "zh"
       ? [working && `正在生成 ${working} 集${now ? `，当前 ${now.progress}%` : ""}`, left && `${left} 集待处理`, done && `${done} 集已生成`]
       : [working && `generating ${working}${now ? `, now ${now.progress}%` : ""}`, left && `${left} pending`, done && `${done} done`]
@@ -133,7 +153,7 @@
       ${selected ? "" : `<p>${tr("filter")}</p>`}
       ${!selected && jobs.some(r => r.state==="missing") ? `<strong>${tr("ask")}</strong>` : ""}
       <p>${tr(selected ? "manual" : "note")}</p>
-      <div role="status">${scan !== "ok" ? tr(scan) : paused ? tr("paused") : !jobs.length ? tr(selected ? "clear" : "empty") : ""}</div>
+      <div role="status">${scan !== "ok" ? tr(scan) : paused ? tr(paused) : !jobs.length ? tr(selected ? "clear" : "empty") : ""}</div>
       <div class="sub-list">${[...groups.values()].sort((a,b) => +b.some(waiting)-a.some(waiting)).map(section).join("")}</div>
       </div>`;
     desk.querySelector(".sub-list").scrollTop = y;
@@ -191,7 +211,7 @@
     const box = () => desk.querySelector("#sub-choice") || {}, line = () => desk.querySelector("[role=status]") || {};
     box().disabled = true;
     const rev = ++revision;
-    line().textContent = tr("checking");
+    line().textContent = tr("looking");
     try {
       const res = await fetch("/api/subtitles/check", {
         method:"POST", headers:{"Content-Type":"application/json", "X-Subtitles":"1"},
