@@ -1050,9 +1050,24 @@ const pole = { days: [] };
       { arg: k === 'search' ? 'find' : k, dx: i % 2 ? 32 : -32 },
     );
   });
+  // subtitles made on this PC: always up, with a number while episodes are waiting or being worked on
+  pole.subs = hang(
+    748,
+    118,
+    45,
+    (x, w, h, d) => {
+      lined(x, w, h, SKY);
+      inlay(x, d.title, w / 2 - (d.text ? 17 : 0), h / 2, 29, '#fff', { max: d.text ? 62 : w - 20 });
+      if (!d.text) return;
+      dot(x, w - 29.4, h / 2 - 0.5, 13.3, 'rgba(12,46,92,.4)');
+      dot(x, w - 29, h / 2, 13, '#fff');
+      small(x, d.text, w - 29, h / 2, 18, NAVY, { max: 20 });
+    },
+    'subs',
+  );
   // only up when there is something on it
   pole.notice = hang(
-    756,
+    804,
     118,
     48,
     (x, w, h, d) => {
@@ -1146,6 +1161,9 @@ export const update = (m) => {
   // a button does not turn over: its glass changes colour where it is
   m.days.forEach((d, i) => say(pole.days[i], d, { quiet: 1 }));
   for (const q of ['timetable', 'search', 'sort', 'desk', 'settings']) say(pole[q], m.pole[q], { quiet: 1 });
+  // the copy for a phone has no PC behind it, so it has no subtitles either
+  pole.subs.house.visible = !(pole.subs.house.off = !m.pole.subs);
+  if (m.pole.subs) say(pole.subs, m.pole.subs, { quiet: 1 });
   const off = !m.notice,
     slip = pole.notice.house;
   if (!off) say(pole.notice, m.notice, { quiet: 1 });

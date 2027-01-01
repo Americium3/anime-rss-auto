@@ -722,6 +722,15 @@ def _save_qb_last() -> None:
         pass
 
 
+_LIBRARY_FOLDER = re.compile(r"(?:^|[\\/])(\d{4}\.\d{2})[\\/]([^\\/]+)")
+
+
+def library_folder(path: str | None) -> str | None:
+    """How the subtitle desk names a show: 2026.10/Show, out of its save path."""
+    m = _LIBRARY_FOLDER.search(path or "")
+    return f"{m[1]}/{m[2]}" if m else None
+
+
 @app.get("/api/overview")
 def api_overview():
     user = str(core.CONFIG.get("bgm_user"))
@@ -736,6 +745,7 @@ def api_overview():
     catalog = maps.load()
     routed = maps.progress(core, torrents, catalog)
     mapped_ids = maps.ids(catalog)[0]
+    map_paths = maps.folders(catalog)
 
     # rule name -> bgm id (mikan page fetches are cached across polls)
     rule_of: dict[int, tuple[str, dict]] = {}
@@ -776,6 +786,7 @@ def api_overview():
             "rule": None,
             "grace": None,
             "torrents": [],
+            "folder": None,
         }
         if is_old:
             entry["status"] = "manual"
@@ -792,6 +803,7 @@ def api_overview():
                 "keyword": core.custom_keyword(s["bgm_id"], gid),
             }
             entry["status"] = "subscribed"
+            entry["folder"] = library_folder(save_path)
             # The panel only shows an n/m-ready summary — ship progress alone.
             norm = save_path.replace("\\", "/").rstrip("/").lower()
             for t in torrents:
@@ -806,8 +818,11 @@ def api_overview():
             entry["status"] = "taken"
             files = _manual_episodes(manual_of.get(s["bgm_id"], []), qb_ok)
             entry["torrents"] = [{"progress": files[n]["progress"]} for n in sorted(files)]
+            entry["folder"] = next(filter(None, (library_folder(t.get("save_path"))
+                                                 for t in manual_of.get(s["bgm_id"], []))), None)
         if s["bgm_id"] in mapped_ids:
             entry.update(status="subscribed", no_mikan=False, rule=None, mapped=True,
+                         folder=library_folder(map_paths.get(s["bgm_id"])),
                          torrents=list(routed.get(s["bgm_id"], {}).values()))
         g = grace.get(str(s["bgm_id"]))
         if g is not None and entry["status"] not in ("subscribed", "taken"):

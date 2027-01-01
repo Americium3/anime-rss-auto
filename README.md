@@ -280,7 +280,7 @@ The watch process reads mapped feeds itself and sends individual releases to qBi
 
 ## Local subtitles
 
-Open **Settings → Subtitles** or [go straight to the queue](http://127.0.0.1:8767/?subtitles). The panel checks completed qBittorrent downloads once a minute. Only ABEMA releases without subtitles appear automatically. Use **Choose a show** to check another source once. Picking a show leaves the queue and future recommendations unchanged. It starts with the last two days and all mapped shows. A subtitle track or a matching sidecar file counts as subtitled. Check for text printed into the picture before you click Generate.
+Press the **Subtitles** sign on the post at the right of the station, the **Subtitles** key on a show's card (it opens that show), or **Settings → Subtitles**; [this link](http://127.0.0.1:8767/?subtitles) goes straight to the queue. The sign is always up and counts the episodes that wait or are being worked on. The panel checks completed qBittorrent downloads once a minute. Only ABEMA releases without subtitles appear automatically. Use **Choose a show** to check another source once. Picking a show leaves the queue and future recommendations unchanged. It starts with the last two days and all mapped shows. A subtitle track or a matching sidecar file counts as subtitled. Check for text printed into the picture before you click Generate.
 
 Choose English or 简体中文 for one episode or every missing episode in the same show folder. The queue skips episodes you set aside. It stores work in `subtitles.sqlite3` and resumes after a restart. Cancellation discards pending output when the current recognition or translation call returns.
 

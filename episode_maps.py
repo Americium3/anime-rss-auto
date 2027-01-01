@@ -54,6 +54,16 @@ def ids(items=None):
             {s["mid"] for m in items for s in m["sources"]})
 
 
+def folders(items):
+    """Subject ID -> the folder its first release is saved to."""
+    out = {}
+    for m in items:
+        paths = {s["mid"]: s["path"] for s in m["sources"]}
+        for mid, _, bid, *_ in m["rows"]:
+            out.setdefault(bid, paths.get(mid))
+    return out
+
+
 def norm(p):
     return (p or "").replace("\\", "/").rstrip("/").lower()
 
