@@ -156,7 +156,8 @@ pwsh scripts\states.ps1 -Scene gauge        # list | gauge | long | timetable | 
 零 mikan 调用（mikan_id 直接从规则 feed 的 `bangumiId` 读出）。短时负缓存避免每轮重搜
 mikan 永不收录的剧场版/特别篇。Jellyfin 空系列 `/Items` 扫描与库文件夹检查改为「仅镜像有变动
 或每 N 轮」触发，不再每轮跑。可调项：`resolve_ttl_seconds`（默认 24h，已解析身份的刷新周期；
-有规则的番永不重取）、`resolve_negative_ttl_seconds`（默认 30 分钟，未收录的番多久后重搜；设 `0`
+有规则的番永不重取）、`resolve_negative_ttl_seconds`（默认 30 分钟，mikan 未收录、页面上还没有字幕组、
+或只是名字对上的番多久后重搜；设 `0`
 关闭负缓存改为每轮实时重搜）、`heal_backstop_passes`（默认 12，Jellyfin 扫描的安静轮兜底周期）。
 处于 ANi 宽限期或有手动 override 的番每轮都会强制刷新字幕组名册，故迟到的高优先组绝不会漏掉。
 

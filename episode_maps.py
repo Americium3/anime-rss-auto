@@ -185,7 +185,11 @@ def discover(c, links, names, groups=None):
         first = family(c, seed)[0]
         for title in dict.fromkeys([first["title"], first["jp"], re.sub(r"\s*第\d+幕$", "", first["title"])]):
             for mid in c.mikan_search_candidates(title)[:6]:
-                if c.mikan_bangumi_info(mid)["bgm_id"] in {first["bid"], seed["bid"]}:
+                try:
+                    page = c.mikan_bangumi_info(mid)["bgm_id"]
+                except Exception:  # noqa: BLE001 — one hit without a page is not the end of the search
+                    continue
+                if page in {first["bid"], seed["bid"]}:
                     mids.append(mid)
                     break
             if mids:

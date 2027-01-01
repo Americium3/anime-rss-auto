@@ -256,7 +256,8 @@ GRACE_PATH = Path(__file__).with_name("group_grace.json")
 RESOLVE_TTL = int(CONFIG.get("resolve_ttl_seconds", 86400))
 # 未解析（UNRESOLVED）的番在此时长内不重搜。想看列表里的剧场版/特别篇 mikan 永不收录，
 # 否则每轮都白搜一遍。代价：番真正被 mikan 收录后，横幅/开播自动追最多滞后这么久才反应
-# （默认 1h；调 0 关闭负缓存 = 每轮实时重搜）。
+# （默认 30 分钟；调 0 关闭负缓存 = 每轮实时重搜）。映射只是名字猜中、或页面上还没有
+# 字幕组的番，也按这个时长重查，不吃 RESOLVE_TTL 的一天。
 NEGATIVE_TTL = int(CONFIG.get("resolve_negative_ttl_seconds", 1800))
 HEAL_BACKSTOP_PASSES = int(CONFIG.get("heal_backstop_passes", 12))
 
@@ -758,6 +759,19 @@ def bgm_token(args=None) -> str | None:
 
 
 def mikan_post(path: str, payload: dict, cookie: str) -> dict:
+    """POST to mikan as the signed-in user.
+
+    Since its redesign (between 2026-12-29 and 2027-01-01) mikan answers 400 to
+    any POST without an anti-forgery token, which is good only together with the
+    cookie it was handed out with and for the same signed-in user.
+    """
+    session = f".AspNetCore.Identity.Application={cookie}"
+    ask = urllib.request.Request(f"{MIKAN}/Home/AntiforgeryToken",
+                                 headers={"User-Agent": UA, "Cookie": session})
+    with urllib.request.urlopen(ask, timeout=15) as r:
+        token = json.loads(r.read().decode("utf-8", "replace"))["token"]
+        guard = [c.split(";", 1)[0] for c in r.headers.get_all("Set-Cookie") or []
+                 if c.startswith(".AspNetCore.Antiforgery.")]
     body = json.dumps(payload).encode()
     req = urllib.request.Request(
         f"{MIKAN}{path}",
@@ -766,7 +780,8 @@ def mikan_post(path: str, payload: dict, cookie: str) -> dict:
             "User-Agent": UA,
             "Content-Type": "application/json; charset=utf-8",
             "X-Requested-With": "XMLHttpRequest",
-            "Cookie": f".AspNetCore.Identity.Application={cookie}",
+            "RequestVerificationToken": token,
+            "Cookie": "; ".join([session, *guard]),
         },
     )
     with urllib.request.urlopen(req, timeout=15) as r:
@@ -1561,11 +1576,21 @@ def mikan_search_candidates(query: str) -> list[int]:
 
 
 def mikan_bangumi_info(bangumi_id: int) -> dict:
-    """Return {'bgm_id', 'subgroups', 'title'} for a mikan bangumi page."""
+    """Return {'bgm_id', 'subgroups', 'title'} for a mikan bangumi page.
+
+    HttpError 404 when the page is not there. mikan itself never says so: it
+    redirects an id it has not published to its front page, with status 200. Its
+    search can list an entry before the entry's page opens, so 末世孤雄 (4184) was
+    read off the front page on premiere day: no bgm id, no fansubs, and that
+    answer was kept for a day while ANi's episode 1 sat on the real page.
+    """
     html_txt = http_get(f"{MIKAN}/Home/Bangumi/{bangumi_id}").decode("utf-8", "replace")
     m = re.search(r"bgm\.tv/subject/(\d+)", html_txt)
     bgm_id = int(m.group(1)) if m else None
     subs = sorted({int(s) for s in re.findall(r"subgroupid=(\d+)", html_txt)})
+    # Every real page links its own RSS feed, even before a fansub shows up.
+    if not bgm_id and not subs and not re.search(rf"bangumiId={bangumi_id}\b", html_txt):
+        raise HttpError(f"mikan has no page for bangumi {bangumi_id} yet", 404)
     t = re.search(r"<title>(.*?)</title>", html_txt, re.S)
     title = html.unescape(t.group(1).strip()) if t else f"Mikan Project - {bangumi_id}"
     return {"bgm_id": bgm_id, "subgroups": subs, "title": title}
@@ -1585,7 +1610,7 @@ def mikan_episode_info(ep_hash: str) -> dict:
     html_txt = http_get(f"{MIKAN}/Home/Episode/{ep_hash}").decode("utf-8", "replace")
     m = re.search(r'href="(magnet:\?xt=urn:btih:[^"]+)"', html_txt)
     magnet = html.unescape(m.group(1)) if m else f"magnet:?xt=urn:btih:{ep_hash}"
-    b = re.search(r'href="/Home/Bangumi/(\d+)"', html_txt)
+    b = re.search(r'href="/Home/Bangumi/(\d+)["#]', html_txt)   # "#583" names the fansub
     t = re.search(r'<p class="episode-title">(.*?)(?:\s*\[[\d.]+\s*[GMK]B\])?</p>',
                   html_txt, re.S)
     if t is None:
@@ -6991,8 +7016,15 @@ class SyncContext:
                 and cached and cached.get("mikan_id")):
             mid = cached["mikan_id"]
             fbm = self.feed_by_mikan()
-            certified = mid in fbm and not _is_guess(cached.get("confidence"))
-            if certified or now - cached.get("resolved_at", 0) < RESOLVE_TTL:
+            guess = _is_guess(cached.get("confidence"))
+            certified = mid in fbm and not guess
+            # A name-match guess and a page with no fansub on it both change within
+            # the hour on premiere day, and no show can start from either. They are
+            # looked up again as soon as a show mikan does not list; only a page that
+            # names the show and has a release to follow keeps for a day.
+            settled = not guess and cached.get("available_subgroups")
+            ttl = RESOLVE_TTL if settled else min(NEGATIVE_TTL, RESOLVE_TTL)
+            if certified or now - cached.get("resolved_at", 0) < ttl:
                 subs = (fbm[mid]["subgroups"] if mid in fbm and fbm[mid]["subgroups"]
                         else cached.get("available_subgroups", []))
                 return self._shape(show, mid, subs, cached.get("mikan_title", ""),

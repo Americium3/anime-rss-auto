@@ -180,8 +180,9 @@ the rule's feed). A short-lived negative cache stops re-searching 想看 movies/
 will never index. The Jellyfin empty-series `/Items` scan and the library-folder check
 run only when the mirror changed or every N passes, not every pass. Knobs:
 `resolve_ttl_seconds` (default 24h, resolved-identity refresh; a ruled show never refetches),
-`resolve_negative_ttl_seconds` (default 30 min, how long an unindexed show is skipped before
-re-search; set `0` to disable and re-search every pass), `heal_backstop_passes` (default 12, 
+`resolve_negative_ttl_seconds` (default 30 min, how long a show is skipped before re-search when
+mikan does not list it, lists it with no fansub yet, or only matched it by name; set `0` to
+disable and re-search every pass), `heal_backstop_passes` (default 12, 
 the quiet-pass backstop period for the Jellyfin scans). Shows in ANi grace or with a manual
 override always refetch their subgroup roster, so a late higher-priority group is never missed.
 
