@@ -1,8 +1,4 @@
-#sub-bell {
-  position: fixed; z-index: 14; bottom: 1.8rem; left: 1.8rem;
-  filter: drop-shadow(0 .25rem .28rem #17305e42);
-}
-#sub-bell[hidden] { display: none; }
+.sub-words { color: var(--mute); font-size: 1rem; margin-left: -.1rem; }
 #sub-desk {
   margin: auto; width: min(52rem, 96vw); max-width: none;
   border: 0; padding: 1.4rem; background: transparent;
@@ -33,7 +29,7 @@
 #sub-desk .sub-actions { flex-shrink: 0; }
 #sub-desk progress { display: block; height: .5rem; width: 100%; accent-color: #109997; }
 @media (prefers-reduced-motion: no-preference) {
-  #sub-desk[open], #sub-bell:not([hidden]) { animation: sub-lift .36s cubic-bezier(.22,.92,.28,1.14); }
+  #sub-desk[open] { animation: sub-lift .36s cubic-bezier(.22,.92,.28,1.14); }
   @keyframes sub-lift { from { opacity: 0; transform: translateY(1.2rem) scale(.98); } }
 }
 @media (max-width: 640px) {

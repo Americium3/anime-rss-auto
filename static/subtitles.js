@@ -2,11 +2,7 @@
   const desk = document.createElement("dialog");
   desk.id = "sub-desk";
   desk.setAttribute("aria-labelledby", "sub-title");
-  const bell = document.createElement("button");
-  bell.className = "btn ghost small";
-  bell.id = "sub-bell";
-  bell.hidden = true;
-  document.body.append(desk, bell);
+  document.body.append(desk);
 
   const copy = {
     title: ["Subtitles", "字幕"],
@@ -79,13 +75,34 @@
       <ul>${rows.map(row).join("")}</ul></section>`;
   }
 
+  // What the rest of the page says about subtitles. The desk may be showing one picked show, so this keeps the last
+  // look at the whole queue.
+  let queue = [];
+  const open = r => r.state !== "done" && r.state !== "skipped";
+  const say = rows => {
+    const of = f => rows.filter(f).length;
+    const working = of(r => ["queued", "ready", "listening", "translating"].includes(r.state)), left = of(waiting), done = of(r => r.state === "done");
+    const now = rows.find(r => ["listening", "translating"].includes(r.state));
+    return (lang === "zh"
+      ? [working && `正在生成 ${working} 集${now ? `，当前 ${now.progress}%` : ""}`, left && `${left} 集待处理`, done && `${done} 集已生成`]
+      : [working && `generating ${working}${now ? `, now ${now.progress}%` : ""}`, left && `${left} pending`, done && `${done} done`]
+    ).filter(Boolean).join(lang === "zh" ? "，" : ", ");
+  };
+  // the number on the station's sign: episodes that wait for a press or are being worked on
+  window.subtitleSign = () => String(queue.filter(open).length || "");
+  window.subtitleWords = folder => say(queue.filter(r => r.cour + "/" + r.show === folder));
+  let told = "";
+  function tell() {
+    document.getElementById("subtitle-count").textContent = say(queue);
+    for (const el of document.querySelectorAll(".sub-words")) el.textContent = subtitleWords(el.dataset.folder);
+    const sign = lang + subtitleSign();
+    if (sign !== told) { told = sign; renderCards(); }
+  }
+
   function render() {
     const { jobs, scan, paused } = snapshot;
-    const n = selected ? 0 : jobs.filter(r => r.state === "missing").length;
-    const count = lang === "zh" ? `${n} 集待处理` : `${n} pending`;
-    document.getElementById("subtitle-count").textContent = n ? count : "";
-    bell.hidden = !n || desk.open;
-    bell.textContent = `${tr("title")} · ${count} ›`;
+    if (!selected && scan !== "offline") queue = jobs;
+    tell();
     if (!desk.open) return;
     const key = JSON.stringify([lang,snapshot,choices,selected]);
     if (key === last) return;
@@ -108,7 +125,7 @@
         <label for="sub-choice">${tr("pick")}</label>
         <select id="sub-choice" ${choices ? "" : "disabled"}>
           <option value="">${tr("choose")}</option>
-          ${(choices || []).map(k => `<option value="${esc(k)}" ${selected === k ? "selected" : ""}>${esc(k.slice(8))} · ${esc(k.slice(0,7))}</option>`).join("")}
+          ${[...new Set([...(selected ? [selected] : []), ...(choices || [])])].map(k => `<option value="${esc(k)}" ${selected === k ? "selected" : ""}>${esc(k.slice(8))} · ${esc(k.slice(0,7))}</option>`).join("")}
         </select>
         ${selected ? `<button class="btn ghost small" data-back>${tr("home")}</button>` : ""}
       </div>
@@ -163,14 +180,17 @@
     refresh();
   }
 
-  desk.onchange = async e => {
-    if (e.target.id !== "sub-choice" || busy) return;
-    const title = e.target.value;
+  desk.onchange = e => {
+    if (e.target.id === "sub-choice") pick(e.target.value);
+  };
+  async function pick(title) {
+    if (busy) return;
     if (!title) return resetSelection();
     busy = true;
-    e.target.disabled = true;
+    const box = () => desk.querySelector("#sub-choice") || {}, line = () => desk.querySelector("[role=status]") || {};
+    box().disabled = true;
     const rev = ++revision;
-    desk.querySelector("[role=status]").textContent = tr("checking");
+    line().textContent = tr("checking");
     try {
       const res = await fetch("/api/subtitles/check", {
         method:"POST", headers:{"Content-Type":"application/json", "X-Subtitles":"1"},
@@ -184,22 +204,25 @@
       revision++;
       await refresh();
     } catch {
-      e.target.value = selected || "";
-      desk.querySelector("[role=status]").textContent = tr("offline");
+      box().value = selected || "";
+      line().textContent = tr("offline");
     } finally {
       busy = false;
-      e.target.disabled = false;
+      box().disabled = !choices;
     }
-  };
+  }
 
-  window.openSubtitles = bell.onclick = () => {
+  // With a folder ("2026.10/Show") it opens on that show, otherwise on the queue.
+  window.openSubtitles = async folder => {
     target ||= lang === "zh" ? "zh-Hans" : "en";
     last = null;
     desk.showModal();
     sfx("caseopen");
-    if (snapshot) render();
+    snapshot ||= { scan: "scanning", jobs: [] };
+    render();
     loadChoices();
-    refresh();
+    if (folder) await pick(folder);
+    else refresh();
   };
   desk.onclose = () => { sfx("caseshut"); resetSelection(); };
   desk.onclick = async e => {

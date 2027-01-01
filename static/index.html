@@ -2085,6 +2085,7 @@ function card(show, watching) {
       ${watching ? gaugeHtml(show) + groupRow(show) + graceRow(show) + torrentRow(show) : ""}
       ${watching && show.rule && show.rule.mikan_id ? kwBox(show) : ""}
       <button class="btn ghost small map-key" onclick="openMaps(${Number(show.bgm_id)})">${t("episodeMaps")}</button>
+      ${subtitleKey(show)}
       ${show.mapped ? "" : show.no_mikan ? noMikanBox(show.bgm_id) : boundBox(show)}
     </div>
   </div><i class="air" aria-hidden="true"><b></b></i></div>`;
@@ -2095,6 +2096,11 @@ function card(show, watching) {
 // face instead of changing face halfway through a word.
 const titleClass = s => [/[\u3040-\u30ff\uac00-\ud7af]/.test(s) || needsHand(s) ? "hand" : "", [...s].length > 12 ? "long" : ""].join(" ").trim();
 const needsHand = s => !!window.Lettering && !window.Lettering.brush(s);
+
+// Subtitles are made from the files on disk, so the key is there once one has landed.
+const subtitleKey = show => show.folder && window.subtitleWords && show.torrents.some(tr => tr.progress >= 1)
+  ? `<button class="btn ghost small map-key" onclick="openSubtitles(this.dataset.folder)" data-folder="${esc(show.folder)}">${t("subtitles")}</button>
+     <small class="sub-words" data-folder="${esc(show.folder)}">${esc(subtitleWords(show.folder))}</small>` : "";
 
 function groupRow(show) {
   if (show.rule && show.rule.mikan_id) {
@@ -2734,7 +2740,8 @@ function renderList() {
     row("tools", t("settings"), [
       key("openPanel('board')", t("t_schedule")), key("openPanel('find')", t("search") + (asked() && ` ${asked()}`)),
       key("openPanel('sort')", t("sortHead")), key("openPanel('desk')", t("deskSign")),
-      key("openPanel('settings')", t("settings")), ...(n ? [key("openPanel('notices')", `${t("notices")} ${n}`)] : []),
+      key("openPanel('settings')", t("settings")), ...(window.subtitleSign ? [key("openSubtitles()", `${t("subtitles")} ${subtitleSign()}`.trim())] : []),
+      ...(n ? [key("openPanel('notices')", `${t("notices")} ${n}`)] : []),
       key("runSync()", syncBusy ? t("syncing") : t("syncNow")),
     ]),
   ].join(""));
@@ -2788,6 +2795,7 @@ function signs() {
       sort: { title: t("sortHead"), on: !!gridSort.key || seasonPick !== null },
       desk: { title: t("deskSign") },
       settings: { title: t("settings") },
+      subs: window.subtitleSign ? { title: t("subtitles"), text: subtitleSign() } : null,
     },
     notice: notices ? { title: t("notices"), text: String(notices) } : null,
   };
@@ -2870,6 +2878,7 @@ window.__act = (name, arg) => {
   else if (name === "page") stepPage(arg);
   else if (name === "day") setWatchWeekday(String(arg));
   else if (name === "panel") openPanel(arg);
+  else if (name === "subs") openSubtitles();
   else if (name === "sync") {
     if (faults().length && !syncBusy) openPanel("notices");
     else if (!syncBusy) runSync();

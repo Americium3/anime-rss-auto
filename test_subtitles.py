@@ -222,3 +222,23 @@ def test_hide_previous_non_abema_and_probe_failures(env,monkeypatch):
     s.discover(env,env.episode(2))
     assert not rows(env)
     assert len(s.Queue(env).status("2026.10/A")["jobs"])==2
+
+
+def test_desk_folder_of_a_show():
+    import episode_maps
+    import webui
+    assert webui.library_folder("X:\\Lib\\2026.10\\Some Show") == "2026.10/Some Show"
+    assert webui.library_folder("X:/Lib/2026.10/Some Show/Season 01") == "2026.10/Some Show"
+    assert webui.library_folder("X:/Lib/Films/Some Show") is None and webui.library_folder(None) is None
+    # two acts that share one release are both found in its folder
+    item = dict(sources=[dict(mid=7, path="X:/Lib/2027.01/Acts")],
+                rows=[[7, 1, 11, 1, 3], [7, 4, 12, 1, 3]])
+    assert episode_maps.folders([item]) == {11: "X:/Lib/2027.01/Acts", 12: "X:/Lib/2027.01/Acts"}
+
+
+def test_subtitles_stay_in_sight():
+    """The only entry used to hide itself once every episode had subtitles."""
+    static = Path(s.__file__).parent / "static"
+    page = (static / "index.html").read_text(encoding="utf-8")
+    assert "subtitleKey(show)" in page and 'name === "subs"' in page
+    assert "pole.subs = hang(" in (static / "station" / "signs.js").read_text(encoding="utf-8")
